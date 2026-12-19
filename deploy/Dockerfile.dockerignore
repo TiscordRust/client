@@ -1,6 +1,0 @@
-**
-!Cargo.toml
-!Cargo.lock
-!crates/crypto/**
-!crates/server/**
-!apps/admin/**

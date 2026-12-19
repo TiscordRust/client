@@ -38,7 +38,7 @@ listener.close();
 await once(listener, "close");
 const origin = "http://" + bind;
 const directory = await mkdtemp(join(tmpdir(), "tiscord-screen-"));
-const binary = process.env.TISCORD_BIN || resolve(root, "../../target/debug/tiscord-server");
+const binary = process.env.TISCORD_BIN || resolve(root, "../../../server/target/debug/tiscord-server");
 const primary = spawn(binary, [], {
   cwd: directory, stdio: "ignore",
   env: {

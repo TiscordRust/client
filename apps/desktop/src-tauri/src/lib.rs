@@ -1288,8 +1288,8 @@ pub fn run() {
 fn open_help_link(kind: String) -> Result<(), String> {
     let url = match kind.as_str() {
         "donate" => "https://nowpayments.io/donation/MattDev",
-        "github" => "https://github.com/MatinDehghanian/Tiscord",
-        "issues" => "https://github.com/MatinDehghanian/Tiscord/issues",
+        "github" => "https://github.com/TiscordRust/client",
+        "issues" => "https://github.com/TiscordRust/client/issues",
         _ => return Err("unknown help link".into()),
     };
     open_uri_os(url)

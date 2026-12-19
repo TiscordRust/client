@@ -4,11 +4,9 @@ on:
     branches: [main, dev]
     paths: &client
       - apps/ui/**
-      - apps/hybrid/**
-      - apps/admin/**
       - apps/desktop/**
       - crates/crypto/**
-      - crates/server/**
+      - scripts/test-web.sh
       - scripts/version.mjs
       - .github/workflows/ci.yml
       - .github/workflows/release.yml
@@ -31,10 +29,17 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: apps/ui/package-lock.json }
       - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@v7
+        with:
+          repository: TiscordRust/server
+          path: integration-server
+          persist-credentials: false
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: integration-server
       - run: node scripts/version.mjs client
-      - run: node --check apps/admin/app.js apps/hybrid/app.js apps/ui/public/sw.js
-      - run: cargo build --locked -p tiscord-server
+      - run: node --check apps/ui/public/sw.js && bash scripts/test-web.sh
+      - run: cargo build --locked --manifest-path integration-server/Cargo.toml -p tiscord-server
       - run: >-
           npm ci &&
           npm run lint &&
@@ -47,6 +52,8 @@ jobs:
           npm run test:protocol &&
           node --test tests/error-boundary.test.mjs tests/links-and-desktop.test.mjs tests/p1-ui.test.mjs tests/wave2-ui.test.mjs
         working-directory: apps/ui
+        env:
+          TISCORD_BIN: ${{ github.workspace }}/integration-server/target/debug/tiscord-server
   desktop:
     timeout-minutes: 30
     strategy:

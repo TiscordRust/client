@@ -952,7 +952,7 @@ export function SettingsModal({
                     size="sm"
                     variant="primary"
                     icon={<Star size={14} />}
-                    onClick={() => openHelpUrl("github", "https://github.com/MatinDehghanian/Tiscord")}
+                    onClick={() => openHelpUrl("github", "https://github.com/TiscordRust/client")}
                   >
                     Star on GitHub
                   </Button>
@@ -960,7 +960,7 @@ export function SettingsModal({
                     size="sm"
                     variant="secondary"
                     icon={<ExternalLink size={14} />}
-                    onClick={() => openHelpUrl("issues", "https://github.com/MatinDehghanian/Tiscord/issues")}
+                    onClick={() => openHelpUrl("issues", "https://github.com/TiscordRust/client/issues")}
                   >
                     Report a Bug / Issues
                   </Button>

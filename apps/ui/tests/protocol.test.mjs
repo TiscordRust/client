@@ -122,7 +122,7 @@ test("startup returns the refreshed node while a saved endpoint stalls", async (
 
 test("signed device admission, epoch binding, encrypted edits and offline recovery", async t => {
   const dir = await mkdtemp(join(tmpdir(), "tiscord-protocol-"));
-  const exe = resolve("../../target/debug/tiscord-server" + (process.platform === "win32" ? ".exe" : ""));
+  const exe = process.env.TISCORD_BIN || resolve("../../../server/target/debug/tiscord-server" + (process.platform === "win32" ? ".exe" : ""));
   const child = spawn(exe, [], {cwd: dir, windowsHide:true, stdio: ["ignore","ignore","inherit"], env: {
     ...process.env, TISCORD_BIND: bind, TISCORD_PUBLIC_URL: origin, TISCORD_SEED_DEFAULT_GUILD: "false",
     DATABASE_URL: "sqlite://test.db?mode=rwc", TISCORD_JWT_SECRET: crypto.randomUUID(), TISCORD_UPLOAD_DIR:"uploads",

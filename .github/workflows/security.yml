@@ -22,8 +22,6 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-audit
-      - name: Audit root Cargo workspace
-        run: cargo audit
       - name: Audit desktop Cargo workspace
         run: cargo audit --file apps/desktop/Cargo.lock
       - uses: actions/setup-node@v4

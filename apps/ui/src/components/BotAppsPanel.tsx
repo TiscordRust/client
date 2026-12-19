@@ -681,6 +681,14 @@ export function BotAppsPanel({
               Open Bots &amp; Apps
             </Button>
           </div>
+        ) : tab !== "bots" && m.error && !st ? (
+          <div className="m-empty-box">
+            <Music size={24} />
+            <b>Music player unavailable</b>
+            <p>{m.error}</p>
+            <Button size="sm" variant="primary" onClick={() => void musicClient.refresh()}>Retry</Button>
+            <Button size="sm" variant="secondary" onClick={() => setTab("bots")}>Open Bots &amp; Apps</Button>
+          </div>
         ) : tab === "player" ? (
           <div className="m-panel">
             {m.autoplayBlocked && isPlaying && (
@@ -1373,7 +1381,7 @@ export function BotAppsPanel({
                 <div className="m-diag-grid">
                   <div className="m-diag-item">
                     <span>Resolver Engine</span>
-                    <b className="ok">Native Rust (Zero external deps)</b>
+                    <b className="ok">Standalone Music Bot</b>
                   </div>
                   <div className="m-diag-item">
                     <span>YouTube / YT Music</span>
@@ -1412,26 +1420,10 @@ export function BotAppsPanel({
                 <b>Interactive Bot Apps</b>
               </div>
               <p className="set-hint">
-                Unlike traditional chat-only bots, Tiscord Bots ship with rich embedded UI panels directly inside your server.
+                To connect a music player, create a bot below and invite it here. Run tiscord-music-bot with your server URL and the bot token.
               </p>
               <div className="m-app-grid">
-                {(appsData?.built_in_apps ?? [
-                  {
-                    id: "music-player",
-                    name: "Music Player",
-                    tagline: "Collaborative native Rust player with YouTube Music, SoundCloud & Spotify playlist import.",
-                    category: "Audio & Media",
-                    ui_mode: "embedded_panel",
-                    available: !isEncrypted,
-                    enabled: !isEncrypted,
-                    capabilities: [
-                      "Live search & smart URL paste",
-                      "Spotify playlist → YouTube auto-matching",
-                      "JMusicBot FairQueue & DJ Role",
-                      "Persistent queue & Auto-Playlist",
-                    ],
-                  },
-                ]).map((app) => (
+                {(appsData?.built_in_apps ?? []).map((app) => (
                   <div key={app.id} className="m-app-card">
                     <div className="m-app-icon"><Music size={22} /></div>
                     <div className="m-app-body">
@@ -1446,8 +1438,8 @@ export function BotAppsPanel({
                         ))}
                       </div>
                     </div>
-                    <Button size="sm" variant="primary" disabled={!app.available} onClick={() => setTab("player")}>
-                      {app.available ? "Launch UI" : "E2EE Blocked"}
+                    <Button size="sm" variant="primary" disabled={!app.available} onClick={() => { setTab("player"); void musicClient.refresh(); }}>
+                      {app.available ? "Launch UI" : isEncrypted ? "E2EE Blocked" : "Bot offline or disabled"}
                     </Button>
                   </div>
                 ))}

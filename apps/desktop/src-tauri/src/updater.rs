@@ -8,10 +8,9 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::Mutex;
 use url::Url;
 
-const RELEASES_API: &str =
-    "https://api.github.com/repos/MatinDehghanian/Tiscord/releases?per_page=15";
+const RELEASES_API: &str = "https://api.github.com/repos/TiscordRust/client/releases?per_page=15";
 const STABLE_LATEST_JSON: &str =
-    "https://github.com/MatinDehghanian/Tiscord/releases/latest/download/latest.json";
+    "https://github.com/TiscordRust/client/releases/latest/download/latest.json";
 
 #[derive(Default)]
 pub struct PendingUpdate(pub Mutex<Option<Update>>);
