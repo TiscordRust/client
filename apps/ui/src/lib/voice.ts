@@ -19,6 +19,7 @@ import { applyMicSettings, micSettingsChanged, preloadMicProcessing, publishProc
 import { chord, matchesPtt, mouseCode } from "./keybinds";
 import { getSettings, subscribeSettings, updateSettings, type Settings } from "./settings";
 import { SpeakingMonitor } from "./speaking";
+import { RoomStreams } from "./roomStreams";
 import { screenTicket } from "./rustdesk";
 import { Streams, classifyScreenShareError, type StreamShareOptions } from "./streams";
 import { cameraConfigFromSettings, classifyCameraError, disableCallCamera, enableCallCamera, type ActiveCallCamera } from "./camera";
@@ -43,7 +44,7 @@ export interface Peer {
   watching: boolean;
   viewers: StreamViewer[];
   cameraOn: boolean;
-  screen?: MediaStreamTrack;
+  screen?: MediaStreamTrack | Track;
   camera?: Track;
 }
 
@@ -147,7 +148,7 @@ class VoiceEngine {
   private snap: VoiceSnapshot = IDLE;
   private listeners = new Set<() => void>();
   private room: Room | null = null;
-  private streams?: Streams;
+  private streams?: Streams | RoomStreams;
   private activeCamera: ActiveCallCamera | null = null;
   private selfMuted = false;
   private testRestoreDeafen: boolean | undefined;
@@ -436,7 +437,7 @@ class VoiceEngine {
       if (request !== this.connectionId) return;
       const s = getSettings();
 
-      // Voice and camera use SFrame. RustDesk binds its session keys to this epoch too.
+      // LiveKit encrypts all room tracks. Older servers use separate screen keys.
       let e2eeActive = false;
       let e2eeEpoch: number | null = null;
       let e2eeCode: string | null = null;
@@ -483,7 +484,7 @@ class VoiceEngine {
               if (!res || !res.keys.has(selfId)) throw new Error("Device access revoked");
               if (res.epoch === this.snap.e2eeEpoch) return;
               await keyProvider.applyParticipantKeys(res.epoch, res.keys);
-              this.streams?.rotateKeys(res.keys);
+              if (this.streams instanceof Streams) this.streams.rotateKeys(res.keys);
               this.set({ e2eeEpoch: res.epoch, e2eeCode: res.verificationCode });
             } catch {
               if (this.e2eeKeyProvider === keyProvider) {
@@ -509,7 +510,9 @@ class VoiceEngine {
         ...(e2eeActive && keyProvider && worker ? { encryption: { keyProvider, worker } } : {}),
       });
       this.room = room;
-      this.streams = new Streams(room, () => this.refresh(), () => this.snap.deafened || this.snap.serverDeafened,
+      this.streams = t.screen_transport === "livekit"
+        ? new RoomStreams(room, () => this.refresh(), () => this.snap.deafened || this.snap.serverDeafened, error => { if (this.room === room) this.set({ error }); })
+        : new Streams(room, () => this.refresh(), () => this.snap.deafened || this.snap.serverDeafened,
         t.screen_ticket ? {
           url: wsUrl(targetNodeId) + "/screen",
           ticket: screenTicket(t.screen_ticket, body => this.voiceApi<string>(targetNodeId, "/screen/renew", "POST", body)),

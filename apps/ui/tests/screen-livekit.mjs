@@ -1,8 +1,8 @@
 // Optional local smoke test. Both senders use synthetic pixels and a 440 Hz tone.
-// Only the capture boundary is stubbed. Uses real hbbr for video, LiveKit for audio and control.
+// Only the capture boundary is stubbed. Uses the real API and LiveKit for all four sources.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer as tcpServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -15,18 +15,21 @@ import { createServer } from "vite";
 const { chromium, webkit } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 const key = randomBytes(32).toString("hex");
 const port = 18780;
-const livekit = spawn(process.env.LIVEKIT_BIN || "livekit-server", [
+function startNode(port) {
+  return spawn(process.env.LIVEKIT_BIN || "livekit-server", [
   "--bind", "127.0.0.1", "--node-ip", "127.0.0.1", "--config-body",
   `port: ${port}
 rtc:
-  tcp_port: 18781
-  udp_port: 18782
+  tcp_port: ${port + 1}
+  udp_port: ${port + 2}
   use_external_ip: false
   enable_loopback_candidate: true
 keys:
   localtest: ${key}
 `,
 ], { stdio: "ignore" });
+}
+const livekit = startNode(port);
 await once(livekit, "spawn");
 const exited = once(livekit, "exit");
 
@@ -100,7 +103,7 @@ async function directCall([host, peer, outsider], socket) {
   return Promise.all([host, peer].map(user => api(path + "/token", user, {})));
 }
 
-async function connect({ jwt, port, host, native, hostId, ticket, relay }) {
+async function connect({ jwt, port, host, native, hostId, fixtureKeys }) {
   window.hostId = hostId;
   const canvas = document.createElement("canvas");
   canvas.width = 1280;
@@ -149,61 +152,33 @@ async function connect({ jwt, port, host, native, hostId, ticket, relay }) {
     }, 200);
     return media;
   };
-  const { Streams } = await import("/src/lib/streams.ts");
+  const { RoomStreams } = await import("/src/lib/roomStreams.ts");
   const { Room, RoomEvent, Track } = await import("/screen-sdk.js");
-  const room = window.room = new Room({ adaptiveStream: false, dynacast: false });
+  let encryption;
+  if (fixtureKeys) {
+    const { PqVoiceKeyProvider, createLiveKitE2eeWorker } = await import("/src/lib/crypto/voiceE2ee.ts");
+    encryption = { keyProvider: new PqVoiceKeyProvider(), worker: createLiveKitE2eeWorker() };
+    if (!encryption.worker) throw Error("No encryption worker");
+  }
+  const room = window.room = new Room({ adaptiveStream: true, dynacast: true, encryption });
+  if (encryption) {
+    await encryption.keyProvider.applyParticipantKeys(0, new Map(fixtureKeys.map(([id, bytes]) => [id, new Uint8Array(bytes)])));
+    await room.setE2EEEnabled(true);
+  }
   window.errors = [];
   window.source = Track.Source.ScreenShare;
-  window.transport = { bytes: 0, frames: {}, legacy: false };
-  const send = WebSocket.prototype.send;
-  if (location.search.includes("debug")) {
-    const Original = WebSocket;
-    window.WebSocket = class extends Original {
-      constructor(...args) {
-        super(...args);
-        if (this.url !== relay) return;
-        let first = true;
-        this.addEventListener("message", ev => {
-          if (typeof ev.data === "string") console.log("relay ready");
-          else if (first) { console.log("received first", ev.data.byteLength); first = false; }
-        });
-        this.addEventListener("close", ev => console.log("relay closed", ev.code));
-      }
-    };
-  }
-  const counts = new WeakMap();
-  let next = 0;
-  WebSocket.prototype.send = function(data) {
-    if (this.url === relay && typeof data !== "string") {
-      if (!counts.has(this)) { console.log("sent first", data.byteLength); counts.set(this, ++next); }
-      const n = counts.get(this);
-      transport.frames[n] = (transport.frames[n] ?? 0) + 1;
-      transport.bytes += data.byteLength;
-    }
-    return send.call(this, data);
-  };
-  const check = pub => { if (pub.source === source) transport.legacy = true; };
-  room.on(RoomEvent.LocalTrackPublished, check).on(RoomEvent.TrackPublished, check);
-  window.streams = new Streams(room, () => {
-    const peer = room.remoteParticipants.get(hostId);
-    const track = peer && streams.screen(peer);
-    const video = document.querySelector("video");
-    if (track !== video.srcObject?.getVideoTracks()[0]) video.srcObject = track ? new MediaStream([track]) : null;
-  }, () => true, { ticket: async () => ticket, url: relay, report: message => { console.error(message); errors.push(message); } });
+  window.streams = new RoomStreams(room, () => {}, () => true, message => errors.push(message));
   room.on(RoomEvent.TrackSubscribed, track => {
-    if (track.kind === "video") track.attach(document.querySelector("video"));
+    if (track.source === source) track.attach(document.querySelector("video"));
   });
   room.on(RoomEvent.TrackUnsubscribed, track => track.detach());
-  if (location.search.includes("debug")) {
-    room.on(RoomEvent.DataReceived, (data, peer, _, topic) => {
-      if (topic === "tiscord.rustdesk.v1") console.log("relay signal", JSON.parse(new TextDecoder().decode(data)).type,
-        !!peer, !!streams.host, streams.host?.encoder?.viewers.size);
-    });
-  }
   await room.connect("ws://127.0.0.1:" + port, jwt, { autoSubscribe: false });
   streams.connected();
   // Independent synthetic mic. Screen cleanup must leave this publication live.
   if (host) {
+    paint();
+    setInterval(paint, 200);
+    await room.localParticipant.publishTrack(canvas.captureStream(5).getVideoTracks()[0], {source: Track.Source.Camera});
     const mic = window.mic = new AudioContext();
     await mic.resume();
     const output = mic.createMediaStreamDestination();
@@ -231,10 +206,6 @@ async function connect({ jwt, port, host, native, hostId, ticket, relay }) {
   window.sound = () => room.remoteParticipants.get(hostId)?.getTrackPublication(Track.Source.ScreenShareAudio);
 }
 
-async function measure(page) {
-  return page.evaluate(() => ({ ...transport, at: performance.now() }));
-}
-
 async function watch(page, audio = true) {
   const before = Date.now();
   assert(await page.evaluate(() => streams.watch(hostId)));
@@ -259,36 +230,20 @@ async function watch(page, audio = true) {
 async function probe(browser, url, native, grants, users) {
   const hostId = users[0].user.id;
   const name = grants.length === 2 ? "direct" : native ? "native" : "standard";
-  const pages = await Promise.all(grants.map(async ({ token, screen_ticket: ticket }, index) => {
+  const pages = await Promise.all(grants.map(async ({ token, screen_ticket, screen_transport }, index) => {
     const page = await (native && index === 0 && webkitHost ? webkitHost : browser).newPage();
     page.setDefaultTimeout(30000);
-    assert(ticket);
+    assert(!screen_ticket && screen_transport === "livekit");
+    page.on("websocket", ws => assert(!ws.url().includes("/ws/screen")));
     page.on("pageerror", e => console.error("page", index, e.message));
     page.on("console", msg => { if (msg.type() === "error" || (process.env.DEBUG_SCREEN && /^(relay|received first|sent first)/.test(msg.text()))) console.error(Date.now(), index, msg.text().slice(0, 100)); });
     await page.goto(url + "probe" + (process.env.DEBUG_SCREEN ? "?debug" : ""));
-    await page.evaluate(connect, { jwt: token, ticket, relay: "ws://" + bind + "/ws/screen", port, host: index === 0, native, hostId });
+    await page.evaluate(connect, { jwt: token, port, host: index === 0, native, hostId });
     return page;
   }));
   const [host, ...others] = pages;
-  const sid = await host.evaluate(() => room.localParticipant.sid);
-  const peer = await others[0].evaluate(() => room.localParticipant.identity);
-  const renewal = { ticket: grants[0].screen_ticket, sid };
-  await api("/screen/renew", users[1], renewal, 403);
-  await api("/screen/renew", users[0], { ...renewal, sid: "PA_stale" }, 403);
-  const ticket = await api("/screen/renew", users[0], renewal);
-  assert.equal(typeof ticket, "string");
-  await host.evaluate(ticket => { streams.route.ticket = async () => ticket; }, ticket);
-  const join = { ticket, pair: randomUUID(), sid, peer, sender: true };
-  for (const invalid of [{ ...join, sid: "PA_stale" }, { ...join, ticket: grants[0].token }, { ...join, peer: hostId }]) {
-    const ws = new WebSocket("ws://" + bind + "/ws/screen");
-    await once(ws, "open");
-    let accepted = false;
-    ws.addEventListener("message", () => { accepted = true; });
-    const closed = once(ws, "close", { signal: AbortSignal.timeout(6000) });
-    ws.send(JSON.stringify(invalid));
-    await closed;
-    assert.equal(accepted, false, "invalid screen ticket, identity or membership accepted");
-  }
+  await Promise.all(others.map(p => p.waitForFunction(() =>
+    !!room.remoteParticipants.get(hostId)?.getTrackPublication("camera")?.track)));
   await Promise.all(others.map(p => p.waitForFunction(async () => await micEnergy() > 0)));
   const start = Date.now();
   await host.evaluate(() => toggle());
@@ -296,20 +251,13 @@ async function probe(browser, url, native, grants, users) {
     await p.waitForFunction(() => !!videoPub() && !!sound());
     assert.equal(await p.evaluate(() => !!videoPub().track || !!sound().track), false);
   }
-  assert.equal((await measure(host)).bytes, 0);
+
   console.log(name, "LIVE without auto subscription (ms)", Date.now() - start);
   for (const viewers of [[others[0]], others.slice(1)]) {
     if (!viewers.length) break;
-    await Promise.all(viewers.map(watch));
-    const a = await measure(host);
-    await sleep(7000);
-    const b = await measure(host);
-    const seconds = (b.at - a.at) / 1000;
-    const fps = Object.entries(b.frames).map(([id, n]) => (n - (a.frames[id] ?? 0)) / seconds);
-    console.log(name, viewers.length === 1 ? "1 viewer" : "3 viewers", "video kbps",
-      Math.round((b.bytes - a.bytes) * 8 / seconds / 1000), "fps per relay leg", fps.map(f => f.toFixed(2)));
-    assert(fps.length === (viewers.length === 1 ? 1 : 3) && fps.every(f => f > 0 && f <= 5.5));
+    await Promise.all(viewers.map(page => watch(page)));
   }
+  await host.waitForFunction(n => streams.viewers(room.localParticipant).length === n, others.length);
   await others[0].evaluate(() => streams.watch(null));
   await others[0].waitForFunction(() => !videoPub().track && !sound()?.track);
   if (others[1]) assert(await others[1].evaluate(() => !!videoPub().track && !!sound().track));
@@ -331,12 +279,51 @@ async function probe(browser, url, native, grants, users) {
   await others[0].waitForFunction(() => !videoPub() && !sound());
   if (native) await host.waitForFunction(() => stops === 2);
   for (const p of pages) {
-    assert.equal((await measure(p)).legacy, false, "unexpected LiveKit screen video");
     assert.deepEqual(await p.evaluate(() => errors), []);
   }
   await Promise.all(others.map(p => p.evaluate(() => room.disconnect())));
   await Promise.all(pages.map(p => p.close()));
   console.log(name, "passed mic continuity, audio, independent stop, fresh Watch on restart and disconnect");
+}
+
+// Isolate SFU failure from routing policy tests. Both loopback test processes
+// accept the same disposable fixture grants so each can host the same room.
+async function isolate(browser, url, grants, users) {
+  const edge = startNode(port + 10);
+  await once(edge, "spawn");
+  const stopped = once(edge, "exit");
+  const pages = [];
+  const keys = users.map(u => [u.user.id, [...randomBytes(32)]]);
+  try {
+    for (let i = 0; i < 4; i++) {
+      const page = await browser.newPage();
+      pages.push(page);
+      await page.goto(url + "probe");
+      await page.evaluate(connect, { jwt: grants[i].token, port: i < 2 ? port + 10 : port,
+        host: i % 2 === 0, native: false, fixtureKeys: i >= 2 ? keys : undefined, hostId: users[i - i % 2].user.id });
+    }
+    await Promise.all([0, 2].map(async i => {
+      await pages[i].evaluate(() => toggle());
+      const viewer = pages[i + 1];
+      await viewer.waitForFunction(() => !!videoPub() && !!sound());
+      await watch(viewer);
+      assert.equal(await viewer.evaluate(() => room.remoteParticipants.size), 1);
+    }));
+    assert(await pages[3].evaluate(() => room.isE2EEEnabled &&
+      room.remoteParticipants.get(hostId).getTrackPublication(source).isEncrypted && sound().isEncrypted));
+    edge.kill();
+    await stopped;
+    const viewer = pages[3];
+    const sample = await viewer.evaluate(async () => [document.querySelector("video").currentTime, await micEnergy()]);
+    await viewer.waitForFunction(async ([t, energy]) =>
+      document.querySelector("video").currentTime > t + 2 && await micEnergy() > energy &&
+      sound()?.track?.mediaStreamTrack.enabled && room.state === "connected", sample);
+    console.log("The second SFU continued forwarding screen and audio after the first stopped");
+  } finally {
+    if (edge.exitCode === null && !edge.killed) edge.kill();
+    await stopped;
+    await Promise.all(pages.map(page => page.close()));
+  }
 }
 
 let browser, webkitHost, server, socket;
@@ -370,6 +357,7 @@ try {
   for (const native of [true, false]) await probe(browser, url, native, grants, users);
   socket = new WebSocket("ws://" + bind + "/ws");
   await probe(browser, url, true, await directCall(users, socket), users);
+  await isolate(browser, url, grants, users);
 } finally {
   socket?.close();
   if (primary.pid && primary.exitCode === null) {
@@ -384,3 +372,4 @@ try {
   livekit.kill("SIGTERM");
   await exited;
 }
+

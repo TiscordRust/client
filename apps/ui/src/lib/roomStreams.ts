@@ -1,0 +1,231 @@
+import { Room, RoomEvent, Track, type Participant } from "livekit-client";
+import { NativeScreen } from "./nativeScreen";
+import { captureBrowser, screenSize, type StreamShareOptions } from "./streams";
+import { notifyDesktop, playStreamSound, playStreamViewerSound } from "./sound";
+
+const topic = "tiscord.watch.v1";
+const video = Track.Source.ScreenShare;
+const audio = Track.Source.ScreenShareAudio;
+type Capture = Awaited<ReturnType<typeof captureBrowser>>;
+type Share = { opts: StreamShareOptions; capture?: Capture; stop?: () => void; published?: boolean };
+
+// All media uses the already authenticated room. Data messages are advisory
+// viewer indicators only. A packet never causes a subscription or a capture.
+export class RoomStreams {
+  private host?: Share;
+  private selected?: string;
+  private retries: number[] = [];
+  private waiting?: number;
+  private ready = false;
+  private seen = new Map<string, string>();
+
+  constructor(private room: Room, private refresh: () => void, private deafened: () => boolean,
+              private report: (message: string) => void) {
+    room.on(RoomEvent.TrackPublished, (pub, peer) => {
+      if (pub.source === video) {
+        if (this.ready && !this.deafened()) {
+          playStreamSound();
+          notifyDesktop(peer.name || peer.identity, "Started sharing their screen", undefined, "stream");
+        }
+        if (this.waiting && this.watching(peer)) this.watch(peer.identity);
+      }
+      this.sync();
+    }).on(RoomEvent.TrackUnpublished, (pub, peer) => {
+      if (pub.source === video) {
+        this.forget(peer.identity);
+        if (this.ready && !this.deafened()) playStreamSound("end");
+      }
+      this.sync();
+    }).on(RoomEvent.TrackSubscribed, () => this.sync())
+      .on(RoomEvent.TrackUnsubscribed, () => this.sync())
+      .on(RoomEvent.ParticipantDisconnected, peer => {
+        this.seen.delete(peer.identity);
+        this.forget(peer.identity);
+        this.sync();
+      }).on(RoomEvent.ParticipantConnected, () => { if (this.selected) this.announce(); })
+      .on(RoomEvent.ParticipantPermissionsChanged, (_, peer) => {
+        if (peer !== room.localParticipant) return;
+        if (!this.allowed()) void this.stopShare();
+        if (!peer.permissions?.canSubscribe) this.watch(null);
+      }).on(RoomEvent.Disconnected, () => this.dispose())
+      .on(RoomEvent.Reconnected, () => { this.seen.clear(); this.connected(); })
+      .on(RoomEvent.DataReceived, (data, peer, _, channel) => {
+        if (!this.ready || channel !== topic || !peer || data.length > 256 ||
+            room.remoteParticipants.get(peer.identity) !== peer) return;
+        const id = new TextDecoder().decode(data);
+        const me = room.localParticipant.identity;
+        const old = this.seen.get(peer.identity);
+        if (id === old) return;
+        if (id && !this.sharing(id === me ? room.localParticipant : room.remoteParticipants.get(id))) return;
+        if (id) this.seen.set(peer.identity, id);
+        else this.seen.delete(peer.identity);
+        if (!this.deafened() && (old === me || id === me)) playStreamViewerSound(id === me ? "join" : "leave");
+        this.refresh();
+      });
+  }
+
+  private allowed() {
+    const p = this.room.localParticipant.permissions;
+    return p?.canPublish && (!p.canPublishSources.length || p.canPublishSources.includes(3));
+  }
+
+  private forget(id: string) {
+    if (this.selected === id) this.watch(null);
+    for (const [viewer, host] of this.seen) if (host === id) this.seen.delete(viewer);
+  }
+
+  private announce() {
+    if (!this.ready || this.waiting) return;
+    void this.room.localParticipant.publishData(new TextEncoder().encode(this.selected ?? ""),
+      { topic, reliable: true }).catch(() => {});
+  }
+
+  // A reliable packet can arrive before LiveKit resolves a newly joined
+  // sender. Repeat the current state without trusting anonymous packets.
+  private notifySelection() {
+    this.retries.forEach(clearTimeout);
+    this.announce();
+    this.retries = [3000, 6500].map(ms => window.setTimeout(() => this.announce(), ms));
+  }
+
+  connected() {
+    this.ready = true;
+    if (this.selected && !this.sharing(this.room.remoteParticipants.get(this.selected))) this.watch(null);
+    this.sync();
+    if (this.selected) this.notifySelection();
+  }
+
+  dispose() {
+    this.ready = false;
+    this.retries.forEach(clearTimeout);
+    clearTimeout(this.waiting);
+    this.selected = undefined;
+    this.seen.clear();
+    void this.stopShare();
+  }
+
+  watch(id: string | null, joining = false) {
+    clearTimeout(this.waiting);
+    this.waiting = undefined;
+    this.selected = undefined;
+    if (this.ready && id && this.room.localParticipant.permissions?.canSubscribe !== false) {
+      if (this.sharing(this.room.remoteParticipants.get(id))) this.selected = id;
+      else if (joining) {
+        this.selected = id;
+        this.waiting = window.setTimeout(() => {
+          this.watch(null);
+          this.report("This stream has ended.");
+        }, 5000);
+      }
+    }
+    this.notifySelection();
+    this.sync();
+    return !!this.selected;
+  }
+
+  watching(peer: Participant) { return this.selected === peer.identity; }
+  sharing(peer?: Participant) {
+    return peer === this.room.localParticipant ? !!this.host?.published : !!peer?.getTrackPublication(video);
+  }
+
+  screen(peer: Participant) {
+    if (peer === this.room.localParticipant) return this.host?.capture?.video;
+    return this.watching(peer) ? peer.getTrackPublication(video)?.track : undefined;
+  }
+
+  viewers(peer: Participant | string) {
+    const id = typeof peer === "string" ? peer : peer.identity;
+    const viewers = [...this.seen].filter(([, host]) => host === id).map(([v]) => v);
+    if (this.selected === id && !this.waiting) viewers.push(this.room.localParticipant.identity);
+    return viewers;
+  }
+
+  private sync() {
+    if (!this.ready) return;
+    for (const peer of this.room.remoteParticipants.values()) {
+      const share = peer.getTrackPublication(video);
+      for (const pub of peer.trackPublications.values()) {
+        const screen = pub.source === audio || pub.source === video;
+        const want = screen ? this.watching(peer) && !!share && share.trackName === pub.trackName :
+          pub.source === Track.Source.Camera || pub.source === Track.Source.Microphone;
+        if (pub.isDesired !== want) pub.setSubscribed(want);
+        if (screen && pub.track) pub.track.mediaStreamTrack.enabled = want;
+      }
+    }
+    this.refresh();
+  }
+
+  private async stopShare() {
+    const host = this.host;
+    if (!host) return;
+    this.host = undefined;
+    host.stop?.();
+    this.forget(this.room.localParticipant.identity);
+    if (host.published && this.ready && !this.deafened()) playStreamSound("end");
+    if (this.ready) this.refresh();
+    if (host.capture) {
+      await Promise.all([host.capture.video, host.capture.audio].map(track =>
+        track && this.room.localParticipant.unpublishTrack(track).catch(() => {})));
+    }
+  }
+
+  async toggleShare(options: StreamShareOptions | undefined, report: (message: string) => void) {
+    if (this.host) {
+      if (this.host.published || !options) await this.stopShare();
+      return;
+    }
+    if (!this.ready || !this.allowed()) throw Error("Screen sharing is unavailable in this room.");
+    const lp = this.room.localParticipant;
+    const opts = options ?? { resolution: "1080p", fps: 30, audio: true };
+    if (opts.display && (this.room.isE2EEEnabled || lp.isE2EEEnabled)) throw Error("Use the system picker in encrypted rooms.");
+    const host: Share = { opts };
+    this.host = host;
+    const stop = () => { if (this.host === host) void this.stopShare(); };
+    try {
+      let capture: Capture | undefined;
+      if (opts.display !== undefined) {
+        const native = new NativeScreen(message => {
+          if (this.host === host) { stop(); report(message); }
+        });
+        host.stop = () => native.stop();
+        capture = await native.capture(opts);
+      } else capture = await captureBrowser(opts);
+      if (!capture || this.host !== host) { capture?.stop(); stop(); return; }
+      host.capture = capture;
+      host.stop = capture.stop;
+      capture.video.addEventListener("ended", stop, { once: true });
+      if (capture.video.readyState === "ended") { stop(); return; }
+      const name = crypto.randomUUID();
+      const maxBitrate = { "720p": 2500000, "1080p": 5000000, source: 9000000, "4k": 18000000 }[opts.resolution];
+      await lp.publishTrack(capture.video, { name, source: video, simulcast: true,
+        screenShareEncoding: { maxBitrate, maxFramerate: opts.fps } });
+      if (this.host !== host) { await lp.unpublishTrack(capture.video); return; }
+      if (capture.audio) {
+        await lp.publishTrack(capture.audio, { name, source: audio });
+        if (this.host !== host) { await lp.unpublishTrack(capture.audio); return; }
+      }
+      host.published = true;
+      if (!this.deafened()) playStreamSound();
+      this.sync();
+    } catch (error) {
+      if (this.host !== host) return;
+      await this.stopShare();
+      throw error;
+    }
+  }
+
+  getShareOptions() { return this.host?.published ? { ...this.host.opts } : null; }
+
+  async updateShareOptions(patch: Partial<Pick<StreamShareOptions, "resolution" | "fps">>) {
+    const host = this.host;
+    if (!host?.published || !host.capture) return;
+    const next = { ...host.opts, ...patch };
+    if (next.display || next.fps > host.opts.fps || screenSize(next.resolution)[0] > screenSize(host.opts.resolution)[0]) {
+      throw Error("Restart sharing to increase quality or change desktop capture settings.");
+    }
+    const [width, height] = screenSize(next.resolution);
+    await host.capture.video.applyConstraints({ width: { max: width }, height: { max: height }, frameRate: { max: next.fps } });
+    host.opts = next;
+    this.sync();
+  }
+}

@@ -44,6 +44,7 @@ impl Format {
             "720p" => (1280., 720.),
             "1080p" => (1920., 1080.),
             "source" => (2560., 1440.),
+            "4k" => (3840., 2160.),
             _ => return Err("Invalid share resolution".into()),
         };
         if !matches!(fps, 5 | 15 | 30 | 60) || display.width < 2 || display.height < 2 {
