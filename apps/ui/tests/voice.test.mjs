@@ -1099,6 +1099,8 @@ test("join choices hide unapproved candidates and follow the pinned room even af
   const policy = { options: [primary, edge], allowed: [], admin: true };
   assert.deepEqual(joinRegions(policy), [primary]);
   assert.deepEqual(joinRegions({ ...policy, allowed: ["edge"] }), [primary, edge]);
+  assert.deepEqual(joinRegions({ ...policy, allow_default: false, allowed: ["edge"] }), [edge]);
+  assert.deepEqual(joinRegions({ ...policy, allow_default: false }), []);
   assert.deepEqual(joinRegions({ ...policy, current: edge }), [edge]);
   assert.deepEqual(joinRegions({ ...policy, allowed: ["edge"], current: primary }), [primary]);
 });

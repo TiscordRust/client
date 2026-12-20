@@ -1344,8 +1344,9 @@ export function Shell({
       void nodeApi<VoicePolicy>(nodeId, `/channels/${c.id}/voice-policy`).then(policy => {
         if (request !== regionRequest.current) return;
         const options = joinRegions(policy);
-        if (options.length === 1 && options[0].id === "default" && !policy.allowed.length) {
-          openVoice(c, password, watch, "default");
+        const selectable = options.filter(o => o.available);
+        if (selectable.length === 1) {
+          openVoice(c, password, watch, selectable[0].id);
           return;
         }
         setRegionPicker({ channel: c, password, watch, policy: { ...policy, options }, node: nodeId });
@@ -4407,20 +4408,28 @@ export function Shell({
           <p>{regionPicker.channel.name} · {regionPicker.policy.current
             ? "Everyone joins the active region."
             : "Your choice applies to everyone until this call ends."}</p>
+          {!regionPicker.policy.options.some(o => o.available) && <p role="status">
+            {regionPicker.policy.current ? "This call is pinned to a region that is unavailable. Retry when it recovers." : "No permitted voice region is available right now."}
+          </p>}
           {regionPicker.policy.options.map(o => (
             <button type="button" className="region-option" key={o.id}
-              disabled={!o.available && !regionPicker.policy.current}
+              disabled={!o.available}
               onClick={() => {
                 setRegionPicker(null);
                 if (regionPicker.node === (guild?._nodeId ?? nodeManager.getActiveNodeId()))
                   openVoice(regionPicker.channel, regionPicker.password, regionPicker.watch, o.id);
               }}>
-              <span><b>{o.region}</b> · {o.id === "default" ? "Primary" : o.id}
-                <small>{o.audio_only ? "Microphone only · No camera or screen sharing · Extra traffic costs may apply" : "Standard traffic · Camera and screen sharing supported"}</small>
+              <span><b>{o.country && o.country + " · "}{o.region}</b> · {o.id === "default" ? "Primary" : o.id}
+                <small>{!o.available && o.reason ? o.reason : o.audio_only ? "Microphone only · No camera or screen sharing · Extra traffic costs may apply" : "Standard traffic · Camera and screen sharing supported"}</small>
               </span>
-              <strong>{regionPicker.policy.current ? "Join" : o.available ? "Select" : "Unavailable"}</strong>
+              <strong>{!o.available ? "Unavailable" : regionPicker.policy.current ? "Join" : "Select"}</strong>
             </button>
           ))}
+          <button type="button" className="region-option" onClick={() => {
+            setRegionPicker(null);
+            if (regionPicker.node === (guild?._nodeId ?? nodeManager.getActiveNodeId()))
+              openVoice(regionPicker.channel, regionPicker.password, regionPicker.watch);
+          }}>Refresh regions</button>
         </div>}
       </Modal>
       <ChannelPasswordModal
