@@ -809,7 +809,10 @@ class VoiceEngine {
         refresh();
       })
       .on(RoomEvent.Disconnected, () => {
-        if (this.room === room) void this.leave();
+        if (this.room === room) {
+          this.set({ notice: "Voice connection lost. Select the channel again to reconnect." });
+          void this.leave();
+        }
       });
   }
 

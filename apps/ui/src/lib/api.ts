@@ -657,12 +657,15 @@ export interface VoiceMember {
   priority?: boolean;
 }
 export interface VoiceRegion {
+  country?: string;
+  reason?: string | null;
   id: string;
   region: string;
   audio_only: boolean;
   available: boolean;
 }
 export interface VoicePolicy {
+  allow_default?: boolean;
   admin: boolean;
   allowed: string[];
   options: VoiceRegion[];
