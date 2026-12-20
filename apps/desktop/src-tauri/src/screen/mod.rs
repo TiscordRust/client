@@ -44,6 +44,7 @@ impl Format {
             "720p" => (1280., 720.),
             "1080p" => (1920., 1080.),
             "source" => (2560., 1440.),
+            "4k" => (3840., 2160.),
             _ => return Err("Invalid share resolution".into()),
         };
         if !matches!(fps, 5 | 15 | 30 | 60) || display.width < 2 || display.height < 2 {
@@ -345,7 +346,13 @@ mod tests {
             }
         );
         assert!(Format::fit(&d, "source", 0).is_err());
-        assert!(Format::fit(&d, "4k", 30).is_err());
+        let portrait = Format::fit(&d, "4k", 30).unwrap();
+        assert_eq!((portrait.width, portrait.height), (1080, 1920));
+        d.width = 7680;
+        d.height = 4320;
+        let uhd = Format::fit(&d, "4k", 60).unwrap();
+        assert_eq!((uhd.width, uhd.height, uhd.fps), (3840, 2160, 60));
+        assert!(Format::fit(&d, "8k", 30).is_err());
     }
     #[test]
     fn only_one_session_and_no_stale_requests() {

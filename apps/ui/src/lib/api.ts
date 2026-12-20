@@ -297,6 +297,7 @@ export interface GameActivity {
 }
 
 export interface CallToken {
+  screen_transport?: "livekit";
   screen_ticket?: string | null;
   url: string;
   token: string;
@@ -672,6 +673,7 @@ export interface VoicePolicy {
   current: VoiceRegion | null;
 }
 export interface VoiceToken {
+  screen_transport?: "livekit";
   screen_ticket?: string | null;
   audio_only?: boolean;
   backend_id?: string;

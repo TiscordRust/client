@@ -40,7 +40,7 @@ function loadStreamPref(): StreamShareOptions {
     if (raw) {
       const p = JSON.parse(raw) as Partial<StreamShareOptions>;
       return {
-        resolution: p.resolution === "720p" || p.resolution === "source" ? p.resolution : "1080p",
+        resolution: p.resolution === "720p" || p.resolution === "source" || p.resolution === "4k" ? p.resolution : "1080p",
         fps: p.fps === 5 || p.fps === 15 || p.fps === 60 ? p.fps : 30,
         audio: p.audio !== false,
         suppressLocalAudioPlayback: true,
@@ -94,7 +94,7 @@ export function StreamPickerModal({
   return (
     <Modal open={open} onClose={onClose} title="Screen Share Quality" size="sm">
       <div className="modal-stack">
-        <div className="set-hint">Screen video uses RustDesk. Each viewer uses a separate connection.</div>
+        <div className="set-hint">Viewers receive screen video and shared audio when they choose Watch.</div>
         {displays.length > 0 && (
           <div className="field">
             <label>Capture source</label>
@@ -104,7 +104,7 @@ export function StreamPickerModal({
               onValueChange={id => { setDisplay(id); setNativeAudio(false); }}
               items={[
                 { value: "", label: "Standard screen picker" },
-                ...displays.map(d => ({ value: d.id, label: `RustDesk · ${d.label} (${d.width} × ${d.height})` })),
+                ...displays.map(d => ({ value: d.id, label: `Desktop · ${d.label} (${d.width} × ${d.height})` })),
               ]}
             />
           </div>
@@ -119,7 +119,8 @@ export function StreamPickerModal({
             items={[
               { value: "720p", label: "720p HD" },
               { value: "1080p", label: "1080p FHD" },
-              { value: "source", label: "Source (1440p)" },
+              { value: "source", label: "1440p" },
+              { value: "4k", label: "4K" },
             ]}
           />
         </div>

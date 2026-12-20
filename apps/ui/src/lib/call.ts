@@ -18,6 +18,7 @@ import { applyMicSettings, micSettingsChanged, preloadMicProcessing, publishProc
 import { getSettings, subscribeSettings, updateSettings, type Settings } from "./settings";
 import { SpeakingMonitor } from "./speaking";
 import { wsUrl } from "./session";
+import { RoomStreams } from "./roomStreams";
 import { screenTicket } from "./rustdesk";
 import { Streams, classifyScreenShareError, type StreamShareOptions } from "./streams";
 import { cameraConfigFromSettings, classifyCameraError, disableCallCamera, enableCallCamera, type ActiveCallCamera } from "./camera";
@@ -58,7 +59,7 @@ export interface ActiveCall {
   minimized: boolean;
   localVideo?: Track;
   remoteVideo?: Track;
-  remoteScreen?: MediaStreamTrack;
+  remoteScreen?: MediaStreamTrack | Track;
   remoteSharing: boolean;
   watching: boolean;
   myViewers: string[];
@@ -78,7 +79,7 @@ class CallEngine {
   private listeners = new Set<() => void>();
   private room: Room | null = null;
   private audioHost: HTMLDivElement;
-  private streams?: Streams;
+  private streams?: Streams | RoomStreams;
   private activeCamera: ActiveCallCamera | null = null;
   private micQueue = Promise.resolve();
   private outputs = new Map<RemoteTrack, ReturnType<typeof voice.createOutput>>();
@@ -283,7 +284,9 @@ class CallEngine {
       voice.setDirectCall(true);
 
       const refresh = () => this.refresh();
-      this.streams = new Streams(room, refresh, () => voice.getSnapshot().deafened,
+      this.streams = t.screen_transport === "livekit"
+        ? new RoomStreams(room, refresh, () => voice.getSnapshot().deafened, notice => { if (this.room === room) this.set({ notice }); })
+        : new Streams(room, refresh, () => voice.getSnapshot().deafened,
         t.screen_ticket ? {
           url: wsUrl(nodeId) + "/screen",
           ticket: screenTicket(t.screen_ticket, body => this.callApi<string>(nodeId, "/screen/renew", "POST", body)),
