@@ -77,6 +77,19 @@ const LEGACY_TOKEN_KEY = "tiscord.token";
 
 export const isDesktop = typeof window !== "undefined" && "__TAURI__" in window;
 
+// Read the public deployment origin before the first REST call or socket.
+export function webApiOrigin(): string {
+  if (isDesktop || typeof location === "undefined") return "";
+  if (typeof document === "undefined") return location.origin;
+  const value = document.querySelector<HTMLMetaElement>('meta[name="tiscord-api"]')?.content.trim();
+  if (!value) return location.origin;
+  const url = new URL(value);
+  if (url.protocol !== "https:" || url.origin + "/" !== url.href) {
+    throw new Error("tiscord-api must be an HTTPS origin without a path or credentials");
+  }
+  return url.origin;
+}
+
 export function normalizeNodeUrl(raw: string): string {
   let u = raw.trim();
   if (!u) return "";
@@ -84,6 +97,13 @@ export function normalizeNodeUrl(raw: string): string {
     u = (/^(localhost|127\.|192\.168\.|10\.|\[::1\])/i.test(u) ? "http://" : "https://") + u;
   }
   return u.replace(/\/+$/, "");
+}
+
+export function linkOrigin(url: URL): string {
+  if (!isDesktop && typeof location !== "undefined" && url.origin === location.origin && url.pathname === "/") {
+    return webApiOrigin();
+  }
+  return normalizeNodeUrl(url.origin + url.pathname);
 }
 
 export function hostLabelOf(url: string): string {
@@ -180,7 +200,7 @@ export function parseInviteInput(raw: string): ParsedInvite {
     try {
       const u = new URL(main);
       const code = u.searchParams.get("invite") || u.searchParams.get("code") || u.pathname.replace(/^\/+/, "");
-      const nodeUrl = u.searchParams.has("invite") ? normalizeNodeUrl(u.origin + u.pathname) : u.origin;
+      const nodeUrl = u.searchParams.has("invite") ? linkOrigin(u) : u.origin;
       return { code: code.trim(), nodeUrl, ticket, channelId: u.searchParams.get("channel") || undefined };
     } catch {
       return { code: main, nodeUrl: null, ticket };
@@ -236,6 +256,9 @@ class NodeManager {
   }
 
   private loadFromStorage() {
+    const origin = webApiOrigin();
+    const previous = localStorage.getItem("tiscord.webApi") || (origin && location.origin);
+    const changed = Boolean(origin && previous !== origin);
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
@@ -269,6 +292,24 @@ class NodeManager {
                 cachedGuilds: Array.isArray(n.cachedGuilds) ? n.cachedGuilds : [],
               };
             });
+          // A deployment change must never forward an existing session to a new host.
+          if (changed) {
+            let target = nodes.find(n => n.url === origin);
+            if (!target) {
+              target = {
+                id: makeLocalId(), url: origin, activeUrl: origin, fallbackUrls: [],
+                name: hostLabelOf(origin), customName: "", region: "", countryCode: "",
+                capabilities: [], registrationMode: "open", serverNodeId: null,
+                token: null, user: null, status: "auth_required", latencyMs: null,
+                lastError: null, cachedGuilds: [],
+              };
+              nodes.push(target);
+            }
+            this.snap = { nodes, activeNodeId: target.id };
+            this.persist();
+            localStorage.setItem("tiscord.webApi", origin);
+            return;
+          }
           const activeId =
             parsed.activeNodeId && nodes.some((n) => n.id === parsed.activeNodeId)
               ? parsed.activeNodeId
@@ -284,12 +325,10 @@ class NodeManager {
 
     // Migrate legacy single-server settings seamlessly.
     const legacyUrlRaw = localStorage.getItem(LEGACY_SERVER_KEY);
-    const legacyToken = localStorage.getItem(LEGACY_TOKEN_KEY);
-    const initialUrl = legacyUrlRaw
+    const legacyToken = changed ? null : localStorage.getItem(LEGACY_TOKEN_KEY);
+    const initialUrl = !changed && legacyUrlRaw
       ? normalizeNodeUrl(legacyUrlRaw)
-      : !isDesktop && typeof location !== "undefined"
-        ? location.origin
-        : "";
+      : origin;
     if (initialUrl) {
       const id = makeLocalId();
       const node: NodeState = {
@@ -312,6 +351,7 @@ class NodeManager {
         cachedGuilds: [],
       };
       this.snap = { nodes: [node], activeNodeId: id };
+      if (origin) localStorage.setItem("tiscord.webApi", origin);
       this.persist();
     }
   }
