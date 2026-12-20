@@ -32,7 +32,8 @@ export function FriendsPanel({
   const [busy, setBusy] = useState(false);
 
   const online = data.friends.filter((f) => f.online);
-  const pendingCount = data.incoming.length + data.outgoing.length;
+  const pendingClose = data.friends.filter(f => !!f.close !== !!f.close_back);
+  const pendingCount = pendingClose.length + data.incoming.length + data.outgoing.length;
 
   async function add() {
     const u = name.trim();
@@ -104,7 +105,7 @@ export function FriendsPanel({
               : []),
             "separator",
             {
-              label: f.close ? "Remove Close Friend" : "Mark as Close Friend",
+              label: f.close ? (f.close_back ? "Remove Close Friend" : "Cancel Close Friend Request") : f.close_back ? "Accept Close Friend Request" : "Send Close Friend Request",
               icon: <Star size={14} strokeWidth={1.8} />,
               onSelect: () => act(api(`/friends/${f.id}/close`, "PUT", { close: !f.close })),
             },
@@ -167,7 +168,7 @@ export function FriendsPanel({
             ) : !(f.online && f.voice) && (
               <small>
                 {f.close && !f.close_back
-                  ? "Waiting for them to mark you as Close Friend"
+                  ? "Close Friend request sent"
                   : f.status_text
                     ? f.status_text
                     : f.online
@@ -215,8 +216,8 @@ export function FriendsPanel({
             size="sm"
             variant={f.close ? "primary" : "ghost"}
             icon={<Star size={15} strokeWidth={1.8} fill={f.close ? "currentColor" : "none"} />}
-            title={f.close ? "Remove Close Friend" : "Mark as Close Friend (enables Remote Desktop)"}
-            aria-label={f.close ? `Remove ${f.username} from Close Friends` : `Mark ${f.username} as Close Friend`}
+            title={f.close ? (f.close_back ? "Remove Close Friend" : "Cancel Close Friend Request") : f.close_back ? "Accept Close Friend Request" : "Send Close Friend Request"}
+            aria-label={f.close ? (f.close_back ? "Remove Close Friend" : "Cancel Close Friend Request") : f.close_back ? "Accept Close Friend Request" : "Send Close Friend Request"}
             onClick={() => act(api(`/friends/${f.id}/close`, "PUT", { close: !f.close }))}
           />
           <DropdownMenu
@@ -225,7 +226,7 @@ export function FriendsPanel({
             }
             items={[
               {
-                label: f.close ? "Remove Close Friend" : "Mark as Close Friend",
+                label: f.close ? (f.close_back ? "Remove Close Friend" : "Cancel Close Friend Request") : f.close_back ? "Accept Close Friend Request" : "Send Close Friend Request",
                 icon: <Star size={14} strokeWidth={1.8} />,
                 onSelect: () => act(api(`/friends/${f.id}/close`, "PUT", { close: !f.close })),
               },
@@ -282,7 +283,7 @@ export function FriendsPanel({
         {tab === "add" && (
           <div className="add-friend-card">
             <h3>Add a Friend</h3>
-            <p>Enter their Tiscord username to send a friend request. Mark each other with ★ Close Friend to enable Remote Desktop.</p>
+            <p>Enter their Tiscord username to send a friend request. Use the star to send a Close Friend request. Review requests in Pending.</p>
             <form className="add-friend-form" onSubmit={(e) => { e.preventDefault(); void add(); }}>
               <Input
                 size="lg"
@@ -339,6 +340,20 @@ export function FriendsPanel({
         {tab === "pending" && (
           pendingCount > 0 ? (
             <div className="f-list">
+              {pendingClose.length > 0 && <div className="f-sec">Close Friend Requests</div>}
+              {pendingClose.map(f => (
+                <div className="f-row" key={f.id}>
+                  <Avatar name={f.username} size={38} />
+                  <div className="f-info">
+                    <b>{f.username}</b>
+                    <small>{f.close ? "Request sent" : "Wants to become Close Friends"}. Remote Desktop still requires consent for each session.</small>
+                  </div>
+                  <div className="f-actions">
+                    {!f.close && <Button size="sm" variant="primary" onClick={() => act(api("/friends/" + f.id + "/close", "PUT", { close: true }))}>Accept</Button>}
+                    <Button size="sm" variant="ghost" onClick={() => act(api("/friends/" + f.id + "/close", "PUT", { close: false }))}>{f.close ? "Cancel" : "Decline"}</Button>
+                  </div>
+                </div>
+              ))}
               {data.incoming.length > 0 && <div className="f-sec">Incoming Requests — {data.incoming.length}</div>}
               {data.incoming.map((r) => (
                 <div className="f-row" key={r.id}>

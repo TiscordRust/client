@@ -31,7 +31,6 @@ import {
   Smile,
   SmilePlus,
   Trash2,
-  Unlock,
   User as UserIcon,
   X,
 } from "lucide-react";
@@ -1127,6 +1126,7 @@ function Conversation({
     try {
       const original = messages.find((m) => m.id === id);
       if (!original || original.decryptError) throw new Error("Cannot edit an unavailable message");
+      if (encryptUploads && !original.encrypted) throw Error("Messages sent before encryption are read-only.");
       await onEdit(id, content, !!original.encrypted);
       setEditingId(current => current === id ? null : current);
     } catch (e) {
@@ -1932,6 +1932,7 @@ async function decodeChannelMsg(
 ): Promise<TimelineMsg> {
   const base = fromChannelMsg(m);
   const enc = (m.encryption_version ?? 0) > 0 || isEncryptedGuild;
+  if (m.legacy_plaintext && !m.encryption_version) return { ...base, content: "[Before encryption] " + base.content };
   if (!enc) return base;
   if (!nodeId || !m.encryption_version) return { ...base, content: "", attachments: [], attachment: null, replyTo: null, encrypted: true, decryptError: "Unverified plaintext in encrypted channel" };
   const res = await e2eeManager.decryptMessageContent(nodeId, m.channel_id, m.id, m.content, m.author_id, m.sender_device_id, m.e2ee_epoch, "text", guildId);
@@ -1970,7 +1971,8 @@ async function decodeChannelMsg(
 
 async function decodeDmMsg(m: DmMessage, nodeId: string | null, groupId: string): Promise<TimelineMsg> {
   const base = fromDmMsg(m);
-  if ((m.encryption_version ?? 0) === 0 || !nodeId) return base;
+  if (!m.encryption_version) return { ...base, content: "[Unencrypted] " + base.content };
+  if (!nodeId) return { ...base, content: "", encrypted: true, decryptError: "Account unavailable" };
   const res = await e2eeManager.decryptMessageContent(nodeId, groupId, m.id, m.content, m.sender_id, m.sender_device_id, m.e2ee_epoch, "dm");
   const resolvedReply = m.reply_to
     ? {
@@ -2040,7 +2042,7 @@ export function ChatView({
 }) {
   useE2ee();
   const effectiveNodeId = nodeId ?? nodeManager.getActiveNodeId() ?? "";
-  const enc = Boolean(isEncrypted) || e2eeManager.requiresEncryption(effectiveNodeId, guildId ?? channel.guild_id);
+  const enc = true;
   const downgradeAlert = enc || guildId ? e2eeManager.getDowngradeAlert(effectiveNodeId, guildId ?? channel.guild_id) : null;
   const groupState = enc && effectiveNodeId ? e2eeManager.getGroupState(effectiveNodeId, channel.id) : null;
   const [e2eeReload, setE2eeReload] = useState(0);
@@ -2167,59 +2169,48 @@ export function ChatView({
         return Promise.all(rows.map((m) => decodeChannelMsg(m, effectiveNodeId, guildId ?? channel.guild_id, enc)));
       }}
       onSend={async (content, attachment_ids, reply_to_id, encryptedAttachments) => {
-        if (enc) {
-          const wrapped = await e2eeManager.encryptPayloadForGroup(
-            effectiveNodeId,
-            channel.id,
-            "text",
-            {
-              v: 1,
-              text: content,
-              attachment: encryptedAttachments?.[0] ?? null,
-              attachments: encryptedAttachments,
-            },
-            guildId ?? channel.guild_id,
-          );
-          return api(`/channels/${channel.id}/messages`, "POST", {
-            content: wrapped.content,
-            attachment_id: attachment_ids?.[0],
-            attachment_ids,
-            reply_to_id,
-            encryption_version: wrapped.encryption_version,
-            e2ee_epoch: wrapped.e2ee_epoch,
-            sender_device_id: wrapped.sender_device_id,
-          });
-        }
+        const wrapped = await e2eeManager.encryptPayloadForGroup(
+          effectiveNodeId,
+          channel.id,
+          "text",
+          {
+            v: 1,
+            text: content,
+            attachment: encryptedAttachments?.[0] ?? null,
+            attachments: encryptedAttachments,
+          },
+          guildId ?? channel.guild_id,
+        );
         return api(`/channels/${channel.id}/messages`, "POST", {
-          content,
+          content: wrapped.content,
           attachment_id: attachment_ids?.[0],
           attachment_ids,
           reply_to_id,
+          encryption_version: wrapped.encryption_version,
+          e2ee_epoch: wrapped.e2ee_epoch,
+          sender_device_id: wrapped.sender_device_id,
         });
       }}
       onEdit={async (id, content) => {
-        if (enc) {
-          const prev = e2eeManager.getCachedDecrypted(effectiveNodeId, channel.id, id);
-          const wrapped = await e2eeManager.encryptPayloadForGroup(
-            effectiveNodeId,
-            channel.id,
-            "text",
-            {
-              v: 1,
-              text: content,
-              attachment: prev?.attachment ?? null,
-              attachments: prev?.attachments,
-            },
-            guildId ?? channel.guild_id,
-          );
-          return api(`/channels/${channel.id}/messages/${id}`, "PATCH", {
-            content: wrapped.content,
-            encryption_version: wrapped.encryption_version,
-            e2ee_epoch: wrapped.e2ee_epoch,
-            sender_device_id: wrapped.sender_device_id,
-          });
-        }
-        return api(`/channels/${channel.id}/messages/${id}`, "PATCH", { content });
+        const prev = e2eeManager.getCachedDecrypted(effectiveNodeId, channel.id, id);
+        const wrapped = await e2eeManager.encryptPayloadForGroup(
+          effectiveNodeId,
+          channel.id,
+          "text",
+          {
+            v: 1,
+            text: content,
+            attachment: prev?.attachment ?? null,
+            attachments: prev?.attachments,
+          },
+          guildId ?? channel.guild_id,
+        );
+        return api(`/channels/${channel.id}/messages/${id}`, "PATCH", {
+          content: wrapped.content,
+          encryption_version: wrapped.encryption_version,
+          e2ee_epoch: wrapped.e2ee_epoch,
+          sender_device_id: wrapped.sender_device_id,
+        });
       }}
       onDelete={(id) => api(`/channels/${channel.id}/messages/${id}`, "DELETE")}
       onReact={(id, emoji) => api(`/channels/${channel.id}/messages/${id}/reactions`, "PUT", { emoji })}
@@ -2282,9 +2273,7 @@ export function DmView({
   const nodeId = nodeManager.getActiveNodeId() ?? "";
   const isSaved = peer.id === selfId;
   const groupId = isSaved ? `saved:${selfId}` : dmGroupIdFor(selfId, peer.id);
-  const prefKey = `tiscord.dm_e2ee.${nodeId}.${groupId}`;
-  const [dmPreference, setDmPreference] = useState(() => ({ key: prefKey, enabled: localStorage.getItem(prefKey) === "1" }));
-  const dmEncrypted = dmPreference.key === prefKey ? dmPreference.enabled : localStorage.getItem(prefKey) === "1";
+  const dmEncrypted = true;
   const [dmReload, setDmReload] = useState(0);
   const groupState = nodeId ? e2eeManager.getGroupState(nodeId, groupId) : null;
 
@@ -2303,47 +2292,11 @@ export function DmView({
     if (groupState?.currentEpoch) setDmReload((n) => n + 1);
   }, [groupState?.currentEpoch, groupState?.verificationCode]);
 
-  function toggleDmE2ee() {
-    const next = !dmEncrypted;
-    setDmPreference({ key: prefKey, enabled: next });
-    localStorage.setItem(prefKey, next ? "1" : "0");
-    if (next && nodeId) {
-      void e2eeManager
-        .syncGroup(nodeId, groupId, "dm")
-        .then(() => toast(isSaved ? "Post-Quantum E2EE enabled for Saved Messages" : "Post-Quantum E2EE enabled for this DM"))
-        .catch((e) => toast(e instanceof Error ? e.message : "Could not initialize encryption", "error"));
-    }
-  }
-
   const dmBanner = (
-    <div className={"e2ee-banner" + (dmEncrypted ? "" : " warn")}>
-      {dmEncrypted ? (
-        <Lock size={14} strokeWidth={2.2} style={{ color: "#23a55a" }} />
-      ) : (
-        <Unlock size={14} strokeWidth={2} />
-      )}
-      <span>
-        {dmEncrypted ? (
-          <>
-            <strong>{isSaved ? "PQ-E2EE Saved Vault Active" : "PQ-E2EE DM Active"}</strong> · X-Wing (ML-KEM-768 + X25519)
-            {groupState?.currentEpoch ? ` · Epoch #${groupState.currentEpoch}` : ""}
-          </>
-        ) : isSaved ? (
-          "Personal scratchpad — enable PQ-E2EE to encrypt your notes & files across your own devices."
-        ) : (
-          "Standard DM — enable PQ-E2EE so even this node cannot read messages."
-        )}
-      </span>
-      <div className="e2ee-banner-actions">
-        {dmEncrypted && onOpenSecurity && (
-          <Button size="sm" variant="ghost" icon={<Shield size={13} />} onClick={onOpenSecurity}>
-            Keys
-          </Button>
-        )}
-        <Button size="sm" variant={dmEncrypted ? "ghost" : "secondary"} onClick={toggleDmE2ee}>
-          {dmEncrypted ? "Disable E2EE" : "Enable PQ-E2EE"}
-        </Button>
-      </div>
+    <div className="e2ee-banner">
+      <Lock size={14} strokeWidth={2.2} />
+      <span>End-to-end encryption required {groupState?.currentEpoch ? " · Epoch " + groupState.currentEpoch : " · Preparing keys"}</span>
+      {onOpenSecurity && <Button size="sm" variant="ghost" icon={<Shield size={13} />} onClick={onOpenSecurity}>Keys</Button>}
     </div>
   );
 
@@ -2356,32 +2309,10 @@ export function DmView({
       threadKey={`dm:${nodeId}:${peer.id}`}
       uploadScope={isSaved ? "saved" : "dm"}
       uploadScopeId={peer.id}
-      placeholder={
-        isSaved
-          ? dmEncrypted
-            ? "Write an encrypted note to Saved Messages (X-Wing PQ-E2EE)…"
-            : "Write a note, code snippet, $math$, link, or drop files to Saved Messages…"
-          : dmEncrypted
-            ? `Encrypted DM to @${peer.username} (X-Wing PQ-E2EE)`
-            : `Message @${peer.username}`
-      }
-      emptyTitle={isSaved ? "Saved Messages" : `Chat with ${peer.username}`}
-      emptySubtitle={
-        isSaved
-          ? "Your personal cloud scratchpad for notes, code blocks, LaTeX math, links, and up to 10 attachments per message."
-          : dmEncrypted
-            ? "Post-Quantum End-to-End Encryption is enabled for this conversation."
-            : "This is the start of your private conversation."
-      }
-      emptyIcon={
-        isSaved ? (
-          <Bookmark size={36} strokeWidth={1.5} />
-        ) : dmEncrypted ? (
-          <Lock size={36} strokeWidth={1.5} />
-        ) : (
-          <MessageSquare size={36} strokeWidth={1.5} />
-        )
-      }
+      placeholder={isSaved ? "Write an encrypted note…" : "Encrypted DM to @" + peer.username}
+      emptyTitle={isSaved ? "Saved Messages" : "Chat with " + peer.username}
+      emptySubtitle="New messages and files are end-to-end encrypted."
+      emptyIcon={isSaved ? <Bookmark size={36} strokeWidth={1.5} /> : <Lock size={36} strokeWidth={1.5} />}
       selfId={selfId}
       selfName={selfName}
       canModerate={false}
@@ -2409,28 +2340,20 @@ export function DmView({
         return Promise.all(rows.map((m) => decodeDmMsg(m, nodeId, groupId)));
       }}
       onSend={async (content, attachment_ids, reply_to_id, encryptedAttachments) => {
-        if (dmEncrypted) {
-          const wrapped = await e2eeManager.encryptPayloadForGroup(nodeId, groupId, "dm", {
-            v: 1,
-            text: content,
-            attachment: encryptedAttachments?.[0] ?? null,
-            attachments: encryptedAttachments,
-          });
-          return api(`/dms/${peer.id}/messages`, "POST", {
-            content: wrapped.content,
-            attachment_id: attachment_ids?.[0],
-            attachment_ids,
-            reply_to_id,
-            encryption_version: wrapped.encryption_version,
-            e2ee_epoch: wrapped.e2ee_epoch,
-            sender_device_id: wrapped.sender_device_id,
-          });
-        }
+        const wrapped = await e2eeManager.encryptPayloadForGroup(nodeId, groupId, "dm", {
+          v: 1,
+          text: content,
+          attachment: encryptedAttachments?.[0] ?? null,
+          attachments: encryptedAttachments,
+        });
         return api(`/dms/${peer.id}/messages`, "POST", {
-          content,
+          content: wrapped.content,
           attachment_id: attachment_ids?.[0],
           attachment_ids,
           reply_to_id,
+          encryption_version: wrapped.encryption_version,
+          e2ee_epoch: wrapped.e2ee_epoch,
+          sender_device_id: wrapped.sender_device_id,
         });
       }}
       onEdit={async (id, content, wasEncrypted) => {
@@ -2449,7 +2372,7 @@ export function DmView({
             sender_device_id: wrapped.sender_device_id,
           });
         }
-        return api(`/dms/${peer.id}/messages/${id}`, "PATCH", { content });
+        throw Error("Messages sent before encryption are read-only.");
       }}
       onDelete={(id) => api(`/dms/${peer.id}/messages/${id}`, "DELETE")}
       onReact={(id, emoji) => api(`/dms/${peer.id}/messages/${id}/reactions`, "PUT", { emoji })}
@@ -2503,7 +2426,9 @@ async function decodeGroupMsg(
   isEncryptedGroup: boolean,
 ): Promise<TimelineMsg> {
   const base = fromGroupMsg(m);
+  if (m.system_event) return base;
   const enc = (m.encryption_version ?? 0) > 0 || isEncryptedGroup;
+  if (m.legacy_plaintext && !m.encryption_version) return { ...base, content: "[Before encryption] " + base.content };
   if (!enc) return base;
   if (!nodeId || !m.encryption_version) return { ...base, content: "", attachments: [], attachment: null, replyTo: null, encrypted: true, decryptError: "Unverified plaintext in encrypted group" };
   const res = await e2eeManager.decryptMessageContent(nodeId, e2eeGroupId, m.id, m.content, m.author_id, m.sender_device_id, m.e2ee_epoch, "dm");
@@ -2555,7 +2480,7 @@ export function GroupDmView({
 }) {
   useE2ee();
   const nodeId = nodeManager.getActiveNodeId() ?? "";
-  const enc = Boolean(group.is_encrypted);
+  const enc = true;
   const e2eeGroupId = `gdm:${group.id}`;
   const groupState = enc && nodeId ? e2eeManager.getGroupState(nodeId, e2eeGroupId) : null;
   const [gdmReload, setGdmReload] = useState(0);
@@ -2638,47 +2563,36 @@ export function GroupDmView({
         return Promise.all(rows.map((m) => decodeGroupMsg(m, nodeId, e2eeGroupId, enc)));
       }}
       onSend={async (content, attachment_ids, reply_to_id, encryptedAttachments) => {
-        if (enc) {
-          const wrapped = await e2eeManager.encryptPayloadForGroup(nodeId, e2eeGroupId, "dm", {
-            v: 1,
-            text: content,
-            attachment: encryptedAttachments?.[0] ?? null,
-            attachments: encryptedAttachments,
-          });
-          return api(`/groups/${group.id}/messages`, "POST", {
-            content: wrapped.content,
-            attachment_id: attachment_ids?.[0],
-            attachment_ids,
-            reply_to_id,
-            encryption_version: wrapped.encryption_version,
-            e2ee_epoch: wrapped.e2ee_epoch,
-            sender_device_id: wrapped.sender_device_id,
-          });
-        }
+        const wrapped = await e2eeManager.encryptPayloadForGroup(nodeId, e2eeGroupId, "dm", {
+          v: 1,
+          text: content,
+          attachment: encryptedAttachments?.[0] ?? null,
+          attachments: encryptedAttachments,
+        });
         return api(`/groups/${group.id}/messages`, "POST", {
-          content,
+          content: wrapped.content,
           attachment_id: attachment_ids?.[0],
           attachment_ids,
           reply_to_id,
+          encryption_version: wrapped.encryption_version,
+          e2ee_epoch: wrapped.e2ee_epoch,
+          sender_device_id: wrapped.sender_device_id,
         });
       }}
       onEdit={async (id, content) => {
-        if (enc) {
-          const prev = e2eeManager.getCachedDecrypted(nodeId, e2eeGroupId, id);
-          const wrapped = await e2eeManager.encryptPayloadForGroup(nodeId, e2eeGroupId, "dm", {
-            v: 1,
-            text: content,
-            attachment: prev?.attachment ?? null,
-            attachments: prev?.attachments,
-          });
-          return api(`/groups/${group.id}/messages/${id}`, "PATCH", {
-            content: wrapped.content,
-            encryption_version: wrapped.encryption_version,
-            e2ee_epoch: wrapped.e2ee_epoch,
-            sender_device_id: wrapped.sender_device_id,
-          });
-        }
-        return api(`/groups/${group.id}/messages/${id}`, "PATCH", { content });
+        const prev = e2eeManager.getCachedDecrypted(nodeId, e2eeGroupId, id);
+        const wrapped = await e2eeManager.encryptPayloadForGroup(nodeId, e2eeGroupId, "dm", {
+          v: 1,
+          text: content,
+          attachment: prev?.attachment ?? null,
+          attachments: prev?.attachments,
+        });
+        return api(`/groups/${group.id}/messages/${id}`, "PATCH", {
+          content: wrapped.content,
+          encryption_version: wrapped.encryption_version,
+          e2ee_epoch: wrapped.e2ee_epoch,
+          sender_device_id: wrapped.sender_device_id,
+        });
       }}
       onDelete={(id) => api(`/groups/${group.id}/messages/${id}`, "DELETE")}
       onReact={(id, emoji) => api(`/groups/${group.id}/messages/${id}/reactions`, "PUT", { emoji })}

@@ -988,11 +988,16 @@ pub fn run() {
         .manage(spawn_agent())
         .manage(ptt::PttMonitor::default())
         .manage(screen::Capture::default())
+        .manage(screen::picker::Picker::default())
         .manage(updater::PendingUpdate::default())
         .manage(PendingDeepLink::default())
         .manage(ManagedHotkeys::default())
         .manage(window_state::WindowStateStore::default())
         .invoke_handler(tauri::generate_handler![
+            screen::picker::screen_pick,
+            screen::picker::screen_choices,
+            screen::picker::screen_choose,
+            screen::picker::screen_cancel_pick,
             screen::screen_displays,
             screen::screen_start,
             screen::screen_frame,
@@ -1053,6 +1058,7 @@ pub fn run() {
                         window_state::persist_window(window.app_handle(), &w, true);
                     }
                     api.prevent_close();
+                    window.state::<screen::picker::Picker>().cancel(None);
                     window.state::<screen::Capture>().revoke(None);
                     let _ = window.state::<Agent>().tx.send(Cmd::Revoke);
                     let _ = window.app_handle().emit("remote-revoked", ());
@@ -1075,6 +1081,7 @@ pub fn run() {
             app.global_shortcut()
                 .on_shortcuts([kill, kill_mac], move |_app, _sc, ev| {
                     if ev.state == ShortcutState::Pressed {
+                        handle.state::<screen::picker::Picker>().cancel(None);
                         handle.state::<screen::Capture>().revoke(None);
                         let _ = handle.state::<Agent>().tx.send(Cmd::Revoke);
                         let _ = handle.emit("remote-revoked", ());
@@ -1217,6 +1224,7 @@ pub fn run() {
                         let _ = app.emit("tray-check-updates", ());
                     }
                     "quit" => {
+                        app.state::<screen::picker::Picker>().cancel(None);
                         app.state::<screen::Capture>().revoke(None);
                         let _ = app.state::<Agent>().tx.send(Cmd::Revoke);
                         app.exit(0);
@@ -1278,6 +1286,7 @@ pub fn run() {
             }
             if let tauri::RunEvent::Exit = event {
                 window_state::flush_cached(app);
+                app.state::<screen::picker::Picker>().cancel(None);
                 app.state::<screen::Capture>().revoke(None);
                 let _ = app.state::<Agent>().tx.send(Cmd::Revoke);
             }

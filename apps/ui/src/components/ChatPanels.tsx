@@ -27,6 +27,7 @@ async function decodePin(
   guildId?: string,
   isEncrypted?: boolean,
 ): Promise<PinnedMessage> {
+  if (p.legacy_plaintext && !p.encryption_version) return { ...p, content: "[Before encryption] " + p.content };
   if (!p.encryption_version && !isEncrypted && !e2eeManager.requiresEncryption(nodeId,guildId)) return p;
   if (!nodeId || !p.encryption_version) return { ...p, content: "Unverified plaintext in encrypted channel" };
   const res = await e2eeManager.decryptMessageContent(nodeId, channelId, p.id, p.content, p.author_id, p.sender_device_id, p.e2ee_epoch, "text", guildId);
@@ -46,6 +47,7 @@ async function decodeThreadMsg(
   nodeId: string,
   isEncrypted?: boolean,
 ): Promise<ThreadMessage> {
+  if (m.legacy_plaintext && !m.encryption_version) return { ...m, content: "[Before encryption] " + m.content };
   if (!m.encryption_version && !isEncrypted && !e2eeManager.requiresEncryption(nodeId,thread.guild_id)) return m;
   if (!nodeId || !m.encryption_version) return { ...m, content: "Unverified plaintext in encrypted thread" };
   const res = await e2eeManager.decryptMessageContent(
@@ -210,7 +212,7 @@ export function ThreadPanel({
   const [sending, setSending] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const effectiveNodeId = nodeId ?? nodeManager.getActiveNodeId() ?? "";
-  const encrypted = Boolean(isEncrypted || (thread && e2eeManager.requiresEncryption(effectiveNodeId, thread.guild_id)));
+  const encrypted = true;
   const count = messageSize(draft.trim(), encrypted);
 
   useEffect(() => {
@@ -260,23 +262,19 @@ export function ThreadPanel({
     setSending(true);
     const content = draft.trim();
     try {
-      if (encrypted) {
-        const wrapped = await e2eeManager.encryptPayloadForGroup(
-          effectiveNodeId,
-          thread.channel_id,
-          "text",
-          { v: 1, text: content, threadId: thread.id },
-          thread.guild_id,
-        );
-        await api(`/threads/${thread.id}/messages`, "POST", {
-          content: wrapped.content,
-          encryption_version: wrapped.encryption_version,
-          e2ee_epoch: wrapped.e2ee_epoch,
-          sender_device_id: wrapped.sender_device_id,
-        });
-      } else {
-        await api(`/threads/${thread.id}/messages`, "POST", { content });
-      }
+      const wrapped = await e2eeManager.encryptPayloadForGroup(
+        effectiveNodeId,
+        thread.channel_id,
+        "text",
+        { v: 1, text: content, threadId: thread.id },
+        thread.guild_id,
+      );
+      await api(`/threads/${thread.id}/messages`, "POST", {
+        content: wrapped.content,
+        encryption_version: wrapped.encryption_version,
+        e2ee_epoch: wrapped.e2ee_epoch,
+        sender_device_id: wrapped.sender_device_id,
+      });
       setDraft(current => current.trim() === content ? "" : current);
     } catch (e) {
       toast((e as Error).message, "error");

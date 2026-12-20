@@ -80,7 +80,7 @@ const DEFAULTS: Settings = {
   soundAlerts: {},
   desktopAlerts: defaultDesktopAlerts,
   hidePreviews: false,
-  desktopNotifications: false,
+  desktopNotifications: typeof window !== "undefined" && "__TAURI__" in window,
   gameDetectionEnabled: true,
   manualGameId: null,
   autoCheckUpdates: true,

@@ -62,6 +62,7 @@ export interface MiniProfileData {
   isSelf?: boolean;
   isFriend?: boolean;
   isClose?: boolean;
+  hasCloseRequest?: boolean;
   isMutualClose?: boolean;
   anchor: { x: number; y: number };
 }
@@ -621,7 +622,7 @@ export function MiniProfile({
                 size="sm"
                 variant={profile.isClose ? "primary" : "ghost"}
                 icon={<Star size={14} strokeWidth={1.8} fill={profile.isClose ? "currentColor" : "none"} />}
-                title={profile.isClose ? "Remove Close Friend" : "Mark as Close Friend"}
+                title={profile.isMutualClose ? "Remove Close Friend" : profile.isClose ? "Cancel Close Friend Request" : profile.hasCloseRequest ? "Accept Close Friend Request" : "Send Close Friend Request"}
                 aria-label="Toggle Close Friend"
                 onClick={() => { onToggleClose(); onClose(); }}
               />

@@ -66,6 +66,43 @@ async function api(path, account, body, status = 200) {
   return response.json();
 }
 
+// Enroll each ephemeral account through the client. The owner signs the
+// three viewer admissions before the server will issue voice tokens.
+async function enroll(users, guild, channel) {
+  function storage() {
+    const data = new Map();
+    return {getItem: k => data.get(k) ?? null, setItem: (k,v) => data.set(k,v), removeItem: k => data.delete(k)};
+  }
+  for (const name of ["localStorage","sessionStorage"]) Object.defineProperty(globalThis, name, {value: storage(), configurable:true});
+  globalThis.location = { origin };
+  globalThis.window = { setTimeout, clearTimeout, setInterval, clearInterval };
+  const vite = await createServer({root, configFile:false, server:{middlewareMode:true,hmr:false,watch:null},
+    optimizeDeps:{noDiscovery:true}, appType:"custom"});
+  try {
+    const {nodeManager:nodes} = await vite.ssrLoadModule("/src/lib/nodes.ts");
+    const {e2eeManager:keys} = await vite.ssrLoadModule("/src/lib/crypto/e2eeManager.ts");
+    nodes.connectSocket = () => {};
+    const id = nodes.getActiveNodeId();
+    await nodes.refreshNodeInfo(id);
+    async function login(account) {
+      keys.clearSession(id);
+      nodes.setNodeAuth(id,account.token,account.user);
+      nodes.setCachedGuilds(id,[guild]);
+      await keys.ensureDeviceRegistered(id);
+      account.device_id = (await keys.ensureIdentity(id)).deviceId;
+    }
+    for (const user of users) {
+      await login(user);
+      await keys.requestGuildAdmission(id,guild.id);
+    }
+    await login(users[0]);
+    for (const peer of users.slice(1)) await keys.admitDeviceAndRotate(id,guild.id,peer.device_id,[]);
+    const media = await keys.deriveVoiceKeysForChannel(id,channel.id,guild.id,users.map(u=>u.user.id));
+    assert.equal(media.keys.size,users.length);
+    return Array.from(media.keys, ([uid, bytes]) => [uid,[...bytes]]);
+  } finally { await vite.close(); }
+}
+
 async function accounts() {
   for (let i = 0; i < 100; i++) {
     if (primary.exitCode !== null) throw new Error("Local Tiscord exited");
@@ -84,9 +121,10 @@ async function accounts() {
   const request = { media_registry: 1, backend_id: "default" };
   await api(path, others[0], request, 403);
   for (const user of others) await api("/guilds/join", user, { code: guild.invite_code });
-  const grants = await Promise.all(users.map(user => api(path, user, request)));
+  const fixtureKeys = guild.is_encrypted ? await enroll(users,guild,channel) : undefined;
+  const grants = await Promise.all(users.map(user => api(path, user, {...request,device_id:user.device_id})));
   assert(grants.every(g => g.room === grants[0].room && !g.audio_only && g.can_speak));
-  return { users, grants };
+  return { users, grants, fixtureKeys };
 }
 
 async function directCall([host, peer, outsider], socket) {
@@ -196,7 +234,7 @@ async function connect({ jwt, port, host, native, hostId, fixtureKeys }) {
     const stats = await track.receiver.getStats();
     return [...stats.values()].find(s => s.type === "inbound-rtp")?.totalAudioEnergy ?? 0;
   };
-  window.toggle = (audio = true) => streams.toggleShare({
+  window.toggle = (audio = true) => streams.toggleShare(streams.sharing(room.localParticipant) ? undefined : {
     display: native ? "test" : undefined, fps: 5, audio, resolution: "720p",
   }, message => { console.error(message); errors.push(message); });
   window.videoPub = () => {
@@ -227,7 +265,7 @@ async function watch(page, audio = true) {
   });
 }
 
-async function probe(browser, url, native, grants, users) {
+async function probe(browser, url, native, grants, users, fixtureKeys) {
   const hostId = users[0].user.id;
   const name = grants.length === 2 ? "direct" : native ? "native" : "standard";
   const pages = await Promise.all(grants.map(async ({ token, screen_ticket, screen_transport }, index) => {
@@ -238,7 +276,7 @@ async function probe(browser, url, native, grants, users) {
     page.on("pageerror", e => console.error("page", index, e.message));
     page.on("console", msg => { if (msg.type() === "error" || (process.env.DEBUG_SCREEN && /^(relay|received first|sent first)/.test(msg.text()))) console.error(Date.now(), index, msg.text().slice(0, 100)); });
     await page.goto(url + "probe" + (process.env.DEBUG_SCREEN ? "?debug" : ""));
-    await page.evaluate(connect, { jwt: token, port, host: index === 0, native, hostId });
+    await page.evaluate(connect, { jwt: token, port, host: index === 0, native, hostId, fixtureKeys });
     return page;
   }));
   const [host, ...others] = pages;
@@ -329,7 +367,7 @@ async function isolate(browser, url, grants, users) {
 let browser, webkitHost, server, socket;
 try {
   await once(primary, "spawn");
-  const { users, grants } = await accounts();
+  const { users, grants, fixtureKeys } = await accounts();
   server = await createServer({
     root, configFile: false,
     server: { host: "127.0.0.1", port: 0, hmr: false },
@@ -354,7 +392,7 @@ try {
   if (process.env.WEBKIT_BIN) webkitHost = await webkit.launch({ executablePath: process.env.WEBKIT_BIN });
   assert.equal(livekit.exitCode, null, "Local LiveKit exited. Check ports 18780–18782.");
   const url = server.resolvedUrls.local[0];
-  for (const native of [true, false]) await probe(browser, url, native, grants, users);
+  for (const native of [true, false]) await probe(browser, url, native, grants, users, fixtureKeys);
   socket = new WebSocket("ws://" + bind + "/ws");
   await probe(browser, url, true, await directCall(users, socket), users);
   await isolate(browser, url, grants, users);

@@ -190,16 +190,19 @@ impl ProcessLoopback {
     }
 
     /// Drains all captured mono 48 kHz `f32` samples as little-endian bytes.
-    pub fn drain_le_bytes(&self) -> Vec<u8> {
+    pub fn drain_le_bytes(&self) -> Result<Vec<u8>, String> {
+        if self.worker.as_ref().is_none_or(JoinHandle::is_finished) {
+            return Err("System audio device disconnected. Restart sharing to reconnect.".into());
+        }
         let mut guard = self.buffer.lock().unwrap_or_else(|e| e.into_inner());
         if guard.is_empty() {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let mut bytes = Vec::with_capacity(guard.len() * 4);
         for sample in guard.drain(..) {
             bytes.extend_from_slice(&sample.to_le_bytes());
         }
-        bytes
+        Ok(bytes)
     }
 }
 
@@ -258,7 +261,9 @@ unsafe fn activate_process_loopback_client() -> Result<IAudioClient, String> {
         cbSize: std::mem::size_of::<AUDIOCLIENT_ACTIVATION_PARAMS>() as u32,
         pBlobData: (&mut params as *mut AUDIOCLIENT_ACTIVATION_PARAMS).cast(),
     };
-    let mut prop = PROPVARIANT::default();
+    // VT_BLOB borrows params on our stack. The windows crate calls
+    // PropVariantClear on drop, which would CoTaskMemFree this stack pointer.
+    let mut prop = std::mem::ManuallyDrop::new(PROPVARIANT::default());
     let inner = std::mem::ManuallyDrop::new(PROPVARIANT_0_0 {
         vt: VT_BLOB,
         wReserved1: 0,
@@ -275,7 +280,7 @@ unsafe fn activate_process_loopback_client() -> Result<IAudioClient, String> {
         ActivateAudioInterfaceAsync(
             VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
             &IAudioClient::IID,
-            Some(&prop),
+            Some(&*prop),
             &handler,
         )
     }
@@ -353,10 +358,13 @@ fn capture_loop(
     };
 
     let frame_bytes = (TARGET_CHANNELS as usize) * 2;
-    while !stop.load(Ordering::Relaxed) {
+    'stream: while !stop.load(Ordering::Relaxed) {
         thread::sleep(Duration::from_millis(10));
         unsafe {
-            while let Ok(pkt_frames) = capture.GetNextPacketSize() {
+            while !stop.load(Ordering::Relaxed) {
+                let Ok(pkt_frames) = capture.GetNextPacketSize() else {
+                    break 'stream;
+                };
                 if pkt_frames == 0 {
                     break;
                 }
@@ -367,7 +375,7 @@ fn capture_loop(
                     .GetBuffer(&mut data_ptr, &mut frames_read, &mut flags, None, None)
                     .is_err()
                 {
-                    break;
+                    break 'stream;
                 }
                 let count = frames_read as usize;
                 let samples = if count > 0 && !data_ptr.is_null() {
@@ -381,7 +389,9 @@ fn capture_loop(
                 } else {
                     Vec::new()
                 };
-                let _ = capture.ReleaseBuffer(frames_read);
+                if capture.ReleaseBuffer(frames_read).is_err() {
+                    break 'stream;
+                }
 
                 if !samples.is_empty() {
                     let mut guard = buffer.lock().unwrap_or_else(|e| e.into_inner());
@@ -402,6 +412,18 @@ fn capture_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Exercise the real Windows activation callback and PROPVARIANT lifetime.
+    // No Start or GetBuffer calls: this does not capture audio.
+    #[test]
+    #[ignore = "requires Windows process loopback support and a running audio service"]
+    fn repeated_process_loopback_activation() {
+        let _com = ComGuard::init();
+        for _ in 0..10 {
+            let client = unsafe { activate_process_loopback_client() }.expect("activate loopback");
+            drop(client);
+        }
+    }
 
     #[test]
     fn converts_stereo_i16_pcm_to_mono_f32() {
