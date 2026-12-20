@@ -1,5 +1,5 @@
 // Session & active-node helpers backed by Sovereign Multi-Node NodeManager.
-import { isDesktop, nodeManager, normalizeNodeUrl } from "./nodes";
+import { isDesktop, nodeManager, normalizeNodeUrl, webApiOrigin } from "./nodes";
 
 export { isDesktop };
 
@@ -7,7 +7,7 @@ export function getServer(nodeId?: string | null): string {
   const node = nodeId ? nodeManager.getNode(nodeId) : nodeManager.getActiveNode();
   if (node?.activeUrl) return node.activeUrl.replace(/\/+$/, "");
   if (node?.url) return node.url.replace(/\/+$/, "");
-  return isDesktop ? "" : location.origin;
+  return webApiOrigin();
 }
 
 export function setServer(url: string) {

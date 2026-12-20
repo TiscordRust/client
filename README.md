@@ -5,6 +5,8 @@
   <p><a href="https://github.com/TiscordRust/client/releases/latest"><strong>Download desktop app</strong></a> · <a href="https://github.com/TiscordRust/server#install-the-stable-release">Host a server</a> · <a href="https://github.com/TiscordRust/docs">Read the docs</a></p>
 </div>
 
+Serve the browser client on a different domain with the [independent web deployment](deploy/README.md). The API origin is set when publishing the bundle.
+
 ![Tiscord workspace](https://raw.githubusercontent.com/TiscordRust/docs/main/screenshots/dark-workspace.png)
 
 ## Start the web client

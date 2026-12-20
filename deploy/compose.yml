@@ -1,0 +1,28 @@
+name: tiscord-web
+services:
+  web:
+    image: ${TISCORD_WEB_IMAGE:-ghcr.io/tiscordrust/client-web:main}
+    build: ../apps/ui
+    environment:
+      TISCORD_API_URL: ${TISCORD_API_URL:?set the HTTPS origin of the API}
+    network_mode: none
+    volumes:
+      - bundle:/srv/web
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      WEB_DOMAIN: ${WEB_DOMAIN:?set the public web hostname}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - bundle:/srv/web:ro
+      - certificates:/data
+    depends_on:
+      web:
+        condition: service_completed_successfully
+volumes:
+  bundle:
+  certificates:
