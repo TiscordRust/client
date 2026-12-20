@@ -753,7 +753,7 @@ export function SettingsModal({
                 </div>
               </div>
               <ul className="rules-list">
-                <li>Both friends must enable <b>Close Friend (★)</b>. One-sided is not enough.</li>
+                <li>Send a <b>Close Friend (★)</b> request. Your friend can accept or decline it in Friends → Pending.</li>
                 <li>Every session requires explicit approval: choose <b>View only</b> or <b>Allow control</b> each time.</li>
                 <li>{isDesktop ? "Control requires a second native OS dialog and can be revoked instantly with Ctrl/Cmd + Alt + Shift + Q." : "Hosting remote control requires the Tiscord desktop app."}</li>
                 <li>Removing Close Friend or disconnecting ends the session and evicts the LiveKit room immediately.</li>

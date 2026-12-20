@@ -233,15 +233,11 @@ export function startRingtone(kind: "incoming" | "outgoing") {
   stopRingtone();
   const asset: StoatSoundName = kind === "incoming" ? "inbound" : "outbound";
   const pulse = () => {
-    if (!audible("call")) return;
-    if (ringAudio) {
-      try {
-        ringAudio.pause();
-        ringAudio.currentTime = 0;
-      } catch {
-        /* ignore */
-      }
+    if (!audible("call")) {
+      ringAudio?.pause();
+      return;
     }
+    if (ringAudio && !ringAudio.paused && !ringAudio.ended) return;
     ringAudio = playAsset(asset);
   };
   pulse();

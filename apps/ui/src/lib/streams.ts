@@ -14,6 +14,7 @@ export interface StreamShareOptions {
   fps: 5 | 15 | 30 | 60;
   audio: boolean;
   display?: string;
+  captureSession?: string;
   /** V05: Request window-only vs full monitor capture when supported by the picker/portal. */
   displaySurface?: CaptureSurface;
   /** V05: Request application-scoped audio without capturing local playback echo. */

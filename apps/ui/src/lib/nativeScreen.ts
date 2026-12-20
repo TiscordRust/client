@@ -25,7 +25,19 @@ class SharedAudio {
   readonly track = this.output.stream.getAudioTracks()[0];
   private next = 0;
 
-  start() { return this.context.resume(); }
+  async start() {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        this.context.resume(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(Error("System audio did not start. Retry sharing or turn off sound.")), 5000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   consume(packet: ArrayBuffer) {
     if (packet.byteLength < 4) {
@@ -53,14 +65,14 @@ class SharedAudio {
   }
 
   stop() {
-    this.track.stop();
+    this.track?.stop();
     void this.context.close().catch(() => {});
   }
 }
 
 // The native JPEG and PCM packets never leave the local WebView.
 export class NativeScreen {
-  private readonly session = crypto.randomUUID();
+  private session: string = crypto.randomUUID();
   private readonly bridge = tauri()?.core;
   private track?: MediaStreamTrack;
   private audio?: SharedAudio;
@@ -81,7 +93,7 @@ export class NativeScreen {
   async capture(options: StreamShareOptions) {
     if (!this.bridge || !options.display) throw new Error("Choose an available display.");
     const { display, resolution, fps, audio } = options;
-    const session = this.session;
+    const session = this.session = options.captureSession ?? this.session;
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d", { alpha: false });
     if (!context) throw new Error("Screen capture is unavailable in this WebView.");
@@ -89,7 +101,13 @@ export class NativeScreen {
       const data = await this.bridge!.invoke<ArrayBuffer | number[]>("screen_frame", { session });
       // Tauri's WebView message fallback serializes raw responses as arrays.
       const packet = Array.isArray(data) ? Uint8Array.from(data).buffer : data;
-      if (this.stopped || packet.byteLength === 0) return false;
+      if (this.stopped) return false;
+      if (packet.byteLength === 0) {
+        // Empty frames are common on static desktops. Yield even if IPC
+        // resolves synchronously to avoid starving teardown and audio tasks.
+        await new Promise(resolve => setTimeout(resolve, 8));
+        return false;
+      }
       const bytes = this.audio ? this.audio.consume(packet) : packet;
       if (bytes.byteLength === 0) return false;
       const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/jpeg" }));
@@ -110,6 +128,7 @@ export class NativeScreen {
       if (audio) {
         this.audio = new SharedAudio();
         await this.audio.start();
+        if (!this.audio.track || this.audio.track.readyState === "ended") throw Error("System audio could not start.");
         if (this.stopped) return;
       }
       await this.bridge.invoke("screen_start", { session, display, resolution, fps, audio });

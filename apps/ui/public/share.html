@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Share your screen</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#171820;color:#f5f5ff;font:14px/1.45 system-ui,sans-serif;color-scheme:dark}
+main{padding:24px;max-width:680px;margin:auto}h1{font-size:22px;letter-spacing:-.4px;margin:0 0 6px}
+p{color:#b9bbcc;margin:0 0 14px}fieldset{border:0;padding:0;margin:18px 0;min-width:0}legend{padding:0 0 7px;font-weight:600}
+.row{display:flex;gap:6px;flex-wrap:wrap}button,select{font:inherit;color:inherit;cursor:pointer;background:#272937;border:1px solid #404257;border-radius:9px;padding:10px 12px}
+select{width:100%;text-overflow:ellipsis}button:focus-visible,select:focus-visible{outline:2px solid #afaaff}
+.row button{flex:1;padding:9px 5px}button:hover{background:#393b4d}button[aria-pressed=true]{border-color:#a1a0ff;background:#39396d;color:#ededff}
+label{display:flex;align-items:center;font-weight:600;gap:9px}input{width:18px;height:18px;accent-color:#7568f7}
+#hint{font-size:13px;margin:5px 0 16px 31px;min-height:36px}footer{display:flex;justify-content:flex-end;gap:10px;border-top:1px solid #343546;padding-top:16px}
+#start{background:#6254e7;border-color:#8579f8;font-weight:600;min-width:150px}button:disabled{opacity:.55;cursor:default}
+</style></head>
+<body><main><h1>Share your screen</h1><p id="notice">The entire display will be visible, including notifications.</p>
+<fieldset><legend>Source</legend><select aria-label="Source" id="source"></select></fieldset>
+<fieldset><legend>Resolution</legend><div class="row" id="resolution"></div></fieldset>
+<fieldset><legend>Frame rate</legend><div class="row" id="fps"></div></fieldset>
+<label><input type="checkbox" id="audio">Share system audio</label><p id="hint" role="status"></p>
+<footer><button id="cancel">Cancel</button><button id="start" disabled>Share display</button></footer></main>
+<script src="share.js"></script></body></html>

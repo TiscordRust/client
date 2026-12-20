@@ -75,6 +75,7 @@ export interface CallSnapshot {
 }
 
 class CallEngine {
+  private dialing = false;
   private snap: CallSnapshot = { incoming: null, outgoing: null, active: null, notice: null };
   private listeners = new Set<() => void>();
   private room: Room | null = null;
@@ -140,6 +141,7 @@ class CallEngine {
     onAnyNode("call.declined", (d: { id: string }) => {
       if (this.snap.outgoing?.id === d.id) {
         stopRingtone();
+        voice.setDirectCall(false);
         this.set({ outgoing: null, notice: `${this.snap.outgoing.peerName} declined the call` });
       }
     });
@@ -170,7 +172,7 @@ class CallEngine {
   }
 
   private showIncoming(call: IncomingCall, nodeId: string) {
-    if (this.snap.active || this.snap.incoming?.id === call.id) return false;
+    if (this.snap.active || this.snap.incoming || this.snap.outgoing || this.dialing) return false;
     this.set({ incoming: { ...call, nodeId } });
     if (notificationMode(nodeId, "dm", call.from_id) !== "mute") startRingtone("incoming");
     window.setTimeout(() => {
@@ -189,13 +191,16 @@ class CallEngine {
   }
 
   async start(peerId: string, peerName: string, peerAvatarUpdatedAt?: number | null, video = false, nodeId?: string) {
-    if (this.snap.active || this.snap.outgoing) return;
+    if (this.snap.active || this.snap.outgoing || this.snap.incoming || this.dialing) return;
     const targetNodeId = nodeId ?? nodeManager.getActiveNodeId() ?? undefined;
     if (!isWebRtcSupported()) {
       notifyWebRtcUnavailable(targetNodeId);
       return;
     }
     try {
+      this.dialing = true;
+      voice.setDirectCall(true);
+      await voice.leave();
       const r = await this.callApi<{ id: string }>(targetNodeId, "/calls", "POST", { peer_id: peerId, video });
       this.set({ outgoing: { id: r.id, peerId, peerName, peerAvatarUpdatedAt, video, nodeId: targetNodeId }, notice: null });
       startRingtone("outgoing");
@@ -205,7 +210,10 @@ class CallEngine {
         void this.cancelOutgoing();
       }, 45_000);
     } catch (e) {
+      voice.setDirectCall(false);
       this.set({ notice: e instanceof Error ? e.message : "Could not start call" });
+    } finally {
+      this.dialing = false;
     }
   }
 
@@ -214,6 +222,7 @@ class CallEngine {
     if (!out) return;
     this.connectingId = undefined;
     stopRingtone();
+    voice.setDirectCall(false);
     this.set({ outgoing: null });
     await this.callApi(out.nodeId, `/calls/${out.id}/end`, "POST").catch(() => {});
   }
@@ -224,12 +233,20 @@ class CallEngine {
     stopRingtone();
     this.set({ incoming: null });
     try {
+      if (accept) {
+        this.dialing = true;
+        voice.setDirectCall(true);
+        await voice.leave();
+      }
       await this.callApi(inc.nodeId, `/calls/${inc.id}/respond`, "POST", { accept });
       if (accept) {
         await this.connect(inc.id, inc.from_id, inc.from, inc.from_avatar_updated_at, inc.video, inc.nodeId);
       }
     } catch (e) {
+      if (accept) voice.setDirectCall(false);
       this.set({ notice: e instanceof Error ? e.message : "Could not answer call" });
+    } finally {
+      if (accept) this.dialing = false;
     }
   }
 
@@ -242,6 +259,7 @@ class CallEngine {
     nodeId?: string,
   ) {
     if (!isWebRtcSupported()) {
+      await this.teardown();
       notifyWebRtcUnavailable(nodeId);
       return;
     }
@@ -581,8 +599,8 @@ class CallEngine {
     for (const track of this.outputs.keys()) this.removeOutput(track);
     this.audioHost.replaceChildren();
     this.set({ active: null, outgoing: null, notice: notice ?? this.snap.notice });
+    voice.setDirectCall(false);
     if (hadActive) {
-      voice.setDirectCall(false);
       playVoiceLeaveSound();
     }
     await room?.disconnect().catch(() => {});

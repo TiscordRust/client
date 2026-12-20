@@ -439,6 +439,7 @@ export interface Message {
   attachments?: Attachment[];
   reply_to?: ReplyRef | null;
   reactions?: Reaction[];
+  legacy_plaintext?: boolean;
   encryption_version?: number;
   e2ee_epoch?: number | null;
   sender_device_id?: string | null;
@@ -453,6 +454,7 @@ export interface PinnedMessage {
   created_at: number;
   pinned_at: number;
   pinned_by?: string | null;
+  legacy_plaintext?: boolean;
   encryption_version?: number;
   e2ee_epoch?: number | null;
   sender_device_id?: string | null;
@@ -476,6 +478,7 @@ export interface ThreadMessage {
   author_avatar_updated_at?: number | null;
   content: string;
   created_at: number;
+  legacy_plaintext?: boolean;
   encryption_version?: number;
   e2ee_epoch?: number | null;
   sender_device_id?: string | null;
@@ -493,6 +496,7 @@ export interface DmMessage {
   attachments?: Attachment[];
   reply_to?: ReplyRef | null;
   reactions?: Reaction[];
+  legacy_plaintext?: boolean;
   encryption_version?: number;
   e2ee_epoch?: number | null;
   sender_device_id?: string | null;
@@ -743,6 +747,7 @@ export interface GroupMessage {
   attachments?: Attachment[];
   reply_to?: ReplyRef | null;
   reactions?: Reaction[];
+  legacy_plaintext?: boolean;
   encryption_version?: number;
   e2ee_epoch?: number | null;
   sender_device_id?: string | null;

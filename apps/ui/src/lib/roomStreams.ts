@@ -171,13 +171,14 @@ export class RoomStreams {
 
   async toggleShare(options: StreamShareOptions | undefined, report: (message: string) => void) {
     if (this.host) {
-      if (this.host.published || !options) await this.stopShare();
-      return;
+      if (!this.host.published && options) return;
+      await this.stopShare();
+      if (!options) return;
     }
     if (!this.ready || !this.allowed()) throw Error("Screen sharing is unavailable in this room.");
     const lp = this.room.localParticipant;
     const opts = options ?? { resolution: "1080p", fps: 30, audio: true };
-    if (opts.display && (this.room.isE2EEEnabled || lp.isE2EEEnabled)) throw Error("Use the system picker in encrypted rooms.");
+    if (this.room.isE2EEEnabled && !lp.isE2EEEnabled) throw Error("Encrypted media is not ready.");
     const host: Share = { opts };
     this.host = host;
     const stop = () => { if (this.host === host) void this.stopShare(); };
@@ -200,9 +201,20 @@ export class RoomStreams {
       await lp.publishTrack(capture.video, { name, source: video, simulcast: true,
         screenShareEncoding: { maxBitrate, maxFramerate: opts.fps } });
       if (this.host !== host) { await lp.unpublishTrack(capture.video); return; }
-      if (capture.audio) {
+      if (capture.audio && capture.audio.readyState !== "ended") {
         await lp.publishTrack(capture.audio, { name, source: audio });
         if (this.host !== host) { await lp.unpublishTrack(capture.audio); return; }
+      }
+      if (opts.audio && (!capture.audio || capture.audio.readyState === "ended")) {
+        host.opts = { ...host.opts, audio: false };
+        report("Sharing video only. Select a source with audio and enable sound in the system picker.");
+      } else if (capture.audio) {
+        capture.audio.addEventListener("ended", () => {
+          if (this.host !== host) return;
+          host.opts = { ...host.opts, audio: false };
+          report("Screen audio stopped. Choose Change Source to reconnect it.");
+          this.refresh();
+        }, { once: true });
       }
       host.published = true;
       if (!this.deafened()) playStreamSound();

@@ -876,6 +876,7 @@ class E2eeManager {
       for (const uid of users) {
         const res = await nodeApi<{ identity_pubkey: string; devices: Array<RosterDevice & {id: string}> }>(
           nodeId, "/e2ee/users/" + uid + "/devices");
+        if (!res.devices.length) throw new Error("A participant needs to open the updated app to register an encryption key.");
         for (const d of res.devices) {
           if (d.user_id !== uid) throw new Error("Wrong device owner");
           roster.push({ user_id: uid, device_id: d.id, identity_pubkey: res.identity_pubkey, sign_pubkey: d.sign_pubkey,
@@ -958,6 +959,11 @@ class E2eeManager {
     let st: GroupKeyState = await this.syncGroup(nodeId, groupId, scope, guildId);
     if (st.pendingAdmission || st.currentEpoch === 0 || !st.epochs[st.currentEpoch]) {
       throw new Error("Waiting for device key admission into this encrypted channel");
+    }
+
+    if (scope === "dm" && groupId.startsWith("dm:") &&
+        groupId.split(":").slice(1).some(uid => !st.roster.some(d => d.user_id === uid))) {
+      throw new Error("Waiting for the other person to register an encryption key.");
     }
 
     // Refresh the epoch after this device sends 50 messages.

@@ -35,9 +35,7 @@ export function InviteDialog({ guild, channel, friends, onClose }: {
     setStatus(prev => ({ ...prev, [peer.id]: "sending" }));
     try {
       const group = dmGroupIdFor(self.id, peer.id);
-      const body = localStorage.getItem(`tiscord.dm_e2ee.${nodeId}.${group}`) === "1"
-        ? await e2eeManager.encryptPayloadForGroup(nodeId, group, "dm", { v: 1, text: link })
-        : { content: link };
+      const body = await e2eeManager.encryptPayloadForGroup(nodeId, group, "dm", { v: 1, text: link });
       await nodeApi(nodeId, `/dms/${peer.id}/messages`, "POST", body);
       setStatus(prev => ({ ...prev, [peer.id]: "sent" }));
     } catch (e) {

@@ -401,6 +401,10 @@ class VoiceEngine {
 
   // ---- connection ----
   async join(channel: Channel, password?: string, explicitNodeId?: string, encrypted = false, backendId?: string) {
+    if (this.directCall) {
+      this.set({ notice: "End your call before joining a voice channel." });
+      return;
+    }
     const targetNodeId = explicitNodeId ?? nodeManager.getActiveNodeId();
     if (!isWebRtcSupported()) {
       notifyWebRtcUnavailable(targetNodeId);
@@ -411,7 +415,7 @@ class VoiceEngine {
     encrypted ||= !!targetNodeId && e2eeManager.requiresEncryption(targetNodeId, channel.guild_id);
     const request = ++this.connectionId;
     await this.disconnectOnce();
-    if (request !== this.connectionId) return;
+    if (request !== this.connectionId || this.directCall) return;
     this.set({
       ...IDLE,
       status: "connecting",
@@ -1064,10 +1068,15 @@ class VoiceEngine {
   }
 
   // ---- sharing (with quality/FPS/system-audio picker) & camera ----
+  canShareDesktop() {
+    return this.snap.status === "connected" && !this.snap.audioOnly && this.snap.canSpeak &&
+      (!this.snap.e2eeActive || this.streams instanceof RoomStreams);
+  }
+
   async toggleShare(opts?: StreamShareOptions) {
     const streams = this.streams;
     if (!streams || this.snap.audioOnly || this.snap.status !== "connected") return;
-    if (!this.snap.sharing && (!this.snap.canSpeak || (opts?.display && this.snap.e2eeActive))) return;
+    if (!this.snap.sharing && (!this.snap.canSpeak || (opts?.display && !this.canShareDesktop()))) return;
     const report = (error: string) => {
       if (this.streams === streams) this.set({ error });
     };

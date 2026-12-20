@@ -371,6 +371,9 @@ export function Shell({
   useMusicDuckingSync();
 
   const v = useVoice();
+  useEffect(() => {
+    if (v.status !== "connected" || !v.canSpeak || v.audioOnly) setStreamPickerOpen(false);
+  }, [v.status, v.canSpeak, v.audioOnly]);
   const callSnap = useCall();
   const hotkeys = useHotkeys();
   const globalSyncedActionsRef = useRef<Set<Action>>(new Set());
@@ -428,7 +431,7 @@ export function Shell({
 
   const guild = guilds.find((g) => g.id === guildId) ?? null;
   useEffect(() => {
-    musicClient.attachGuild(guild && !guild.is_encrypted ? guild.id : null);
+    musicClient.attachGuild(guild?.id ?? null);
   }, [guild?.id, guild?.is_encrypted]);
   useEffect(() => {
     regionRequest.current++;
@@ -813,6 +816,12 @@ export function Shell({
     [loadFriends, v.deafened],
   );
   useEffect(() => on("friend.accepted", loadFriends), [loadFriends]);
+  useEffect(() => on("friend.close_accepted", () => {
+    notifyDesktop("Close Friends", "Your Close Friend request was accepted", undefined, "friend");
+  }), []);
+  useEffect(() => on("friend.close_request", () => {
+    notifyDesktop("Close Friend Request", "Review the request in Friends > Pending", undefined, "friend");
+  }), []);
   useEffect(() => on("friend.updated", loadFriends), [loadFriends]);
 
   useEffect(
@@ -1552,7 +1561,8 @@ export function Shell({
 
   const totalUnreadDms = Object.values(unreadDms).reduce((a, b) => a + b, 0);
   const totalUnreadGroups = Object.values(unreadGroups).reduce((a, b) => a + b, 0);
-  const homeBadge = totalUnreadDms + totalUnreadGroups + friends.incoming.length;
+  const pendingFriends = friends.incoming.length + friends.friends.filter(f => f.close_back && !f.close).length;
+  const homeBadge = totalUnreadDms + totalUnreadGroups + pendingFriends;
   useEffect(() => {
     syncUnreadTitleAndBadge(homeBadge);
   }, [homeBadge]);
@@ -1938,7 +1948,8 @@ export function Shell({
         activity: isSelf ? act.current : (mem ? mem.online && mem.activity || null : fr?.online ? fr.activity : null),
         isSelf,
         isFriend: Boolean(fr),
-        isClose: Boolean(fr?.close),
+        hasCloseRequest: Boolean(fr?.close_back && !fr.close),
+      isClose: Boolean(fr?.close),
         isMutualClose: Boolean(fr && fr.close && fr.close_back),
         anchor,
       });
@@ -1994,6 +2005,7 @@ export function Shell({
       bannerUpdatedAt: isSelf ? user.banner_updated_at : (mem?.banner_updated_at ?? fr?.banner_updated_at),
       activity: isSelf ? act.current : (mem ? mem.online && mem.activity || null : fr?.online ? fr.activity : null),
       isFriend: Boolean(fr),
+      hasCloseRequest: Boolean(fr?.close_back && !fr.close),
       isClose: Boolean(fr?.close),
       isMutualClose: Boolean(fr && fr.close && fr.close_back),
     };
@@ -3152,7 +3164,7 @@ export function Shell({
               >
                 <Users size={17} strokeWidth={1.8} />
                 <span className="nav-label">Friends</span>
-                {friends.incoming.length > 0 && <span className="badge">{friends.incoming.length}</span>}
+                {pendingFriends > 0 && <span className="badge">{pendingFriends}</span>}
               </button>
 
               <button
@@ -3305,7 +3317,7 @@ export function Shell({
                             : []),
                           "separator",
                           {
-                            label: f.close ? "Remove Close Friend" : "Mark as Close Friend",
+                            label: f.close ? (f.close_back ? "Remove Close Friend" : "Cancel Close Friend Request") : f.close_back ? "Accept Close Friend Request" : "Send Close Friend Request",
                             icon: <Star size={14} strokeWidth={1.8} />,
                             onSelect: () => {
                               void api(`/friends/${f.id}/close`, "PUT", { close: !f.close })
@@ -3384,10 +3396,10 @@ export function Shell({
                   <button
                     type="button"
                     className="side-botapps-btn"
-                    onClick={() => setBotAppsTab(guild.is_encrypted ? "bots" : "player")}
+                    onClick={() => setBotAppsTab("player")}
                   >
                     <Bot size={15} strokeWidth={2} />
-                    <span>{guild.is_encrypted ? "Bots & Apps" : "Music & Bot Apps"}</span>
+                    <span>Music &amp; Bot Apps</span>
                     <span className="m-app-pill">UI</span>
                   </button>
                 </>
@@ -4371,8 +4383,8 @@ export function Shell({
         onClose={() => setAssignRolesFor(null)}
       />
       <StreamPickerModal
-        open={streamPickerOpen}
-        allowNative={!v.e2eeActive && !v.audioOnly && v.canSpeak}
+        open={streamPickerOpen && v.status === "connected" && v.canSpeak}
+        allowNative={voice.canShareDesktop()}
         onClose={() => setStreamPickerOpen(false)}
         onStart={(opts) => void voice.toggleShare(opts)}
       />
@@ -4560,14 +4572,13 @@ function CreateGroupDmModal({
 }) {
   const [name, setName] = useState("");
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [encrypted, setEncrypted] = useState(false);
+  const encrypted = true;
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (open) {
       setName("");
       setPicked(new Set());
-      setEncrypted(false);
     }
   }, [open]);
 
@@ -4641,7 +4652,7 @@ function CreateGroupDmModal({
             <div className="set-title">Post-Quantum End-to-End Encryption</div>
             <div className="set-hint">Encrypt group messages &amp; files with X-Wing (ML-KEM-768 + X25519).</div>
           </div>
-          <Switch aria-label="Post-Quantum E2EE" checked={encrypted} onCheckedChange={setEncrypted} />
+          <Lock size={16} aria-label="Encryption required" />
         </div>
         <div className="ui-dialog-actions">
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
@@ -4840,7 +4851,7 @@ function GuildDialog({
 
   const [tab, setTab] = useState("create");
   const [name, setName] = useState("");
-  const [encrypted, setEncrypted] = useState(false);
+  const encrypted = true;
   const [admissionMode, setAdmissionMode] = useState<"admin_approve" | "signed_ticket">("admin_approve");
   const [code, setCode] = useState("");
   const [tplCode, setTplCode] = useState("");
@@ -4865,7 +4876,6 @@ function GuildDialog({
     setTargetNodeId(defId);
     setCode(inviteInput);
     setTargetQuota(quota);
-    setEncrypted(false);
     setAdmissionMode("admin_approve");
   }, [open]); // Initialize only when opened. effectiveNodeId handles a removed node.
 
@@ -4895,7 +4905,6 @@ function GuildDialog({
       onDone(g, nid ?? (effectiveNodeId || undefined));
       setName("");
       setCode("");
-      setEncrypted(false);
       setTplCode("");
       setTplPreview(null);
       setTplServerName("");
@@ -5046,13 +5055,7 @@ function GuildDialog({
               <Input id="gname" placeholder="e.g. Squad IR, EU Gaming, Private" value={name} onValueChange={setName} disabled={!canCreate} autoFocus />
             </div>
 
-            <label className={"e2ee-toggle-card" + (encrypted ? " on" : "") + (!supportsPqE2ee ? " disabled" : "")}>
-              <input
-                type="checkbox"
-                checked={encrypted}
-                disabled={!canCreate || !supportsPqE2ee}
-                onChange={(e) => setEncrypted(e.target.checked)}
-              />
+            <div className="e2ee-toggle-card on">
               <div className="e2ee-toggle-body">
                 <div className="e2ee-toggle-title">
                   <Lock size={14} strokeWidth={2.2} />
@@ -5060,10 +5063,10 @@ function GuildDialog({
                 </div>
                 <small>
                   Encrypts messages, files &amp; voice on members' devices using X-Wing (ML-KEM-768 + X25519) &amp;
-                  AES-256-GCM. Unreadable even with root SSH access to the server. Permanent once enabled.
+                  AES-256-GCM. Encryption is required. New devices need approval.
                 </small>
               </div>
-            </label>
+            </div>
 
             {encrypted && (
               <div className="field">
@@ -5080,7 +5083,7 @@ function GuildDialog({
               </div>
             )}
 
-            <Button type="submit" variant="primary" loading={busy} disabled={!canCreate || !name.trim() || effectiveNode?.status === "offline"} block>
+            <Button type="submit" variant="primary" loading={busy} disabled={!canCreate || !supportsPqE2ee || !name.trim() || effectiveNode?.status === "offline"} block>
               {effectiveNode?.status === "offline"
                 ? "Selected Node Offline"
                 : canCreate

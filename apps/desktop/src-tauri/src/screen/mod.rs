@@ -19,7 +19,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Manager, State, WebviewWindow, ipc::Response};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+pub mod picker;
 
 #[derive(serde::Serialize, Clone, PartialEq, Eq)]
 pub struct Display {
@@ -203,30 +203,16 @@ pub async fn screen_start(
         return Err("System audio is unavailable on this display".into());
     }
     format.audio = audio;
-    let sound = if audio {
-        "System audio will also be shared."
-    } else {
-        "System audio is off."
-    };
+    if window.label() != "main" {
+        return Err("Invalid share window".into());
+    }
+    app.state::<picker::Picker>()
+        .take(&session, &selected, format)?;
     state.reserve(&session)?;
     let owner = state.inner().clone();
     let worker_id = session.clone();
-    let prompt = format!(
-        "Share the entire {} ({} × {}) with viewers in this Tiscord call?\n\nAll visible windows and notifications may appear. {sound} Remote control is off.",
-        selected.label, selected.width, selected.height
-    );
     let result = tauri::async_runtime::spawn_blocking(move || {
-        let allowed = app
-            .dialog()
-            .message(prompt)
-            .parent(&window)
-            .title("Share this display?")
-            .buttons(MessageDialogButtons::OkCancelCustom(
-                "Share display".into(),
-                "Cancel".into(),
-            ))
-            .blocking_show();
-        if !allowed || !owner.reserved(&worker_id) {
+        if !owner.reserved(&worker_id) {
             return Err("Screen sharing cancelled".to_string());
         }
         #[cfg(target_os = "macos")]
@@ -286,7 +272,7 @@ fn run(rx: mpsc::Receiver<Reply>, display: Display, format: Format, owner: &Capt
 pub async fn screen_frame(state: State<'_, Capture>, session: String) -> Result<Response, String> {
     let rx = state.request(&session)?;
     let bytes = tauri::async_runtime::spawn_blocking(move || {
-        rx.recv_timeout(Duration::from_secs(5))
+        rx.recv_timeout(Duration::from_secs(12))
             .map_err(|_| "Screen capture timed out".to_string())?
     })
     .await

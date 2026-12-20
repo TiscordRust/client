@@ -1194,3 +1194,23 @@ test("desktop preview builds require explicit consent even with old default sett
     else saved.set("tiscord.settings",previous);
   }
 });
+
+test("dialing waits for voice disconnect, rejects overlapping joins and releases on failure", async t => {
+  const { callEngine } = await vite.ssrLoadModule("/src/lib/call.ts");
+  const { voice } = await vite.ssrLoadModule("/src/lib/voice.ts");
+  const gate = Promise.withResolvers();
+  const order = [];
+  t.mock.method(voice, "leave", async () => { order.push("leaving"); await gate.promise; order.push("left"); });
+  t.mock.method(callEngine, "callApi", async () => { order.push("invite"); throw Error("offline"); });
+  const dialing = callEngine.start("peer", "Peer", null, false, "test-node");
+  await callEngine.start("peer", "Peer", null, false, "test-node");
+  await voice.join({ id: "another" });
+  assert.equal(voice.directCall, true);
+  assert.deepEqual(order, ["leaving"]);
+  gate.resolve();
+  await dialing;
+  assert.deepEqual(order, ["leaving", "left", "invite"]);
+  assert.equal(voice.directCall, false);
+  assert.equal(callEngine.getSnapshot().outgoing, null);
+  callEngine.dismissNotice();
+});
