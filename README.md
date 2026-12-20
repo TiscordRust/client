@@ -2,12 +2,24 @@
   <img src="apps/ui/public/icon-512.png" alt="Tiscord" width="92" />
   <h1>Tiscord Client</h1>
   <p>Voice, video, messaging and screen sharing for self-hosted communities.</p>
-  <p><a href="https://github.com/TiscordRust/client/releases/latest"><strong>Download desktop app</strong></a> · <a href="https://github.com/TiscordRust/server#install-the-stable-release">Host a server</a> · <a href="https://github.com/TiscordRust/docs">Read the docs</a></p>
+  <p><a href="https://github.com/TiscordRust/client/releases/latest"><strong>Download desktop app</strong></a> · <a href="https://tiscordrust.github.io/#/en/host">Host a server</a> · <a href="https://github.com/TiscordRust/docs">Read the docs</a></p>
 </div>
 
 Serve the browser client on a different domain with the [independent web deployment](deploy/README.md). The API origin is set when publishing the bundle.
 
 ![Tiscord workspace](https://raw.githubusercontent.com/TiscordRust/docs/main/screenshots/dark-workspace.png)
+
+## Join a community
+
+[English guide](https://tiscordrust.github.io/#/en/join) · [راهنمای فارسی](https://tiscordrust.github.io/#/fa/join) · [All projects](https://github.com/TiscordRust)
+
+1. Open the community web address or enter the Core HTTPS address in the desktop app. These addresses can differ.
+2. Sign in, open your invitation and join a voice channel. Select your microphone and output in settings.
+3. Choose the camera button or share a tab, window or display. Choose **Watch** on a live stream to receive its video and shared audio.
+
+![Choose a microphone and playback device in voice settings](https://raw.githubusercontent.com/TiscordRust/docs/main/screenshots/settings-voice-audio.png)
+
+**Screen compatibility.** Use the current web build or a desktop version containing [the LiveKit migration](https://github.com/TiscordRust/client/pull/50). Desktop v0.4.14 predates it. See [capture permissions and privacy](https://github.com/TiscordRust/docs/blob/main/SCREEN_SHARE.md).
 
 ## Start the web client
 
