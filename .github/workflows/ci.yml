@@ -1,5 +1,8 @@
 name: Client CI
 on:
+  workflow_dispatch:
+  schedule:
+    - cron: "15 3 * * 2"
   push:
     branches: [main, dev]
     paths: &client
@@ -10,6 +13,8 @@ on:
       - scripts/version.mjs
       - .github/workflows/ci.yml
       - .github/workflows/release.yml
+      - .github/workflows/web.yml
+      - .github/workflows/publish-image.yml
   pull_request:
     paths: *client
 
@@ -32,18 +37,21 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: TiscordRust/server
+          ref: main
           path: integration-server
           persist-credentials: false
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: integration-server
       - run: node scripts/version.mjs client
+      - run: node scripts/version.mjs client --tag "v$(node scripts/version.mjs client)"
       - run: node --check apps/ui/public/sw.js && bash scripts/test-web.sh
       - run: cargo build --locked --manifest-path integration-server/Cargo.toml -p tiscord-server
       - run: >-
           npm ci &&
           npm run lint &&
           npm run format:check &&
+          npm run typecheck &&
           npm run build &&
           npm run test:coverage &&
           npm run test:voice &&

@@ -431,7 +431,7 @@ export function Shell({
 
   const guild = guilds.find((g) => g.id === guildId) ?? null;
   useEffect(() => {
-    musicClient.attachGuild(guild && !guild.is_encrypted ? guild.id : null);
+    musicClient.attachGuild(guild?.id ?? null);
   }, [guild?.id, guild?.is_encrypted]);
   useEffect(() => {
     regionRequest.current++;
@@ -3396,10 +3396,10 @@ export function Shell({
                   <button
                     type="button"
                     className="side-botapps-btn"
-                    onClick={() => setBotAppsTab(guild.is_encrypted ? "bots" : "player")}
+                    onClick={() => setBotAppsTab("player")}
                   >
                     <Bot size={15} strokeWidth={2} />
-                    <span>{guild.is_encrypted ? "Bots & Apps" : "Music & Bot Apps"}</span>
+                    <span>Music &amp; Bot Apps</span>
                     <span className="m-app-pill">UI</span>
                   </button>
                 </>

@@ -7,7 +7,6 @@
 // - My Bots & Installed Server Bots Hub (wired directly to /api/bots & /api/guilds/:id/apps)
 
 import {
-  AlertTriangle,
   ArrowDown,
   ArrowUp,
   Bot,
@@ -336,10 +335,10 @@ export function BotAppsPanel({
   }, [open, initialTab]);
 
   useEffect(() => {
-    if (!open || !guildId || isEncrypted) return;
+    if (!open || !guildId) return;
     musicClient.attachGuild(guildId);
     void musicClient.refresh();
-  }, [open, guildId, isEncrypted]);
+  }, [open, guildId]);
 
   const loadAppsAndBots = useCallback(async () => {
     try {
@@ -607,6 +606,17 @@ export function BotAppsPanel({
     }
   }
 
+  async function linkPlayer(botId: string) {
+    try {
+      await api("/guilds/" + guildId + "/music/bot", "PUT", { bot_id: botId });
+      toast(botId ? "Music player linked" : "Player disconnected", "info");
+      await loadAppsAndBots();
+      await musicClient.refresh();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Could not update music player", "error");
+    }
+  }
+
   async function inviteBot(botId: string) {
     try {
       await api(`/bots/${botId}/invite`, "POST", { guild_id: guildId });
@@ -661,27 +671,13 @@ export function BotAppsPanel({
               { value: "bots", label: "Bots & Apps" },
             ]}
           />
-          {!isEncrypted && (
-            <span className={roleBadge.cls} title="Your effective Music Bot role in this server">
+          <span className={roleBadge.cls} title="Your effective Music Bot role in this server">
               <Shield size={12} />
-              {roleBadge.text}
-            </span>
-          )}
+            {roleBadge.text}
+          </span>
         </div>
 
-        {isEncrypted && tab !== "bots" ? (
-          <div className="m-empty-box">
-            <AlertTriangle size={24} />
-            <b>Disabled in E2EE Servers</b>
-            <p>
-              Server-side Bot Apps and the Music Player are disabled in Post-Quantum E2EE servers to
-              preserve zero-knowledge privacy. You can still manage your personal bots in the Bots &amp; Apps tab.
-            </p>
-            <Button size="sm" variant="secondary" onClick={() => setTab("bots")}>
-              Open Bots &amp; Apps
-            </Button>
-          </div>
-        ) : tab !== "bots" && m.error && !st ? (
+        {tab !== "bots" && m.error && !st ? (
           <div className="m-empty-box">
             <Music size={24} />
             <b>Music player unavailable</b>
@@ -1420,8 +1416,15 @@ export function BotAppsPanel({
                 <b>Interactive Bot Apps</b>
               </div>
               <p className="set-hint">
-                To connect a music player, create a bot below and invite it here. Run tiscord-music-bot with your server URL and the bot token.
+                Run tiscord-music-bot with your server URL and bot token, then link it below.
+                {isEncrypted && " Chat stays encrypted. The server and bot can see music searches, queue, requester details and audio. Linking grants no chat membership or call keys."}
               </p>
+              {appsData?.music_bot && (
+                <div className="m-track-row">
+                  <b>Music player · {appsData.music_bot.username}</b>
+                  {appsData.can_manage_server && <Button size="sm" variant="secondary" onClick={() => void linkPlayer("")}>Disconnect player</Button>}
+                </div>
+              )}
               <div className="m-app-grid">
                 {(appsData?.built_in_apps ?? []).map((app) => (
                   <div key={app.id} className="m-app-card">
@@ -1439,7 +1442,7 @@ export function BotAppsPanel({
                       </div>
                     </div>
                     <Button size="sm" variant="primary" disabled={!app.available} onClick={() => { setTab("player"); void musicClient.refresh(); }}>
-                      {app.available ? "Launch UI" : isEncrypted ? "E2EE Blocked" : "Bot offline or disabled"}
+                      {app.available ? "Launch UI" : "Bot offline or disabled"}
                     </Button>
                   </div>
                 ))}
@@ -1467,7 +1470,7 @@ export function BotAppsPanel({
             {/* Personal Bot Accounts Manager (/api/bots) */}
             <div className="m-card">
               <b>Developer · My Bot Accounts</b>
-              <p className="set-hint">Create bot accounts, copy tokens, and invite them to non-encrypted servers you manage.</p>
+              <p className="set-hint">Use a dedicated bot token for the standalone music service.</p>
 
               {revealedToken && (
                 <div className="m-token-box">
@@ -1509,6 +1512,9 @@ export function BotAppsPanel({
                         <small>{bot.bio || "Bot account"}</small>
                       </div>
                       <div className="m-track-actions">
+                        {appsData?.can_manage_server && isEncrypted && !appsData.music_bot && (
+                          <Button size="sm" variant="secondary" onClick={() => void linkPlayer(bot.id)}>Link music only</Button>
+                        )}
                         {appsData?.can_manage_server && !isEncrypted && (
                           <Button size="sm" variant="secondary" onClick={() => void inviteBot(bot.id)}>
                             Add to Server
