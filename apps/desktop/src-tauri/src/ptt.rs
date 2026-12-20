@@ -1,4 +1,4 @@
-//! System-wide push-to-talk key monitor.
+//! System-wide push-to-talk and voice-shortcut (mute, deafen, ...) key monitors.
 //!
 //! On Windows and macOS this polls the OS key state non-destructively (`GetAsyncKeyState` /
 //! `CGEventSourceKeyState`) so the bound key is *never swallowed* in games, chat or other apps,
@@ -50,6 +50,126 @@ mod poll {
                     .iter()
                     .flatten()
                     .all(|&(left, right)| is_key_down(left) || is_key_down(right))
+        }
+
+        /// Like `held`, but modifiers that are not part of the binding must be released, so
+        /// `Ctrl+M` does not also trigger a plain `M` binding.
+        fn held_exact(self, all_mods: &[Option<(i32, i32)>; 4]) -> bool {
+            is_key_down(self.key)
+                && all_mods.iter().zip(self.modifiers.iter()).all(|(codes, wanted)| {
+                    let down = codes.is_some_and(|(l, r)| is_key_down(l) || is_key_down(r));
+                    down == wanted.is_some()
+                })
+        }
+    }
+
+    fn modifier_codes() -> [Option<(i32, i32)>; 4] {
+        ["Control", "Alt", "Shift", "Meta"].map(|name| {
+            Some((
+                os_keycode(&format!("{name}Left"))?,
+                os_keycode(&format!("{name}Right"))?,
+            ))
+        })
+    }
+
+    struct ActionShared {
+        bindings: Vec<(String, Binding)>,
+        app: Option<AppHandle>,
+        generation: u64,
+    }
+
+    /// System-wide monitor for toggle shortcuts (mute, deafen, ...). Uses the same
+    /// non-destructive key-state polling as push-to-talk, so it keeps working while a game
+    /// or any other app is focused, never swallows the key, and cannot collide with hotkeys
+    /// registered by other programs. Emits `global-action` on each press while Tiscord is
+    /// in the background; when Tiscord is focused the in-page handler takes over.
+    pub struct ActionMonitor {
+        state: Arc<(Mutex<ActionShared>, Condvar)>,
+    }
+
+    impl Default for ActionMonitor {
+        fn default() -> Self {
+            let state = Arc::new((
+                Mutex::new(ActionShared {
+                    bindings: Vec::new(),
+                    app: None,
+                    generation: 0,
+                }),
+                Condvar::new(),
+            ));
+            let bg = state.clone();
+            std::thread::spawn(move || action_loop(bg));
+            Self { state }
+        }
+    }
+
+    impl ActionMonitor {
+        /// Replaces the monitored bindings. Returns the bindings this monitor cannot handle.
+        pub fn set(
+            &self,
+            app: AppHandle,
+            bindings: Vec<(String, String)>,
+        ) -> Vec<(String, String)> {
+            let mut parsed = Vec::new();
+            let mut rest = Vec::new();
+            for (action, code) in bindings {
+                match Binding::parse(&code) {
+                    Some(b) => parsed.push((action, b)),
+                    None => rest.push((action, code)),
+                }
+            }
+            let (lock, cvar) = &*self.state;
+            let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+            guard.app = Some(app);
+            guard.bindings = parsed;
+            guard.generation = guard.generation.wrapping_add(1);
+            cvar.notify_all();
+            rest
+        }
+    }
+
+    fn main_window_focused(app: &AppHandle) -> bool {
+        use tauri::Manager;
+        app.get_webview_window("main")
+            .and_then(|w| w.is_focused().ok())
+            .unwrap_or(false)
+    }
+
+    fn action_loop(state: Arc<(Mutex<ActionShared>, Condvar)>) {
+        let (lock, cvar) = &*state;
+        let all_mods = modifier_codes();
+        let mut generation = None;
+        let mut bindings: Vec<(String, Binding)> = Vec::new();
+        let mut app: Option<AppHandle> = None;
+        let mut down: Vec<bool> = Vec::new();
+
+        loop {
+            {
+                let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+                while guard.bindings.is_empty() {
+                    generation = None;
+                    guard = cvar.wait(guard).unwrap_or_else(|e| e.into_inner());
+                }
+                if generation != Some(guard.generation) {
+                    generation = Some(guard.generation);
+                    bindings = guard.bindings.clone();
+                    app = guard.app.clone();
+                    // Keys already held when bindings change must be released first.
+                    down = bindings.iter().map(|(_, b)| b.held_exact(&all_mods)).collect();
+                }
+            }
+
+            for (i, (action, binding)) in bindings.iter().enumerate() {
+                let now = binding.held_exact(&all_mods);
+                if now
+                    && !down[i]
+                    && let Some(a) = app.as_ref().filter(|a| !main_window_focused(a))
+                {
+                    let _ = a.emit("global-action", action);
+                }
+                down[i] = now;
+            }
+            std::thread::sleep(Duration::from_millis(15));
         }
     }
 
@@ -345,6 +465,21 @@ mod fallback {
         crate::parse_global_shortcut(code).is_some() || code.parse::<Shortcut>().is_ok()
     }
 
+    /// Linux has no non-destructive key-state API; all action shortcuts go through
+    /// `tauri-plugin-global-shortcut` instead.
+    #[derive(Default)]
+    pub struct ActionMonitor;
+
+    impl ActionMonitor {
+        pub fn set(
+            &self,
+            _app: AppHandle,
+            bindings: Vec<(String, String)>,
+        ) -> Vec<(String, String)> {
+            bindings
+        }
+    }
+
     #[derive(Default)]
     pub struct PttMonitor(Mutex<Option<Shortcut>>);
 
@@ -384,7 +519,7 @@ mod fallback {
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
-pub use poll::{PttMonitor, supported};
+pub use poll::{ActionMonitor, PttMonitor, supported};
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-pub use fallback::{PttMonitor, supported};
+pub use fallback::{ActionMonitor, PttMonitor, supported};

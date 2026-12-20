@@ -130,8 +130,10 @@ export function KeybindSettings({ pttOnly = false }: { pttOnly?: boolean }) {
       {modifier(s.pttKey) && <p className="set-hint">Holding this modifier also transmits while using other shortcuts.</p>}
     </div>
     {!pttOnly && <div className="set-row">
-      <div className="set-title">In-app voice shortcuts</div>
-      <div className="set-hint">Available during calls and voice sessions when Tiscord has focus.</div>
+      <div className="set-title">{isDesktop ? "Voice shortcuts" : "In-app voice shortcuts"}</div>
+      <div className="set-hint">{isDesktop
+        ? "Work during calls and voice sessions, even while Tiscord is in the background or you are in a game."
+        : "Available during calls and voice sessions when Tiscord has focus."}</div>
       <div className="keybind-list">{actionIds.map(row)}</div>
     </div>}
     {capNote && <div role="status" className="info-banner">{capNote}</div>}

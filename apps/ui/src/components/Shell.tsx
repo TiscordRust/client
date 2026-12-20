@@ -144,6 +144,16 @@ import { Button, ConfirmDialog, DropdownMenu, Input, type MenuItem, Modal, Segme
 
 const EMPTY_FRIENDS: FriendsResponse = { friends: [], incoming: [], outgoing: [], blocked: [] };
 
+// Voice shortcuts can arrive from the page (focused) or from the desktop key monitor
+// (background). Drop a duplicate of the same action so one press never toggles twice.
+let lastHotkey = { action: "", at: 0 };
+function claimHotkey(action: string) {
+  const now = performance.now();
+  if (lastHotkey.action === action && now - lastHotkey.at < 250) return false;
+  lastHotkey = { action, at: now };
+  return true;
+}
+
 function mentionsAccount(message: Message, user: User) {
   if (message.encryption_version === 1) return false;
   return message.mentions_everyone || (message.mentioned_user_ids?.includes(user.id) ?? mentionsUser(message.content, user.username));
@@ -376,7 +386,6 @@ export function Shell({
   }, [v.status, v.canSpeak, v.audioOnly]);
   const callSnap = useCall();
   const hotkeys = useHotkeys();
-  const globalSyncedActionsRef = useRef<Set<Action>>(new Set());
   const shortcutHint = (action: Action) => hotkeys[action] ? " (" + describe(hotkeys[action]) + ")" : "";
   // D07: Register configured global shortcuts at desktop startup and whenever hotkeys change.
   useEffect(() => {
@@ -386,17 +395,9 @@ export function Shell({
     void bridge.core
       .invoke<string[]>("global_hotkeys_sync", { bindings: hotkeys })
       .then((failed) => {
-        if (cancelled) return;
-        const failedSet = new Set((failed ?? []).map((f) => f.split(":")[0]));
-        const synced = new Set<Action>();
-        for (const id of actionIds) {
-          if (hotkeys[id] && !failedSet.has(id)) synced.add(id);
-        }
-        globalSyncedActionsRef.current = synced;
+        if (!cancelled && failed?.length) console.warn("Could not register global shortcuts:", failed);
       })
-      .catch(() => {
-        if (!cancelled) globalSyncedActionsRef.current = new Set();
-      });
+      .catch(() => {});
     return () => { cancelled = true; };
   }, [hotkeys]);
 
@@ -410,10 +411,10 @@ export function Shell({
       const pressed = chord(e, e.code);
       const action = actionIds.find(id => keys[id] && keys[id] === pressed);
       if (!action) return;
-      // Avoid double-firing when Tauri's OS-level global shortcut already handles this action.
-      if (tauri() && globalSyncedActionsRef.current.has(action)) return;
       const direct = callEngine.getSnapshot().active;
       if ((!direct && !voice.getSnapshot().channel) || document.querySelector('.ui-backdrop, .lightbox, .mini-profile, [role="menu"]')) return;
+      e.preventDefault();
+      if (!claimHotkey(action)) return;
       switch (action) {
         case "mute": void voice.toggleMute(); break;
         case "deafen": void voice.toggleDeafen(); break;
@@ -1617,6 +1618,7 @@ export function Shell({
       .listen("global-action", (ev) => {
         if (cancelled) return;
         const act = ev.payload;
+        if (typeof act !== "string" || !claimHotkey(act)) return;
         if (act === "mute") {
           if (callEngine.getSnapshot().active) void callEngine.toggleMute();
           else if (voice.getSnapshot().status !== "idle") void voice.toggleMute();

@@ -491,13 +491,20 @@ fn global_hotkeys_sync(
         let _ = gs.unregister(sc);
     }
 
+    // Windows/macOS: poll key state so shortcuts also work inside games and other focused
+    // apps without stealing the key. Anything the poller cannot map (and all of Linux)
+    // falls back to OS-registered global shortcuts.
+    let wanted: Vec<(String, String)> = bindings
+        .into_iter()
+        .filter(|(action, binding)| {
+            matches!(action.as_str(), "mute" | "deafen" | "camera" | "leave")
+                && !binding.trim().is_empty()
+        })
+        .collect();
+    let rest = app.state::<ptt::ActionMonitor>().set(app.clone(), wanted);
+
     let mut failed = Vec::new();
-    for (action, binding) in bindings {
-        if !matches!(action.as_str(), "mute" | "deafen" | "camera" | "leave")
-            || binding.trim().is_empty()
-        {
-            continue;
-        }
+    for (action, binding) in rest {
         let Some(shortcut) = parse_global_shortcut(&binding) else {
             failed.push(format!("{action}:{binding}"));
             continue;
@@ -987,6 +994,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(spawn_agent())
         .manage(ptt::PttMonitor::default())
+        .manage(ptt::ActionMonitor::default())
         .manage(screen::Capture::default())
         .manage(screen::picker::Picker::default())
         .manage(updater::PendingUpdate::default())
