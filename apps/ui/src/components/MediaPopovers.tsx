@@ -64,7 +64,7 @@ export function StreamControlsPopover({
             { value: "720p", label: "720p" },
             { value: "1080p", label: "1080p" },
             { value: "source", label: "1440p" },
-              { value: "4k", label: "4K" },
+            { value: "4k", label: "4K" },
           ]}
         />
       </div>
