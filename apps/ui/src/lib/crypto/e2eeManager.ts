@@ -716,10 +716,12 @@ class E2eeManager {
 
   private verifyRoster(nodeId: string, roster: RosterDevice[], guildId: string | undefined, owner: {uid: string; master: string} | null) {
     if (!roster.length || new Set(roster.map(d => d.device_id)).size !== roster.length) throw new Error("Invalid epoch roster");
+    const guild = guildId ? nodeManager.getNode(nodeId)?.cachedGuilds.find(g => g.id === guildId) : undefined;
+    const autoAdmit = guild?.e2ee_admission_mode === "auto";
     for (const d of roster) {
       this.verifyDevice(nodeId, d);
       if (guildId && (!owner || (d.user_id === owner.uid ? owner.master !== d.identity_pubkey :
-          !d.ticket_id || !d.ticket_proof || !ed25519Verify(owner.master, this.admissionMessage(guildId, d), d.ticket_proof)))) {
+          (!autoAdmit && (!d.ticket_id || !d.ticket_proof || !ed25519Verify(owner.master, this.admissionMessage(guildId, d), d.ticket_proof)))))) {
         throw new Error("Missing or invalid guild owner admission");
       }
     }

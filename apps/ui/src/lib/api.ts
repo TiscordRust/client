@@ -346,7 +346,7 @@ export interface Guild {
   is_primary?: boolean;
   is_encrypted?: boolean;
   e2ee_suite?: string | null;
-  e2ee_admission_mode?: "admin_approve" | "signed_ticket";
+  e2ee_admission_mode?: "auto" | "admin_approve" | "signed_ticket";
   /** Client-attached node metadata in Multi-Node mode */
   _nodeId?: string;
 }

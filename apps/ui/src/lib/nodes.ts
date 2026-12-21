@@ -769,7 +769,11 @@ class NodeManager {
       throw new Error("Node identity mismatch");
     }
     if (lastNetErr) {
-      this.updateNode(nodeId, { status: "offline", lastError: "Can't reach node" }, false);
+      const wsOpen = this.sockets.get(nodeId)?.ws?.readyState === WebSocket.OPEN;
+      const isOptionalPreview = /\/(voice-preview|invite-preview|voice-policy|profile)(\?|$)/.test(path);
+      if (!wsOpen && !isOptionalPreview) {
+        this.updateNode(nodeId, { status: "offline", lastError: "Can't reach node" }, false);
+      }
     }
     const err = new Error("Can't reach the server") as Error & { status: number };
     err.status = 0;

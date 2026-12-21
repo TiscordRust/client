@@ -158,6 +158,7 @@ export function ServerSettingsModal({
   onKickMember,
   onBanMember,
   onReloadAll,
+  onOpenE2ee,
   onClose,
 }: {
   open: boolean;
@@ -178,6 +179,7 @@ export function ServerSettingsModal({
   onKickMember: (m: Member) => void;
   onBanMember: (m: Member) => void;
   onReloadAll: () => void;
+  onOpenE2ee?: () => void;
   onClose: () => void;
 }) {
   const canServer = hasPerm(myPerms, PERM.MANAGE_SERVER);
@@ -241,6 +243,7 @@ export function ServerSettingsModal({
   const [verLevel, setVerLevel] = useState("0");
   const [hideMembers, setHideMembers] = useState(false);
   const [invitesPaused, setInvitesPaused] = useState(false);
+  const [e2eeAdmissionMode, setE2eeAdmissionMode] = useState<"auto" | "admin_approve" | "signed_ticket">("auto");
   const [transferTarget, setTransferTarget] = useState("");
   const [transferPw, setTransferPw] = useState("");
 
@@ -298,6 +301,7 @@ export function ServerSettingsModal({
     setVerLevel(String(guild.verification_level ?? 0));
     setInvitesPaused(Boolean(guild.invites_paused));
     setHideMembers(Boolean(guild.hide_members));
+    setE2eeAdmissionMode(guild.e2ee_admission_mode ?? "auto");
     setMemberSearch("");
     setMemberRoleFilter("__all__");
     setTransferTarget("");
@@ -313,6 +317,7 @@ export function ServerSettingsModal({
     setVerLevel(String(guild.verification_level ?? 0));
     setInvitesPaused(Boolean(guild.invites_paused));
     setHideMembers(Boolean(guild.hide_members));
+    setE2eeAdmissionMode(guild.e2ee_admission_mode ?? "auto");
   }, [guild?.name, guild?.description, guild?.afk_channel_id, guild?.afk_timeout_secs, guild?.verification_level, guild?.invites_paused, guild?.hide_members]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const selectedRole = roles.find((r) => r.id === selectedRoleId) ?? roles[0] ?? null;
@@ -497,6 +502,7 @@ export function ServerSettingsModal({
         verification_level: Number.parseInt(verLevel, 10) || 0,
         invites_paused: invitesPaused,
         hide_members: hideMembers,
+        ...(isOwner ? { e2ee_admission_mode: e2eeAdmissionMode } : {}),
       });
       onReloadAll();
       toast("Server security settings saved");
@@ -1272,10 +1278,31 @@ export function ServerSettingsModal({
                     </div>
                     <Switch aria-label="Pause all invites" checked={invitesPaused} onCheckedChange={setInvitesPaused} />
                   </div>
-                  <div>
+                  {guild.is_encrypted && isOwner && (
+                    <div className="field">
+                      <label>New Device Approval (E2EE)</label>
+                      <Select
+                        aria-label="New device approval mode"
+                        value={e2eeAdmissionMode}
+                        onValueChange={(v) => setE2eeAdmissionMode(v as "auto" | "admin_approve" | "signed_ticket")}
+                        items={[
+                          { value: "auto", label: "Automatic (default — no approval needed)" },
+                          { value: "admin_approve", label: "Require owner approval" },
+                          { value: "signed_ticket", label: "Owner approval or single-use ticket" },
+                        ]}
+                      />
+                      <div className="set-hint">When set to Automatic, members can send messages and join voice on any new device without waiting for approval.</div>
+                    </div>
+                  )}
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <Button size="sm" variant="primary" loading={busy} onClick={() => void saveServerSecurity()}>
                       Save Server Security
                     </Button>
+                    {guild.is_encrypted && onOpenE2ee && (
+                      <Button size="sm" variant="secondary" onClick={onOpenE2ee}>
+                        Manage Device Approvals &amp; Keys
+                      </Button>
+                    )}
                   </div>
                 </div>
               )}

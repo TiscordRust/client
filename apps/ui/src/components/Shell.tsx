@@ -4373,6 +4373,7 @@ export function Shell({
           loadInstancePolicy();
           if (guild) void loadChannels(guild.id);
         }}
+        onOpenE2ee={() => { setServerSettingsTab(null); setDialog("security"); }}
         onClose={() => setServerSettingsTab(null)}
       />
       <BanMemberModal
@@ -4879,7 +4880,7 @@ function GuildDialog({
   const [tab, setTab] = useState("create");
   const [name, setName] = useState("");
   const encrypted = true;
-  const [admissionMode, setAdmissionMode] = useState<"admin_approve" | "signed_ticket">("admin_approve");
+  const [admissionMode, setAdmissionMode] = useState<"auto" | "admin_approve" | "signed_ticket">("auto");
   const [code, setCode] = useState("");
   const [tplCode, setTplCode] = useState("");
   const [tplPreview, setTplPreview] = useState<ServerTemplate | null>(null);
@@ -4903,7 +4904,7 @@ function GuildDialog({
     setTargetNodeId(defId);
     setCode(inviteInput);
     setTargetQuota(quota);
-    setAdmissionMode("admin_approve");
+    setAdmissionMode("auto");
   }, [open]); // Initialize only when opened. effectiveNodeId handles a removed node.
 
   useEffect(() => {
@@ -5088,8 +5089,9 @@ function GuildDialog({
                 <Select
                   aria-label="Key admission policy"
                   value={admissionMode}
-                  onValueChange={(v) => setAdmissionMode(v as "admin_approve" | "signed_ticket")}
+                  onValueChange={(v) => setAdmissionMode(v as "auto" | "admin_approve" | "signed_ticket")}
                   items={[
+                    { value: "auto", label: "Automatic (default — no approval needed)" },
                     { value: "admin_approve", label: "Signed owner approval" },
                     { value: "signed_ticket", label: "Owner approval or single-use device ticket" },
                   ]}
