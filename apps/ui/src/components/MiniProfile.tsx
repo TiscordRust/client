@@ -36,7 +36,7 @@ import { hueFor } from "../lib/util";
 import { useUserVolume, useVoice, voice } from "../lib/voice";
 import { Avatar } from "./Avatar";
 import { PeerVolume } from "./PeerVolume";
-import { Button } from "./ui";
+import { ActionButton, Button } from "./ui";
 
 export interface MiniProfileData {
   id: string;
@@ -294,11 +294,11 @@ export function MiniProfile({
             presenceStatus={profile.presenceStatus}
           />
         </div>
-        <button type="button" className="ico-btn" style={{ marginInlineStart: "auto" }}
+        <ActionButton type="button" className="ico-btn" style={{ marginInlineStart: "auto" }}
           aria-label="Copy Profile Link" title="Copy Profile Link"
-          onClick={() => void copyInternalLink(profileLink(profile.id))}>
+          onClick={() => copyInternalLink(profileLink(profile.id))}>
           <Link2 size={18} />
-        </button>
+        </ActionButton>
       </div>
 
       <div className="mp-body">
@@ -387,7 +387,7 @@ export function MiniProfile({
                 }
               }} />
             <div>
-              {profile.statusText && <Button size="sm" disabled={saving} variant="ghost" onClick={() => void saveStatus("")}>Clear</Button>}
+              {profile.statusText && <Button size="sm" disabled={saving} variant="ghost" onClick={() => saveStatus("")}>Clear</Button>}
               <Button size="sm" variant="secondary" onClick={() => setEditingStatus(false)}>Cancel</Button>
               <Button size="sm" loading={saving} type="submit" variant="primary">Save</Button>
             </div>
@@ -449,19 +449,19 @@ export function MiniProfile({
                       style={{ borderColor: r.color, color: r.color }}
                     >
                       {removable ? (
-                        <button
+                        <ActionButton
                           type="button"
                           className="mp-role-remove"
                           title={`Remove ${r.name}`}
                           aria-label={`Remove ${r.name}`}
                           disabled={savingRoleId === r.id}
-                          onClick={() => void toggleRole(r.id)}
+                          onClick={() => toggleRole(r.id)}
                         >
                           <span className="mp-role-glyph">
                             {r.icon ? <span className="role-ico-tag">{r.icon}</span> : <i className="role-dot" style={{ background: r.color }} />}
                           </span>
                           <X className="mp-role-x" size={11} strokeWidth={2.5} />
-                        </button>
+                        </ActionButton>
                       ) : r.icon ? (
                         <span className="role-ico-tag">{r.icon}</span>
                       ) : (
@@ -506,14 +506,14 @@ export function MiniProfile({
                       filteredRoles.map((r) => {
                         const assigned = currentIds.has(r.id);
                         return (
-                          <button
+                          <ActionButton
                             key={r.id}
                             type="button"
                             role="option"
                             aria-selected={assigned}
                             className={"mp-role-opt" + (assigned ? " active" : "")}
                             disabled={savingRoleId !== null}
-                            onClick={() => void toggleRole(r.id)}
+                            onClick={() => toggleRole(r.id)}
                           >
                             {r.icon ? (
                               <span className="role-ico-tag">{r.icon}</span>
@@ -524,7 +524,7 @@ export function MiniProfile({
                               {r.name}
                             </span>
                             {assigned && <Check size={13} strokeWidth={2.4} className="mp-role-check" />}
-                          </button>
+                          </ActionButton>
                         );
                       })
                     )}

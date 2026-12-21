@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 
 import { AuthScreen, ConnectScreen, Offline, Splash } from "./components/AuthScreens";
 import { HybridSwitch } from "./components/Hybrid";
@@ -14,6 +14,7 @@ import * as events from "./lib/events";
 import { nodeManager, useNodes } from "./lib/nodes";
 import { remote } from "./lib/remote";
 import { getSettings, subscribeSettings } from "./lib/settings";
+import { bindMotionPreference } from "./lib/motion";
 import { applyAppearance } from "./lib/appearance";
 import { applyLocaleToDocument, getLocale, t } from "./lib/i18n";
 import { disablePush, enablePush, pushEnabled } from "./lib/pwa";
@@ -26,6 +27,8 @@ export default function App() {
   const [phase, setPhase] = useState<Phase>(needsServer() ? "connect" : "boot");
   const [user, setUser] = useState<User | null>(null);
   const { nodes, activeNodeId } = useNodes();
+
+  useLayoutEffect(bindMotionPreference, []);
 
   useEffect(() => {
     applyLocaleToDocument(getLocale());

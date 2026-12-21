@@ -22,7 +22,8 @@ import { SpeakingMonitor } from "./speaking";
 import { RoomStreams } from "./roomStreams";
 import { screenTicket } from "./rustdesk";
 import { Streams, classifyScreenShareError, type StreamShareOptions } from "./streams";
-import { cameraConfigFromSettings, classifyCameraError, disableCallCamera, enableCallCamera, type ActiveCallCamera } from "./camera";
+import { bindCameraViewers } from "./cameraViewers";
+import { cameraConfigFromSettings, classifyCameraError, disableCallCamera, enableCallCamera, type ActiveCallCamera, type CameraSettings } from "./camera";
 import { streamWatch } from "./streamWatch";
 export type { StreamShareOptions } from "./streams";
 import { tauri, wsUrl } from "./session";
@@ -78,6 +79,9 @@ export interface VoiceSnapshot {
   canSpeak: boolean;
   sharing: boolean;
   cameraOn: boolean;
+  cameraViewers: string[];
+  cameraBusy: boolean;
+  shareBusy: boolean;
   pttDown: boolean;
   whispering: boolean;
   whisperLabel: string | null;
@@ -104,6 +108,9 @@ const IDLE: VoiceSnapshot = {
   canSpeak: true,
   sharing: false,
   cameraOn: false,
+  cameraViewers: [],
+  cameraBusy: false,
+  shareBusy: false,
   pttDown: false,
   whispering: false,
   whisperLabel: null,
@@ -523,6 +530,9 @@ class VoiceEngine {
           keys: derived?.keys,
           report: error => { if (this.room === room) this.set({ error }); },
         } : undefined);
+      bindCameraViewers(room, cameraViewers => {
+        if (this.room === room) this.set({ cameraViewers });
+      });
       this.wire(room);
 
       if (encrypted) {
@@ -1073,7 +1083,11 @@ class VoiceEngine {
       (!this.snap.e2eeActive || this.streams instanceof RoomStreams);
   }
 
-  async toggleShare(opts?: StreamShareOptions) {
+  toggleShare(opts?: StreamShareOptions) {
+    return this.mediaAction("shareBusy", () => this.changeShare(opts));
+  }
+
+  private async changeShare(opts?: StreamShareOptions) {
     const streams = this.streams;
     if (!streams || this.snap.audioOnly || this.snap.status !== "connected") return;
     if (!this.snap.sharing && (!this.snap.canSpeak || (opts?.display && !this.canShareDesktop()))) return;
@@ -1093,7 +1107,11 @@ class VoiceEngine {
     return this.streams?.getShareOptions() ?? null;
   }
 
-  async updateShareOptions(patch: Partial<Pick<StreamShareOptions, "resolution" | "fps">>) {
+  updateShareOptions(patch: Partial<Pick<StreamShareOptions, "resolution" | "fps">>) {
+    return this.mediaAction("shareBusy", () => this.changeShareOptions(patch));
+  }
+
+  private async changeShareOptions(patch: Partial<Pick<StreamShareOptions, "resolution" | "fps">>) {
     const streams = this.streams;
     if (!streams || !this.snap.sharing) return;
     try {
@@ -1108,9 +1126,11 @@ class VoiceEngine {
     this.refresh();
   }
 
-  async applyCameraSettings(
-    patch: Partial<Pick<Settings, "cameraDeviceId" | "cameraQuality" | "cameraFps" | "cameraBackground" | "cameraBackgroundColor">>,
-  ) {
+  applyCameraSettings(patch: Partial<CameraSettings>) {
+    return this.mediaAction("cameraBusy", () => this.changeCameraSettings(patch));
+  }
+
+  private async changeCameraSettings(patch: Partial<CameraSettings>) {
     const prev = getSettings();
     updateSettings(patch);
     const room = this.room;
@@ -1151,13 +1171,29 @@ class VoiceEngine {
       }
       this.activeCamera = cam;
     } catch (e) {
+      if (this.room !== room) return;
       this.activeCamera = null;
       if (this.room === room) this.set({ error: classifyCameraError(e).message });
     }
     this.refresh();
   }
 
-  async toggleCamera() {
+  private async mediaAction(key: "cameraBusy" | "shareBusy", action: () => Promise<void>) {
+    const room = this.room;
+    if (!room || this.snap[key] || this.snap.status !== "connected") return;
+    this.set({ [key]: true });
+    try {
+      await action();
+    } finally {
+      if (room === this.room) this.set({ [key]: false });
+    }
+  }
+
+  toggleCamera() {
+    return this.mediaAction("cameraBusy", () => this.changeCamera());
+  }
+
+  private async changeCamera() {
     if (this.snap.audioOnly) return;
     const room = this.room;
     const lp = room?.localParticipant;
@@ -1183,6 +1219,7 @@ class VoiceEngine {
         this.activeCamera = cam;
       }
     } catch (e) {
+      if (this.room !== room) return;
       this.activeCamera = null;
       if (this.room === room) this.set({ error: classifyCameraError(e).message });
     }

@@ -45,14 +45,15 @@ export function MessageReferences({ children, people, guildMembers, channels, ro
       return;
     }
     const key = target.toLowerCase();
-    if (inGuild && !explicit && (key === "everyone" || key === "here")) {
+    if (!explicit && (key === "everyone" || key === "here")) {
+      if (!inGuild) return;
       return { label: "@" + key, open: () => setAudience({ name: key, online: key === "here" }) };
     }
     if (kind !== "@&") {
       const p = person(target, explicit);
       if (p) return { label: "@" + p.username, open: r => onProfile(p.id, p.username, { x: r.left, y: r.bottom + 6 }) };
     }
-    if (kind === "@&" || !explicit) {
+    if (inGuild && (kind === "@&" || !explicit)) {
       const r = role(target, explicit);
       if (r) {
         const name = r.name.replace(/^@/, "");

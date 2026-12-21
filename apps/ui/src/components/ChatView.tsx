@@ -1,3 +1,4 @@
+import { scrollBehavior } from "../lib/motion";
 import {
   AlertTriangle,
   Bookmark,
@@ -25,9 +26,7 @@ import {
   Reply,
   Search,
   SendHorizontal,
-  Shield,
   ShieldAlert,
-  ShieldCheck,
   Smile,
   SmilePlus,
   Trash2,
@@ -61,6 +60,7 @@ import {
 import { getFocusableElements, handleTrapKeyDown } from "../lib/a11y";
 import {
   type DecryptedAttachmentMeta,
+  type GroupKeyState,
   dmGroupIdFor,
   e2eeManager,
   useE2ee,
@@ -71,7 +71,6 @@ import { copyInternalLink, parseInternalLink, profileLink, serverLink } from "..
 import { extractUrls, hostnameOf, normalizeLinksInText } from "../lib/links";
 import { mentionsUser, RichMessage } from "../lib/markdown";
 import { nodeManager } from "../lib/nodes";
-import { isDesktop } from "../lib/session";
 import { toast } from "../lib/toast";
 import { dayOf, timeOf } from "../lib/util";
 import { AnchoredPopup } from "./AnchoredPopup";
@@ -81,7 +80,7 @@ import { PinsDrawer } from "./ChatPanels";
 import { type CtxItem, openContextMenu } from "./ContextMenu";
 import { ChatAudio, VoiceRecorder } from "./ChatAudio";
 import { EmojiPicker, ReactionIcon } from "./EmojiPicker";
-import { Button, Spinner } from "./ui";
+import { ActionButton, Button, Spinner } from "./ui";
 
 const QUICK_EMOJIS = ["👍", "❤️", "😂", "🔥", "🎉", "👀", "😮", "😢", "🙏", "💯"];
 
@@ -443,7 +442,7 @@ function AttachmentView({
     <div className="att-file" role="status">
       <span>Could not load attachment</span>
       <Button size="sm" onClick={() => setLoadFailed(false)}>Retry</Button>
-      <Button size="sm" onClick={() => void download()}>Download</Button>
+      <Button size="sm" onClick={() => download()}>Download</Button>
     </div>
   );
 
@@ -469,7 +468,7 @@ function AttachmentView({
           ) : thumbUrl ? (
             <img className="att-img att-thumbhash" src={thumbUrl} alt="" aria-hidden="true" />
           ) : (
-            <div className="att-loading">Loading {effectiveName}…</div>
+            <div className="att-loading" role="status" aria-label={"Loading " + effectiveName}><Spinner /></div>
           )}
           {!revealed && (
             <span className="att-spoiler-badge">
@@ -494,7 +493,7 @@ function AttachmentView({
         ) : url ? (
           <video className="att-video" src={url} controls preload="metadata" />
         ) : (
-          <div className="att-loading">Loading {effectiveName}…</div>
+          <div className="att-loading" role="status" aria-label={"Loading " + effectiveName}><Spinner /></div>
         )}
       </div>
     );
@@ -503,7 +502,7 @@ function AttachmentView({
   if (kind === "audio") {
     if (!revealed) return <Button size="sm" onClick={() => setRevealed(true)}>Reveal audio spoiler</Button>;
     return url ? <ChatAudio key={url} url={url} name={effectiveName} size={formatBytes(effectiveSize)} download={download} />
-      : <div className="att-loading">Loading…</div>;
+      : <div className="att-loading"><Spinner /></div>;
   }
 
   return (
@@ -513,7 +512,6 @@ function AttachmentView({
         <b>{isSpoiler && !revealed ? "Spoiler Attachment" : effectiveName}</b>
         <small>
           {formatBytes(effectiveSize)}
-          {encryptedMeta ? " · PQ-E2EE" : ""}
           {isSpoiler ? " · Spoiler" : ""}
         </small>
       </div>
@@ -522,7 +520,7 @@ function AttachmentView({
           Reveal
         </Button>
       ) : (
-        <Button size="sm" variant="ghost" icon={<Download size={15} strokeWidth={1.8} />} aria-label={`Download ${effectiveName}`} onClick={() => void download()} />
+        <Button size="sm" variant="ghost" icon={<Download size={15} strokeWidth={1.8} />} aria-label={`Download ${effectiveName}`} onClick={() => download()} />
       )}
     </div>
   );
@@ -606,7 +604,7 @@ interface TimelineProps {
   disableLinkPreviews?: boolean;
   localSearchOnly?: boolean;
   sendBlockedReason?: string | null;
-  reloadKey?: number;
+  reloadKey?: string;
   loadPage: (before?: number, beforeId?: string) => Promise<TimelineMsg[]>;
   loadNearby?: (messageId: string) => Promise<TimelineMsg[]>;
   onSearch: (query: string) => Promise<TimelineMsg[]>;
@@ -629,6 +627,10 @@ interface TimelineProps {
     onThreadChange?: (parentMsgId: string, threadId: string, count: number) => void;
     onTyping: (username: string) => void;
   }) => () => void;
+}
+
+function timelineKeyVersion(state: GroupKeyState | null) {
+  return state ? JSON.stringify([state.currentEpoch, state.verificationCode, state.pendingAdmission]) : undefined;
 }
 
 function MessageTimeline(props: TimelineProps) {
@@ -756,8 +758,6 @@ function Conversation({
 
   useEffect(() => {
     let live = true;
-    setLoading(true);
-    setMessages([]);
     loadPage()
       .then((page) => {
         if (!live) return;
@@ -805,7 +805,26 @@ function Conversation({
       live = false;
       off();
     };
-  }, [threadKey, reloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [threadKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A keyed Conversation already resets on navigation. Key sync must not blank the
+  // timeline, resubscribe to events, or discard older pages and live edits.
+  const lastKeys = useRef(reloadKey);
+  useEffect(() => {
+    if (loading || lastKeys.current === reloadKey) return;
+    lastKeys.current = reloadKey;
+    if (detachedRef.current || !messages.some(m => m.decryptError)) return;
+    let live = true;
+    void loadPage().then(page => {
+      if (!live || detachedRef.current) return;
+      const decoded = new Map(page.filter(m => !m.decryptError).map(m => [m.id, m]));
+      setMessages(rows => rows.map(m => {
+        const next = m.decryptError && decoded.get(m.id);
+        return next ? { ...next, reactions: m.reactions, pinnedAt: m.pinnedAt, threadCount: m.threadCount, threadId: m.threadId } : m;
+      }));
+    }).catch(() => { /* Keep the current messages available while offline. */ });
+    return () => { live = false; };
+  }, [loading, reloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Ctrl+F / Cmd+F opens in-thread search; Escape closes picker or search.
   useEffect(() => {
@@ -958,7 +977,7 @@ function Conversation({
     (id: string) => {
       const el = scrollRef.current?.querySelector(`[data-msg-id="${CSS.escape(id)}"]`);
       if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
         setFlashId(id);
         window.setTimeout(() => setFlashId((cur) => (cur === id ? null : cur)), 1600);
         return;
@@ -980,7 +999,7 @@ function Conversation({
           setMessages(slice);
           window.setTimeout(() => {
             const target = scrollRef.current?.querySelector(`[data-msg-id="${CSS.escape(id)}"]`);
-            target?.scrollIntoView({ behavior: "smooth", block: "center" });
+            target?.scrollIntoView({ behavior: scrollBehavior(), block: "center" });
             setFlashId(id);
             window.setTimeout(() => setFlashId((cur) => (cur === id ? null : cur)), 1600);
           }, 45);
@@ -1236,6 +1255,7 @@ function Conversation({
       <div
         ref={scrollRef}
         className="messages"
+        aria-busy={loading}
         onScroll={(e) => {
           const el = e.currentTarget;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
@@ -1249,6 +1269,7 @@ function Conversation({
             </Button>
           </div>
         )}
+        {loading && messages.length === 0 && <div className="empty-state timeline-loading" role="status" aria-label="Loading messages"><Spinner size={24} /></div>}
         {!loading && messages.length === 0 && (
           <div className="empty-state">
             {emptyIcon}
@@ -1425,11 +1446,6 @@ function Conversation({
                         <span className="bot-tag" title="Verified Bot Account">BOT</span>
                       ) : null}
                       <time>{timeOf(m.createdAt)}</time>
-                      {m.encrypted && (
-                        <span className="pinned-tag" title="Post-Quantum End-to-End Encrypted (X-Wing ML-KEM-768)">
-                          <Lock size={10} strokeWidth={2.2} style={{ color: "#23a55a" }} />
-                        </span>
-                      )}
                       {m.editedAt && <span className="edited">(edited)</span>}
                       {m.pinnedAt && (
                         <span className="pinned-tag" title="Pinned message">
@@ -1458,7 +1474,7 @@ function Conversation({
                       />
                       <div className="edit-actions">
                         <MessageCount count={editSize} />
-                        <Button size="sm" variant="primary" disabled={!editDraft.trim() || editSize.over} icon={<Check size={14} />} onClick={() => void saveEdit()}>Save</Button>
+                        <Button size="sm" variant="primary" disabled={!editDraft.trim() || editSize.over} icon={<Check size={14} />} onClick={() => saveEdit()}>Save</Button>
                         <Button size="sm" variant="ghost" icon={<X size={14} />} onClick={() => setEditingId(null)}>Cancel</Button>
                       </div>
                     </div>
@@ -1567,15 +1583,15 @@ function Conversation({
                       </button>
                     )}
                     {onPin && canModerate && (
-                      <button
+                      <ActionButton
                         type="button"
                         className="msg-act"
                         aria-label={m.pinnedAt ? "Unpin message" : "Pin message"}
                         title={m.pinnedAt ? "Unpin" : "Pin"}
-                        onClick={() => void onPin(m.id, !m.pinnedAt).catch((e) => toast((e as Error).message, "error"))}
+                        onClick={() => onPin(m.id, !m.pinnedAt).catch((e) => toast((e as Error).message, "error"))}
                       >
                         <Pin size={14} strokeWidth={1.8} />
-                      </button>
+                      </ActionButton>
                     )}
                     {mine && (
                       <button
@@ -1589,15 +1605,15 @@ function Conversation({
                       </button>
                     )}
                     {canDelete && (
-                      <button
+                      <ActionButton
                         type="button"
                         className="msg-act danger"
                         aria-label="Delete message"
                         title="Delete"
-                        onClick={() => void onDelete(m.id).catch((e) => toast((e as Error).message, "error"))}
+                        onClick={() => onDelete(m.id).catch((e) => toast((e as Error).message, "error"))}
                       >
                         <Trash2 size={14} strokeWidth={1.8} />
-                      </button>
+                      </ActionButton>
                     )}
                     {picker && pickerMsgId === m.id && (
                       <AnchoredPopup anchor={picker.anchor} className="emoji-pop-rich" label="Pick reaction" dismiss={() => setPicker(null)}>
@@ -1620,7 +1636,7 @@ function Conversation({
       {detachedSlice && (
         <div className="detached-history-bar">
           <span>Viewing older message history</span>
-          <Button size="sm" variant="primary" onClick={() => void returnToLatest()}>
+          <Button size="sm" variant="primary" onClick={() => returnToLatest()}>
             Jump to Present
           </Button>
         </div>
@@ -1932,14 +1948,14 @@ async function decodeChannelMsg(
 ): Promise<TimelineMsg> {
   const base = fromChannelMsg(m);
   const enc = (m.encryption_version ?? 0) > 0 || isEncryptedGuild;
-  if (m.legacy_plaintext && !m.encryption_version) return { ...base, content: "[Before encryption] " + base.content };
+  if (m.legacy_plaintext && !m.encryption_version) return base;
   if (!enc) return base;
   if (!nodeId || !m.encryption_version) return { ...base, content: "", attachments: [], attachment: null, replyTo: null, encrypted: true, decryptError: "Unverified plaintext in encrypted channel" };
   const res = await e2eeManager.decryptMessageContent(nodeId, m.channel_id, m.id, m.content, m.author_id, m.sender_device_id, m.e2ee_epoch, "text", guildId);
   const resolvedReply = m.reply_to
     ? {
         ...m.reply_to,
-        content: e2eeManager.getCachedDecrypted(nodeId, m.channel_id, m.reply_to.id)?.text || "[Encrypted message]",
+        content: e2eeManager.getCachedDecrypted(nodeId, m.channel_id, m.reply_to.id)?.text || "[Preview unavailable]",
       }
     : null;
   if (!res.ok) {
@@ -1971,13 +1987,14 @@ async function decodeChannelMsg(
 
 async function decodeDmMsg(m: DmMessage, nodeId: string | null, groupId: string): Promise<TimelineMsg> {
   const base = fromDmMsg(m);
+  if (m.legacy_plaintext && !m.encryption_version) return base;
   if (!m.encryption_version) return { ...base, content: "[Unencrypted] " + base.content };
   if (!nodeId) return { ...base, content: "", encrypted: true, decryptError: "Account unavailable" };
   const res = await e2eeManager.decryptMessageContent(nodeId, groupId, m.id, m.content, m.sender_id, m.sender_device_id, m.e2ee_epoch, "dm");
   const resolvedReply = m.reply_to
     ? {
         ...m.reply_to,
-        content: e2eeManager.getCachedDecrypted(nodeId, groupId, m.reply_to.id)?.text || "[Encrypted message]",
+        content: e2eeManager.getCachedDecrypted(nodeId, groupId, m.reply_to.id)?.text || "[Preview unavailable]",
       }
     : null;
   if (!res.ok) {
@@ -2045,24 +2062,9 @@ export function ChatView({
   const enc = true;
   const downgradeAlert = enc || guildId ? e2eeManager.getDowngradeAlert(effectiveNodeId, guildId ?? channel.guild_id) : null;
   const groupState = enc && effectiveNodeId ? e2eeManager.getGroupState(effectiveNodeId, channel.id) : null;
-  const [e2eeReload, setE2eeReload] = useState(0);
-
   useEffect(() => {
-    if (!enc || !effectiveNodeId) return;
-    let live = true;
-    void e2eeManager
-      .syncGroup(effectiveNodeId, channel.id, "text", guildId ?? channel.guild_id)
-      .then(() => {
-        if (live) setE2eeReload((n) => n + 1);
-      })
-      .catch(() => {});
-    return () => { live = false; };
-  }, [enc, effectiveNodeId, channel.id, channel.guild_id, guildId]);
-
-  useEffect(() => {
-    if (!enc) return;
-    setE2eeReload((n) => n + 1);
-  }, [enc, groupState?.currentEpoch, groupState?.verificationCode]);
+    if (effectiveNodeId) void e2eeManager.syncGroup(effectiveNodeId, channel.id, "text", guildId ?? channel.guild_id).catch(() => {});
+  }, [effectiveNodeId, channel.id, channel.guild_id, guildId]);
 
   const sendBlockedReason = downgradeAlert
     ? downgradeAlert
@@ -2080,32 +2082,10 @@ export function ChatView({
         </div>
       )}
     </div>
-  ) : enc ? (
-    <div className={"e2ee-banner" + (groupState?.pendingAdmission ? " warn" : "")}>
-      {groupState?.pendingAdmission ? (
-        <AlertTriangle size={15} strokeWidth={2} />
-      ) : (
-        <ShieldCheck size={15} strokeWidth={2} style={{ color: "#23a55a" }} />
-      )}
-      <span>
-        {groupState?.pendingAdmission ? (
-          <>
-            <strong>Pending Key Admission:</strong> Waiting for a server admin to approve your device key (SSH-attack protection).
-          </>
-        ) : (
-          <>
-            <strong>Post-Quantum E2EE</strong> · X-Wing (ML-KEM-768 + X25519) · Epoch #{groupState?.currentEpoch || 1}
-            {!isDesktop && " · Tip: use Desktop App for active-SSH defense"}
-          </>
-        )}
-      </span>
-      {onOpenSecurity && (
-        <div className="e2ee-banner-actions">
-          <Button size="sm" variant="ghost" icon={<Shield size={13} />} onClick={onOpenSecurity}>
-            Verify &amp; Keys
-          </Button>
-        </div>
-      )}
+  ) : groupState?.pendingAdmission ? (
+    <div className="e2ee-banner warn">
+      <AlertTriangle size={15} strokeWidth={2} />
+      <span>Waiting for an admin to approve this device.</span>
     </div>
   ) : null;
 
@@ -2114,14 +2094,10 @@ export function ChatView({
       threadKey={`ch:${effectiveNodeId}:${channel.id}`}
       uploadScope="channel"
       uploadScopeId={channel.id}
-      placeholder={enc ? `Encrypted message #${channel.name} (X-Wing PQ-E2EE)` : `Message #${channel.name}`}
-      emptyTitle={enc ? `Encrypted #${channel.name}` : `Welcome to #${channel.name}`}
-      emptySubtitle={
-        enc
-          ? "Messages, attachments, and voice are end-to-end encrypted with X-Wing (ML-KEM-768 + X25519) + AES-256-GCM. Link previews & server search are disabled for privacy."
-          : "This is the start of the channel. Say hi, use **markdown**, drag a file, or paste a screenshot."
-      }
-      emptyIcon={enc ? <Lock size={36} strokeWidth={1.5} /> : <Hash size={36} strokeWidth={1.5} />}
+      placeholder={`Message #${channel.name}`}
+      emptyTitle={`Welcome to #${channel.name}`}
+      emptySubtitle="This is the start of the channel. Say hi, drag a file, or paste a screenshot."
+      emptyIcon={<Hash size={36} strokeWidth={1.5} />}
       selfId={selfId}
       selfName={selfName}
       canModerate={canModerate}
@@ -2144,7 +2120,7 @@ export function ChatView({
       disableLinkPreviews={enc}
       localSearchOnly={enc}
       sendBlockedReason={sendBlockedReason}
-      reloadKey={enc ? e2eeReload : 0}
+      reloadKey={timelineKeyVersion(groupState)}
       onPin={(id, pin) => api(`/channels/${channel.id}/pins/${id}`, pin ? "PUT" : "DELETE")}
       onOpenThread={
         onOpenThread
@@ -2258,7 +2234,6 @@ export function DmView({
   searchOpen,
   onSetSearchOpen,
   onOpenProfile,
-  onOpenSecurity,
 }: {
   peer: User;
   selfId: string;
@@ -2267,38 +2242,16 @@ export function DmView({
   searchOpen: boolean;
   onSetSearchOpen: (open: boolean) => void;
   onOpenProfile: (userId: string, username: string, anchor: { x: number; y: number }) => void;
-  onOpenSecurity?: () => void;
 }) {
   useE2ee();
   const nodeId = nodeManager.getActiveNodeId() ?? "";
   const isSaved = peer.id === selfId;
   const groupId = isSaved ? `saved:${selfId}` : dmGroupIdFor(selfId, peer.id);
   const dmEncrypted = true;
-  const [dmReload, setDmReload] = useState(0);
   const groupState = nodeId ? e2eeManager.getGroupState(nodeId, groupId) : null;
-
-
   useEffect(() => {
-    if (!dmEncrypted || !nodeId) return;
-    let live = true;
-    void e2eeManager
-      .syncGroup(nodeId, groupId, "dm")
-      .then(() => { if (live) setDmReload((n) => n + 1); })
-      .catch(() => {});
-    return () => { live = false; };
-  }, [dmEncrypted, nodeId, groupId]);
-
-  useEffect(() => {
-    if (groupState?.currentEpoch) setDmReload((n) => n + 1);
-  }, [groupState?.currentEpoch, groupState?.verificationCode]);
-
-  const dmBanner = (
-    <div className="e2ee-banner">
-      <Lock size={14} strokeWidth={2.2} />
-      <span>End-to-end encryption required {groupState?.currentEpoch ? " · Epoch " + groupState.currentEpoch : " · Preparing keys"}</span>
-      {onOpenSecurity && <Button size="sm" variant="ghost" icon={<Shield size={13} />} onClick={onOpenSecurity}>Keys</Button>}
-    </div>
-  );
+    if (nodeId) void e2eeManager.syncGroup(nodeId, groupId, "dm").catch(() => {});
+  }, [nodeId, groupId]);
 
   const mentionUsers = useMemo(
     () => (isSaved ? [] : [{ id: peer.id, username: peer.username, avatar_updated_at: peer.avatar_updated_at }]),
@@ -2309,10 +2262,10 @@ export function DmView({
       threadKey={`dm:${nodeId}:${peer.id}`}
       uploadScope={isSaved ? "saved" : "dm"}
       uploadScopeId={peer.id}
-      placeholder={isSaved ? "Write an encrypted note…" : "Encrypted DM to @" + peer.username}
+      placeholder={isSaved ? "Write a note…" : "Message @" + peer.username}
       emptyTitle={isSaved ? "Saved Messages" : "Chat with " + peer.username}
-      emptySubtitle="New messages and files are end-to-end encrypted."
-      emptyIcon={isSaved ? <Bookmark size={36} strokeWidth={1.5} /> : <Lock size={36} strokeWidth={1.5} />}
+      emptySubtitle={isSaved ? "Save notes and files here." : "Send a message to start the conversation."}
+      emptyIcon={isSaved ? <Bookmark size={36} strokeWidth={1.5} /> : <MessageSquare size={36} strokeWidth={1.5} />}
       selfId={selfId}
       selfName={selfName}
       canModerate={false}
@@ -2321,11 +2274,10 @@ export function DmView({
       searchOpen={searchOpen}
       onSetSearchOpen={onSetSearchOpen}
       onOpenProfile={onOpenProfile}
-      topBanner={dmBanner}
       encryptUploads={dmEncrypted}
       disableLinkPreviews={dmEncrypted}
       localSearchOnly={dmEncrypted}
-      reloadKey={dmReload}
+      reloadKey={timelineKeyVersion(groupState)}
       loadPage={async (before, beforeId) => {
         const q = before ? `?before=${before}&before_id=${encodeURIComponent(beforeId ?? "")}&limit=50` : "?limit=50";
         const rows = await api<DmMessage[]>(`/dms/${peer.id}/messages${q}`);
@@ -2428,14 +2380,14 @@ async function decodeGroupMsg(
   const base = fromGroupMsg(m);
   if (m.system_event) return base;
   const enc = (m.encryption_version ?? 0) > 0 || isEncryptedGroup;
-  if (m.legacy_plaintext && !m.encryption_version) return { ...base, content: "[Before encryption] " + base.content };
+  if (m.legacy_plaintext && !m.encryption_version) return base;
   if (!enc) return base;
   if (!nodeId || !m.encryption_version) return { ...base, content: "", attachments: [], attachment: null, replyTo: null, encrypted: true, decryptError: "Unverified plaintext in encrypted group" };
   const res = await e2eeManager.decryptMessageContent(nodeId, e2eeGroupId, m.id, m.content, m.author_id, m.sender_device_id, m.e2ee_epoch, "dm");
   const resolvedReply = m.reply_to
     ? {
         ...m.reply_to,
-        content: e2eeManager.getCachedDecrypted(nodeId, e2eeGroupId, m.reply_to.id)?.text || "[Encrypted message]",
+        content: e2eeManager.getCachedDecrypted(nodeId, e2eeGroupId, m.reply_to.id)?.text || "[Preview unavailable]",
       }
     : null;
   if (!res.ok) {
@@ -2467,7 +2419,6 @@ export function GroupDmView({
   searchOpen,
   onSetSearchOpen,
   onOpenProfile,
-  onOpenSecurity,
 }: {
   group: DmGroup;
   selfId: string;
@@ -2476,44 +2427,15 @@ export function GroupDmView({
   searchOpen: boolean;
   onSetSearchOpen: (open: boolean) => void;
   onOpenProfile: (userId: string, username: string, anchor: { x: number; y: number }) => void;
-  onOpenSecurity?: () => void;
 }) {
   useE2ee();
   const nodeId = nodeManager.getActiveNodeId() ?? "";
   const enc = true;
   const e2eeGroupId = `gdm:${group.id}`;
   const groupState = enc && nodeId ? e2eeManager.getGroupState(nodeId, e2eeGroupId) : null;
-  const [gdmReload, setGdmReload] = useState(0);
-
   useEffect(() => {
-    if (!enc || !nodeId) return;
-    let live = true;
-    void e2eeManager
-      .syncGroup(nodeId, e2eeGroupId, "dm")
-      .then(() => { if (live) setGdmReload((n) => n + 1); })
-      .catch(() => {});
-    return () => { live = false; };
-  }, [enc, nodeId, e2eeGroupId, group.members.length]);
-
-  useEffect(() => {
-    if (enc && groupState?.currentEpoch) setGdmReload((n) => n + 1);
-  }, [enc, groupState?.currentEpoch, groupState?.verificationCode]);
-
-  const topBanner = enc ? (
-    <div className="e2ee-banner">
-      <ShieldCheck size={15} strokeWidth={2} style={{ color: "#23a55a" }} />
-      <span>
-        <strong>PQ-E2EE Group DM</strong> · X-Wing (ML-KEM-768 + X25519) · Epoch #{groupState?.currentEpoch || 1}
-      </span>
-      {onOpenSecurity && (
-        <div className="e2ee-banner-actions">
-          <Button size="sm" variant="ghost" icon={<Shield size={13} />} onClick={onOpenSecurity}>
-            Keys
-          </Button>
-        </div>
-      )}
-    </div>
-  ) : null;
+    if (nodeId) void e2eeManager.syncGroup(nodeId, e2eeGroupId, "dm").catch(() => {});
+  }, [nodeId, e2eeGroupId, group.members.length]);
 
   const mentionUsers = useMemo(
     () =>
@@ -2528,14 +2450,10 @@ export function GroupDmView({
       threadKey={`gdm:${nodeId}:${group.id}`}
       uploadScope="group"
       uploadScopeId={group.id}
-      placeholder={enc ? `Encrypted message to ${group.name} (X-Wing PQ-E2EE)` : `Message ${group.name}`}
+      placeholder={`Message ${group.name}`}
       emptyTitle={group.name}
-      emptySubtitle={
-        enc
-          ? "Post-Quantum End-to-End Encrypted Group DM with your friends."
-          : `Group conversation with ${group.members.map((m) => m.username).join(", ")}.`
-      }
-      emptyIcon={enc ? <Lock size={36} strokeWidth={1.5} /> : <MessageSquare size={36} strokeWidth={1.5} />}
+      emptySubtitle={`Group conversation with ${group.members.map((m) => m.username).join(", ")}.`}
+      emptyIcon={<MessageSquare size={36} strokeWidth={1.5} />}
       selfId={selfId}
       selfName={selfName}
       canModerate={group.owner_id === selfId}
@@ -2544,11 +2462,10 @@ export function GroupDmView({
       searchOpen={searchOpen}
       onSetSearchOpen={onSetSearchOpen}
       onOpenProfile={onOpenProfile}
-      topBanner={topBanner}
       encryptUploads={enc}
       disableLinkPreviews={enc}
       localSearchOnly={enc}
-      reloadKey={enc ? gdmReload : 0}
+      reloadKey={timelineKeyVersion(groupState)}
       loadPage={async (before, beforeId) => {
         const q = before ? `?before=${before}&before_id=${encodeURIComponent(beforeId ?? "")}&limit=50` : "?limit=50";
         const rows = await api<GroupMessage[]>(`/groups/${group.id}/messages${q}`);

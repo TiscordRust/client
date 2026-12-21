@@ -29,7 +29,7 @@ import { notifyDesktop, playPokeSound, playSoundboardClip } from "../lib/sound";
 import { toast } from "../lib/toast";
 import { type StreamShareOptions, useVoice, voice } from "../lib/voice";
 import { Avatar } from "./Avatar";
-import { Button, Input, Modal, Segmented, Switch } from "./ui";
+import { ActionButton, Button, Input, Modal, Segmented, Switch } from "./ui";
 
 // ---------- 1. Stream Quality Picker (720p/1080p/Source, 5/15/30/60 FPS, System Audio) ----------
 
@@ -209,16 +209,17 @@ export function SoundboardModal({
         </p>
         <div className="soundboard-grid">
           {sounds.map((s) => (
-            <button
+            <ActionButton
               key={s.id}
               type="button"
               className={"sound-pad" + (playingId === s.id ? " active" : "")}
-              onClick={() => void trigger(s)}
+              aria-label={s.name}
+              onClick={() => trigger(s)}
             >
               <span className="sound-pad-ico">{s.emoji}</span>
               <span className="sound-pad-name">{s.name}</span>
               {!s.builtin && <small className="sound-pad-tag">Custom</small>}
-            </button>
+            </ActionButton>
           ))}
         </div>
       </div>
@@ -326,7 +327,7 @@ export function WhisperModal({
           <div className="whisper-active-bar">
             <Radio size={15} strokeWidth={2} />
             <span>Whispering to <b>{v.whisperLabel}</b></span>
-            <Button size="sm" variant="danger" onClick={() => void voice.stopWhisper()}>
+            <Button size="sm" variant="danger" onClick={() => voice.stopWhisper()}>
               Stop Whisper
             </Button>
           </div>

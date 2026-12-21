@@ -546,6 +546,7 @@ export interface MemberRoleTag {
 }
 
 export interface Member {
+  hidden?: boolean;
   guild_avatar_key?: string | null;
   nickname?: string | null;
   id: string;

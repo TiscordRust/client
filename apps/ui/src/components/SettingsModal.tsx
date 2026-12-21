@@ -18,7 +18,7 @@ import { HybridSetup } from "./Hybrid";
 import { KeybindSettings } from "./KeybindSettings";
 import { Avatar } from "./Avatar";
 import { AvatarCropModal } from "./AvatarCropModal";
-import { Button, ConfirmDialog, Input, Modal, Progress, Segmented, Select, Slider, Switch } from "./ui";
+import { ActionButton, Button, ConfirmDialog, Input, Modal, Progress, Segmented, Select, Slider, Spinner, Switch } from "./ui";
 
 function useDevices(open: boolean) {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
@@ -428,7 +428,7 @@ export function SettingsModal({
                         icon={<Trash2 size={13} strokeWidth={1.8} />}
                         aria-label="Remove profile banner"
                         title="Remove profile banner"
-                        onClick={() => void removeBanner()}
+                        onClick={() => removeBanner()}
                       />
                     )}
                   </div>
@@ -464,7 +464,7 @@ export function SettingsModal({
                         icon={<Trash2 size={14} strokeWidth={1.8} />}
                         aria-label="Remove avatar"
                         title="Remove avatar"
-                        onClick={() => void removeAvatar()}
+                        onClick={() => removeAvatar()}
                       />
                     )}
                   </div>
@@ -485,7 +485,7 @@ export function SettingsModal({
                     Save
                   </Button>
                   {user.status_text && (
-                    <Button type="button" size="md" variant="ghost" disabled={savingStatus} onClick={() => { void saveStatus(""); }}>
+                    <Button type="button" size="md" variant="ghost" disabled={savingStatus} onClick={() => saveStatus("")}>
                       Clear
                     </Button>
                   )}
@@ -508,7 +508,7 @@ export function SettingsModal({
                     <small className="set-hint">{bioDraft.length}/300</small>
                     <div>
                       {user.bio && (
-                        <Button type="button" size="sm" variant="ghost" disabled={savingBio} onClick={() => { void saveBio(""); }}>
+                        <Button type="button" size="sm" variant="ghost" disabled={savingBio} onClick={() => saveBio("")}>
                           Clear
                         </Button>
                       )}
@@ -831,10 +831,10 @@ export function SettingsModal({
                           </div>
                         </div>
                         <div style={{ display: "flex", gap: 6 }}>
-                          <Button size="sm" variant="secondary" disabled={botBusy} icon={<RefreshCw size={13} />} onClick={() => void rotateBotToken(b)}>
+                          <Button size="sm" variant="secondary" disabled={botBusy} icon={<RefreshCw size={13} />} onClick={() => rotateBotToken(b)}>
                             Reset Token
                           </Button>
-                          <Button size="sm" variant="ghost" disabled={botBusy} icon={<Trash2 size={13} />} onClick={() => void removeBot(b)} />
+                          <Button size="sm" variant="ghost" disabled={botBusy} icon={<Trash2 size={13} />} onClick={() => removeBot(b)} />
                         </div>
                       </div>
                       {myGuilds.length > 0 && (
@@ -847,7 +847,7 @@ export function SettingsModal({
                               items={myGuilds.map((g) => ({ value: g.id, label: g.name }))}
                             />
                           </div>
-                          <Button size="sm" variant="primary" disabled={botBusy} onClick={() => void addBotToGuild(b)}>
+                          <Button size="sm" variant="primary" disabled={botBusy} onClick={() => addBotToGuild(b)}>
                             Add to Server
                           </Button>
                         </div>
@@ -880,18 +880,19 @@ export function SettingsModal({
                   <Button
                     size="sm"
                     variant="secondary"
-                    disabled={upd.status === "checking" || upd.status === "downloading"}
+                    loading={upd.status === "checking"}
+                    disabled={upd.status === "downloading"}
                     icon={<RefreshCw size={14} />}
                     onClick={() => void desktopUpdater.check(true)}
                   >
-                    {upd.status === "checking" ? "Checking…" : "Check for Updates"}
+                    Check for Updates
                   </Button>
                   {upd.status === "available" && upd.available && (
                     <Button
                       size="sm"
                       variant="primary"
                       icon={<Download size={14} />}
-                      onClick={() => void desktopUpdater.install()}
+                      onClick={() => desktopUpdater.install()}
                     >
                       Install v{upd.available.version} &amp; Restart
                     </Button>
@@ -1079,7 +1080,7 @@ export function SettingsModal({
 }
 
 function AppearanceSettings() {
-  const { theme, palette, font, avatarRadius } = useSettings();
+  const { theme, palette, font, avatarRadius, reduceMotion } = useSettings();
   const [share, setShare] = useState("");
   function exportTheme() {
     const activePalette = theme === "custom" ? palette : theme === "light"
@@ -1095,6 +1096,9 @@ function AppearanceSettings() {
       <Segmented aria-label="Theme" items={[
         { value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "custom", label: "Custom" },
       ]} value={theme} onValueChange={v => updateSettings({ theme: v as ThemeMode })} />
+    </SettingRow>
+    <SettingRow title="Reduce Motion" hint="Turn off animations and smooth scrolling. Your system’s reduced motion setting also applies.">
+      <Switch aria-label="Reduce Motion" checked={reduceMotion} onCheckedChange={value => updateSettings({ reduceMotion: value })} />
     </SettingRow>
     {theme === "custom" && <SettingRow title="Custom colors">
       <div className="settings-inline">
@@ -1139,7 +1143,7 @@ function WebAppSettings({ nodeId, userId }: { nodeId: string | null; userId: str
   const canPush = supportsPush(nodeId);
   return <>
     {!isInstalled() && <SettingRow title="Install Tiscord">
-      <Button size="sm" variant="secondary" onClick={() => void installWebApp().then(shown => setInstallHelp(!shown))}>Install web app</Button>
+      <Button size="sm" variant="secondary" onClick={() => installWebApp().then(shown => setInstallHelp(!shown))}>Install web app</Button>
       {installHelp && <p className="set-hint">Open your browser menu and choose Install or Add to Home Screen. On iPhone and iPad, use Safari’s Share menu.</p>}
     </SettingRow>}
     <ToggleRow title="Background push"
@@ -1195,7 +1199,7 @@ function StartupSettings() {
       <Switch aria-label="Minimize to tray on startup" checked={!!enabled && tray} disabled={busy || !enabled}
         onCheckedChange={v => void sync(undefined, v)} />
     </div>
-    {error && <p role="alert" className="err-msg">Could not access startup settings. <button className="link-btn" onClick={() => void sync()}>Retry</button></p>}
+    {error && <p role="alert" className="err-msg">Could not access startup settings. <ActionButton className="link-btn" onClick={() => sync()}>Retry</ActionButton></p>}
   </div>;
 }
 
@@ -1325,9 +1329,9 @@ function CameraSettingsPanel({ cameras }: { cameras: { value: string; label: str
           {error && (
             <p role="alert" className="err-msg">
               {error}{" "}
-              <button type="button" className="link-btn" onClick={() => void startPreview()}>
+              <ActionButton type="button" className="link-btn" onClick={() => startPreview()}>
                 Retry
-              </button>
+              </ActionButton>
             </p>
           )}
           <video
@@ -1449,7 +1453,8 @@ function PasswordSettings({ onLogout }: { onLogout: () => void }) {
   const [confirm, setConfirm] = useState("");
   const [verify, setVerify] = useState("");
   const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [savingAction, setSavingAction] = useState<"password" | "recovery" | null>(null);
+  const busy = savingAction !== null;
   const [sessions, setSessions] = useState<ActiveSession[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [revokingId, setRevokingId] = useState<string | null>(null);
@@ -1490,7 +1495,7 @@ function PasswordSettings({ onLogout }: { onLogout: () => void }) {
 
   async function save(generate: boolean) {
     if (busy) return;
-    setBusy(true);
+    setSavingAction(generate ? "recovery" : "password");
     try {
       if (generate) {
         const r = await api<{ code: string }>("/me/recovery-code", "POST", { current_password: verify });
@@ -1509,7 +1514,7 @@ function PasswordSettings({ onLogout }: { onLogout: () => void }) {
       }
     } catch (e) {
       toast((e as Error).message, "error");
-    } finally { setBusy(false); }
+    } finally { setSavingAction(null); }
   }
 
   return <div className="set-section">
@@ -1519,7 +1524,7 @@ function PasswordSettings({ onLogout }: { onLogout: () => void }) {
         <Input type="password" aria-label="New password" placeholder="New password" value={next} onValueChange={setNext} autoComplete="new-password" />
         <Input type="password" aria-label="Confirm new password" placeholder="Confirm new password" value={confirm} onValueChange={setConfirm} autoComplete="new-password" />
         {confirm && next !== confirm && <small className="err-msg">Passwords do not match</small>}
-        <Button type="submit" variant="primary" disabled={busy || !current || next.length < 8 || next !== confirm}>Update password</Button>
+        <Button type="submit" variant="primary" loading={savingAction === "password"} disabled={busy || !current || next.length < 8 || next !== confirm}>Update password</Button>
       </form>
     </SettingRow>
     <SettingRow title="Password recovery" hint="Create a single-use code for Forgot password. It lasts one year and replaces your previous code. Key-only accounts use their encrypted backup instead.">
@@ -1529,13 +1534,13 @@ function PasswordSettings({ onLogout }: { onLogout: () => void }) {
         <Button variant="secondary" onClick={() => setCode("")}>I saved my code</Button>
       </div> : <form className="pw-form" onSubmit={e => { e.preventDefault(); void save(true); }}>
         <Input type="password" aria-label="Verify password for recovery" placeholder="Current password" value={verify} onValueChange={setVerify} autoComplete="current-password" />
-        <Button type="submit" variant="secondary" disabled={busy || !verify}>Generate recovery code</Button>
+        <Button type="submit" variant="secondary" loading={savingAction === "recovery"} disabled={busy || !verify}>Generate recovery code</Button>
       </form>}
     </SettingRow>
     <SettingRow title="Active sessions" hint="Signed-in devices on this server. Revoking a session immediately invalidates its token.">
       <div className="pw-form" style={{ gap: "8px" }}>
         {sessionsLoading && sessions.length === 0 ? (
-          <small style={{ color: "var(--mut)" }}>Loading sessions…</small>
+          <span role="status" aria-label="Loading sessions"><Spinner /></span>
         ) : sessions.length === 0 ? (
           <small style={{ color: "var(--mut)" }}>No tracked sessions found.</small>
         ) : (
@@ -1565,7 +1570,7 @@ function PasswordSettings({ onLogout }: { onLogout: () => void }) {
                 size="sm"
                 variant="danger"
                 disabled={revokingId === s.id}
-                onClick={() => void revokeSession(s)}
+                onClick={() => revokeSession(s)}
               >
                 {s.is_current ? "Log out" : "Revoke"}
               </Button>

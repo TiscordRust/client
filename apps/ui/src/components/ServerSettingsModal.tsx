@@ -17,7 +17,8 @@ import {
   Layers,
   Link2,
   Lock,
-  Music,
+  AudioLines,
+  UserPen,
   Play,
   Plus,
   ScrollText,
@@ -63,7 +64,7 @@ import { playSoundboardClip } from "../lib/sound";
 import { toast } from "../lib/toast";
 import { Avatar } from "./Avatar";
 import { AvatarCropModal } from "./AvatarCropModal";
-import { Button, Input, LimitSlider, Modal, Segmented, Select, Spinner, Switch } from "./ui";
+import { ActionButton, Button, Input, LimitSlider, Modal, Segmented, Select, Spinner, Switch } from "./ui";
 
 export type ServerSettingsTab =
   | "overview"
@@ -832,7 +833,7 @@ export function ServerSettingsModal({
                 <span>Stickers</span>
               </button>
               <button type="button" className={"set-nav-item" + (tab === "soundboard" ? " active" : "")} onClick={() => setTab("soundboard")}>
-                <Music size={15} strokeWidth={1.8} />
+                <AudioLines size={15} strokeWidth={1.8} />
                 <span>Soundboard</span>
               </button>
             </>
@@ -858,7 +859,7 @@ export function ServerSettingsModal({
           )}
         </nav>
 
-        <div className="set-pane srv-set-pane">
+        <div className="set-pane srv-set-pane" key={tab}>
           {tab === "overview" && canServer && (
             <div className="set-section">
               <div className="srv-brand-grid">
@@ -885,7 +886,7 @@ export function ServerSettingsModal({
                         {iconSrc ? "Change Icon" : "Upload Icon"}
                       </Button>
                       {iconSrc && (
-                        <Button size="sm" variant="ghost" disabled={busy} icon={<Trash2 size={13} />} aria-label="Remove server icon" onClick={() => void removeBrand("icon")} />
+                        <Button size="sm" variant="ghost" disabled={busy} icon={<Trash2 size={13} />} aria-label="Remove server icon" onClick={() => removeBrand("icon")} />
                       )}
                     </div>
                   </div>
@@ -910,7 +911,7 @@ export function ServerSettingsModal({
                       {bannerSrc ? "Change Banner" : "Upload Banner"}
                     </Button>
                     {bannerSrc && (
-                      <Button size="sm" variant="ghost" disabled={busy} icon={<Trash2 size={13} />} aria-label="Remove server banner" onClick={() => void removeBrand("banner")} />
+                      <Button size="sm" variant="ghost" disabled={busy} icon={<Trash2 size={13} />} aria-label="Remove server banner" onClick={() => removeBrand("banner")} />
                     )}
                   </div>
                 </div>
@@ -1022,7 +1023,7 @@ export function ServerSettingsModal({
                               icon={<ArrowUp size={13} />}
                               title="Move role higher"
                               aria-label="Move role higher"
-                              onClick={() => void reorderSelectedRole(-1)}
+                              onClick={() => reorderSelectedRole(-1)}
                             />
                             <Button
                               size="sm"
@@ -1031,9 +1032,9 @@ export function ServerSettingsModal({
                               icon={<ArrowDown size={13} />}
                               title="Move role lower"
                               aria-label="Move role lower"
-                              onClick={() => void reorderSelectedRole(1)}
+                              onClick={() => reorderSelectedRole(1)}
                             />
-                            <Button size="sm" variant="ghost" disabled={busy} icon={<Trash2 size={14} />} onClick={() => void deleteRole()}>
+                            <Button size="sm" variant="ghost" disabled={busy} icon={<Trash2 size={14} />} onClick={() => deleteRole()}>
                               Delete
                             </Button>
                           </>
@@ -1197,7 +1198,7 @@ export function ServerSettingsModal({
                       </div>
                       <div className="members-admin-acts">
                         {canNickname && canActOnMember(m) && (
-                          <Button size="sm" variant="secondary" onClick={() => onSetNickname(m)}>Set Nickname</Button>
+                          <Button size="sm" variant="secondary" icon={<UserPen size={14} />} onClick={() => onSetNickname(m)}>Set Nickname</Button>
                         )}
                         {canRoles && canActOnMember(m) && (
                           <Button size="sm" variant="secondary" icon={<Shield size={13} />} onClick={() => onAssignRoles(m)}>
@@ -1327,11 +1328,7 @@ export function ServerSettingsModal({
             <div className="set-section">
               {guild.is_encrypted && (
                 <div className="e2ee-banner warn" style={{ borderRadius: 8, marginBottom: 8 }}>
-                  <Lock size={15} strokeWidth={2} />
-                  <span>
-                    <strong>Server-side AutoMod is disabled for PQ-E2EE servers</strong> because the server never sees
-                    plaintext message content.
-                  </span>
+                  <span>Server-side AutoMod is disabled because the server cannot read messages.</span>
                 </div>
               )}
               {loadingSub ? (
@@ -1466,14 +1463,14 @@ export function ServerSettingsModal({
                           variant="ghost"
                           icon={<Copy size={13} />}
                           aria-label={`Copy ${inv.code}`}
-                          onClick={() => void copyInvite(inviteLink(inv.code, guild._nodeId))}
+                          onClick={() => copyInvite(inviteLink(inv.code, guild._nodeId))}
                         />
                         <Button
                           size="sm"
                           variant="ghost"
                           icon={<Trash2 size={13} />}
                           aria-label={`Revoke ${inv.code}`}
-                          onClick={() => void revokeInvite(inv.code)}
+                          onClick={() => revokeInvite(inv.code)}
                         />
                       </div>
                     );
@@ -1505,9 +1502,9 @@ export function ServerSettingsModal({
                     <div className="emoji-admin-card" key={e.id}>
                       <img src={emojiUrl(e.id)} alt={`:${e.name}:`} />
                       <span>:{e.name}:</span>
-                      <button type="button" className="toast-x" title="Delete emoji" onClick={() => void removeEmoji(e.id)}>
+                      <ActionButton type="button" className="toast-x" title="Delete emoji" onClick={() => removeEmoji(e.id)}>
                         <Trash2 size={13} />
-                      </button>
+                      </ActionButton>
                     </div>
                   ))}
                 </div>
@@ -1536,9 +1533,9 @@ export function ServerSettingsModal({
                 <div className="sticker-admin-grid">
                   {stickers.map((st) => (
                     <div className="sticker-admin-card" key={st.id}>
-                      <button type="button" className="sticker-del-btn" title="Delete sticker" onClick={() => void removeSticker(st.id)}>
+                      <ActionButton type="button" className="sticker-del-btn" title="Delete sticker" onClick={() => removeSticker(st.id)}>
                         <Trash2 size={13} />
-                      </button>
+                      </ActionButton>
                       <img src={stickerUrl(st.id)} alt={st.name} />
                       <b>{st.name}</b>
                       {st.description && <small>{st.description}</small>}
@@ -1574,7 +1571,7 @@ export function ServerSettingsModal({
                         <small>Custom server sound</small>
                       </div>
                       <Button size="sm" variant="ghost" icon={<Play size={13} />} onClick={() => playSoundboardClip(s.id, false)} />
-                      <Button size="sm" variant="ghost" icon={<Trash2 size={13} />} onClick={() => void removeSound(s.id)} />
+                      <Button size="sm" variant="ghost" icon={<Trash2 size={13} />} onClick={() => removeSound(s.id)} />
                     </div>
                   ))
                 )}
@@ -1631,7 +1628,7 @@ export function ServerSettingsModal({
                         >
                           Copy Code
                         </Button>
-                        <Button size="sm" variant="ghost" icon={<Trash2 size={13} />} aria-label={`Delete template ${t.name}`} onClick={() => void deleteTemplate(t.code)} />
+                        <Button size="sm" variant="ghost" icon={<Trash2 size={13} />} aria-label={`Delete template ${t.name}`} onClick={() => deleteTemplate(t.code)} />
                       </div>
                       {t.summary.channel_names.length > 0 && (
                         <div className="tpl-chips">
@@ -1666,7 +1663,7 @@ export function ServerSettingsModal({
                           {fmtDate(b.created_at)}
                         </small>
                       </div>
-                      <Button size="sm" variant="secondary" onClick={() => void unban(b.user_id, b.username)}>
+                      <Button size="sm" variant="secondary" onClick={() => unban(b.user_id, b.username)}>
                         Unban
                       </Button>
                     </div>

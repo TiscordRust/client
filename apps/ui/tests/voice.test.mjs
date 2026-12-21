@@ -1214,3 +1214,72 @@ test("dialing waits for voice disconnect, rejects overlapping joins and releases
   assert.equal(callEngine.getSnapshot().outgoing, null);
   callEngine.dismissNotice();
 });
+
+test("camera and share controls lock independently across repeated clicks and shortcuts", async t => {
+  const { callEngine } = await vite.ssrLoadModule("/src/lib/call.ts");
+  const { voice } = await vite.ssrLoadModule("/src/lib/voice.ts");
+  for (const engine of [voice, callEngine]) {
+    const direct = engine === callEngine;
+    const snapshot = () => direct ? engine.getSnapshot().active : engine.getSnapshot();
+    const previous = engine.getSnapshot();
+    const oldRoom = engine.room;
+    const camera = Promise.withResolvers();
+    const share = Promise.withResolvers();
+    const cameraChange = t.mock.method(engine, "changeCamera", () => camera.promise);
+    const shareChange = t.mock.method(engine, "changeShare", () => share.promise);
+    try {
+      engine.room = new Room();
+      engine.set(direct ? { active: { id: "test" } } : { status: "connected" });
+      const starting = engine.toggleCamera();
+      const sharing = engine.toggleShare();
+      assert.equal(snapshot().cameraBusy, true);
+      assert.equal(snapshot().shareBusy, true);
+      await Promise.all([engine.toggleCamera(), engine.toggleShare()]);
+      assert.equal(cameraChange.mock.callCount(), 1);
+      assert.equal(shareChange.mock.callCount(), 1);
+      camera.reject(Error("permission denied"));
+      await assert.rejects(starting, /permission denied/);
+      assert.equal(snapshot().cameraBusy, false);
+      assert.equal(snapshot().shareBusy, true);
+      share.resolve();
+      await sharing;
+      assert.equal(snapshot().shareBusy, false);
+      await engine.toggleShare();
+      assert.equal(shareChange.mock.callCount(), 2);
+    } finally {
+      engine.room = oldRoom;
+      engine.set(previous);
+    }
+  }
+});
+
+test("camera indicators are scoped to a live publication and count each participant once", async () => {
+  const { bindCameraViewers } = await vite.ssrLoadModule("/src/lib/cameraViewers.ts");
+  const room = new EventEmitter();
+  const pub = { source: Track.Source.Camera, trackSid: "camera-1" };
+  const sent = [];
+  room.localParticipant = {
+    getTrackPublication: () => pub,
+    publishData: async (bytes, options) => sent.push({ bytes, options }),
+  };
+  const peer = { identity: "peer", name: "Alex" };
+  room.remoteParticipants = new Map([[peer.identity, peer]]);
+  const changes = [];
+  bindCameraViewers(room, names => changes.push(names));
+  room.emit(RoomEvent.TrackSubscribed, {}, pub, peer);
+  assert.deepEqual(sent[0].options.destinationIdentities, ["peer"]);
+  const receive = (packet, sender = peer) =>
+    room.emit(RoomEvent.DataReceived, packet.bytes, sender, 0, packet.options.topic);
+  receive(sent[0], { ...peer });
+  receive({ ...sent[0], bytes: new TextEncoder().encode("+stale") });
+  assert.equal(changes.length, 0);
+  receive(sent[0]);
+  receive(sent[0]);
+  assert.deepEqual(changes, [["Alex"]]);
+  room.emit(RoomEvent.TrackUnsubscribed, {}, pub, peer);
+  receive(sent[1]);
+  assert.deepEqual(changes.at(-1), []);
+  receive(sent[0]);
+  room.emit(RoomEvent.ParticipantDisconnected, peer);
+  assert.deepEqual(changes.at(-1), []);
+});

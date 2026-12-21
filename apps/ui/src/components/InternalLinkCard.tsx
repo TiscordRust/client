@@ -1,9 +1,10 @@
 import { ArrowUpRight, Hash, MessageSquare, Server, UserRound, UserPlus, Volume2 } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { nodeApi, type Guild, type Channel, type Message, type User } from "../lib/api";
+import { nodeApi, type Guild, type VoiceMember, type VoicePolicy, type Channel, type Message, type User } from "../lib/api";
 import { Avatar } from "./Avatar";
 import { nodeManager } from "../lib/nodes";
-import { linkKind, type InternalLink } from "../lib/internalLinks";
+import { onAnyNode } from "../lib/events";
+import { linkKind, serverLink, type InternalLink } from "../lib/internalLinks";
 
 export const LinkDirectory = createContext<{ guilds: Guild[]; channels: Channel[]; profiles?: ReadonlyMap<string, User> }>({ guilds: [], channels: [] });
 
@@ -25,6 +26,43 @@ export function lookupProfile(nodeId: string, userId: string) {
   });
 }
 
+type VoicePreview = { guild: string; name: string; participants: string[] | null };
+
+// Older nodes expose these checks separately. A channel visible in the sidebar
+// is not sufficient evidence that the viewer can connect to it.
+async function voiceCard(node: string, path: string, channel: string, guild: string | undefined,
+  invite: string | undefined, guilds: Guild[]): Promise<VoicePreview> {
+  try {
+    const card = await lookup<VoicePreview>(node, path);
+    if (card?.guild && card.name && (card.participants === null || Array.isArray(card.participants))) return card;
+    // Some nodes serve the web shell (parsed as {}) for unknown routes.
+    if (!card || Object.keys(card).length) throw new Error("Invalid preview");
+  } catch (error) {
+    const status = (error as { status?: number })?.status;
+    if (status !== 404 && status !== 405) throw error;
+  }
+
+  const cid = encodeURIComponent(channel);
+  const policy = await lookup<VoicePolicy>(node, "/channels/" + cid + "/voice-policy");
+  if (!Array.isArray(policy?.options)) throw new Error("Voice unavailable");
+  if (invite && !guild) {
+    // Regular members may not receive the server's invite code. Use the
+    // invite name only to narrow the search, then verify the exact channel.
+    const info = await lookup<{ name: string }>(node, "/guilds/invite-preview?code=" + encodeURIComponent(invite));
+    const matches = guilds.filter(g => (g._nodeId ?? nodeManager.getActiveNodeId()) === node && g.name === info.name);
+    if (matches.length === 1) guild = matches[0].id;
+  }
+  if (!guild) throw new Error("Unknown server");
+  const base = "/guilds/" + encodeURIComponent(guild);
+  const channels = await lookup<Channel[]>(node, base + "/channels");
+  const room = channels.find(c => c.id === channel && c.guild_id === guild && c.kind === "voice");
+  if (!room) throw new Error("Channel unavailable");
+  if (room.has_password !== false) return { guild, name: room.name, participants: null };
+  const members = await lookup<VoiceMember[]>(node, base + "/voice");
+  const participants = members.filter(m => m.guild_id === guild && m.channel_id === channel).map(m => m.username);
+  return { guild, name: room.name, participants };
+}
+
 type Detail = { person?: User; channel?: Channel; excerpt?: string; invite?: { name: string; members: number } };
 
 export function InternalLinkCard({ url, link, localOnly }: { url: string; link: InternalLink; localOnly: boolean }) {
@@ -40,6 +78,45 @@ export function InternalLinkCard({ url, link, localOnly }: { url: string; link: 
   const nodeId = node?.token && node.status !== "offline" ? node.id : undefined;
   const guildId = guild?.id;
   const encrypted = guild?.is_encrypted;
+  const [voice, setVoice] = useState<VoicePreview>();
+  // Only query the authenticated destination node. No message text or external URL is sent.
+  useEffect(() => {
+    setVoice(undefined);
+    if (!nodeId || !channel || message || local?.kind === "text" || (!invite && !guildId)) return;
+    const query = invite ? "invite=" + encodeURIComponent(invite) : "guild=" + encodeURIComponent(guildId!);
+    const path = "/channels/" + encodeURIComponent(channel) + "/voice-preview?" + query;
+    let visible = false;
+    let version = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    function refresh() {
+      if (!visible || !nodeId) return;
+      const request = ++version;
+      void voiceCard(nodeId, path, channel!, guildId, invite, guilds).then(card => {
+        if (version === request) setVoice(card);
+      }).catch(() => { if (version === request) setVoice(undefined); });
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      if (visible) refresh();
+      else { version++; setVoice(undefined); }
+    });
+    observer.observe(ref.current!);
+    const off = ["voice.state", "guild.channels_updated", "guild.channel_updated", "guild.channel_deleted",
+      "guild.member_role", "guild.roles_updated", "guild.member_left", "open"].map(event =>
+      onAnyNode(event, (data, id) => {
+        if (!visible || id !== nodeId || (guildId && data?.guild_id && data.guild_id !== guildId)) return;
+        if (event !== "voice.state") { version++; setVoice(undefined); }
+        clearTimeout(timer);
+        timer = setTimeout(refresh, 150);
+      }));
+    return () => {
+      version++;
+      visible = false;
+      clearTimeout(timer);
+      observer.disconnect();
+      off.forEach(unsubscribe => unsubscribe());
+    };
+  }, [nodeId, node?.user?.id, channel, message, invite, guildId, local?.kind, guilds]);
   useEffect(() => {
     setDetail({});
     if (localOnly || !nodeId) return;
@@ -76,6 +153,26 @@ export function InternalLinkCard({ url, link, localOnly }: { url: string; link: 
     return () => { live = false; observer.disconnect(); };
   }, [nodeId, node?.user?.id, guildId, channel, message, invite, profile, known, encrypted, localOnly, local]);
 
+  const server = voice && nodeId && guilds.find(g => g.id === voice.guild &&
+    (g._nodeId ?? nodeManager.getActiveNodeId()) === nodeId);
+  if (voice && server && channel && nodeId) {
+    return (
+      <a ref={ref} className="link-card internal-card" href={serverLink(server.id, nodeId, channel)}
+        aria-label={"Join " + voice.name + " in " + server.name}>
+        <span className="internal-icon"><Volume2 size={20} /></span>
+        <span className="link-card-body">
+          <span className="link-site">Voice · {server.name}</span>
+          <span className="link-title" dir="auto">{voice.name}</span>
+          <span className="link-desc" dir="auto">
+            {voice.participants === null ? "Password required" : voice.participants.length
+              ? voice.participants.length + " in voice · " + voice.participants.join(", ")
+              : "No one in voice yet"}
+          </span>
+        </span>
+        <span className="voice-invite-join">Join</span>
+      </a>
+    );
+  }
   const room = local ?? detail.channel;
   const person = known ?? (!localOnly && nodeId ? detail.person : undefined);
   const Icon = profile ? UserRound : link.invite ? UserPlus : message ? MessageSquare : room?.kind === "voice" ? Volume2 : channel ? Hash : Server;

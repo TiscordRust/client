@@ -4,22 +4,24 @@ import {
   ArrowRightLeft,
   Eye,
   HeadphoneOff,
-  Lock,
   Menu,
   MessageSquare,
   MicOff,
   Monitor,
+  AudioLines,
   Music,
   PhoneOff,
   Radio,
   ShieldAlert,
   Star,
+  UserPlus,
   User as UserIcon,
   Video,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ExpandedPreview, type PreviewKind } from "./SelfPreview";
 import { TrackView } from "./TrackView";
 import { ScreenShareView } from "./ScreenShareView";
 import { StreamControlsPopover } from "./MediaPopovers";
@@ -40,7 +42,7 @@ import { LiveBadge } from "./LiveBadge";
 import { Avatar } from "./Avatar";
 import { type CtxItem, openContextMenu } from "./ContextMenu";
 import { PeerVolume } from "./PeerVolume";
-import { Button } from "./ui";
+import { Button, Spinner } from "./ui";
 
 export interface VoiceModPayload {
   server_muted?: boolean;
@@ -320,11 +322,15 @@ export function StreamViewersBadge({ viewers }: { viewers: { identity: string; n
 }
 
 export function VoiceView({
+  preview,
+  onClosePreview,
   onOpenMenu,
   voiceChannels,
   presence,
   members,
   myPerms,
+  onInvite,
+  securityButton,
   chatOpen,
   chatUnread = 0,
   onToggleChat,
@@ -333,6 +339,7 @@ export function VoiceView({
   onOpenSoundboard,
   onOpenMusic,
   onOpenWhisper,
+  pickingStream,
   onOpenStreamPicker,
 }: {
   voiceChannels: Channel[];
@@ -340,6 +347,10 @@ export function VoiceView({
   presence: VoiceMember[];
   members: Member[];
   myPerms: number;
+  onInvite?: () => void;
+  securityButton?: React.ReactNode;
+  preview?: { kind: PreviewKind; track: NonNullable<Peer["screen"]> };
+  onClosePreview: () => void;
   chatOpen?: boolean;
   chatUnread?: number;
   onToggleChat?: () => void;
@@ -348,6 +359,7 @@ export function VoiceView({
   onOpenSoundboard: () => void;
   onOpenMusic?: () => void;
   onOpenWhisper: () => void;
+  pickingStream?: boolean;
   onOpenStreamPicker: () => void;
 }) {
   const v = useVoice();
@@ -356,6 +368,7 @@ export function VoiceView({
   const [statusDraft, setStatusDraft] = useState("");
   const [editingStatus, setEditingStatus] = useState(false);
   const [streamMenuAnchor, setStreamMenuAnchor] = useState<HTMLElement | null>(null);
+  useEffect(() => { if (!v.sharing) setStreamMenuAnchor(null); }, [v.sharing]);
   const watchingId = v.peers.find(p => p.watching)?.identity;
   useEffect(() => setFocus(watchingId ?? null), [watchingId]);
 
@@ -444,7 +457,7 @@ export function VoiceView({
           {v.region && <span className="region-badge">{v.region}{v.audioOnly && " · Audio only"}</span>}
           <span className="head-meta">
             {v.status === "connecting"
-              ? "Connecting…"
+              ? <Spinner size={15} />
               : `${v.peers.length}${v.channel.user_limit ? ` / ${v.channel.user_limit}` : ""} connected · ${bitrateKbps} kbps`}
           </span>
           {editingStatus ? (
@@ -500,15 +513,12 @@ export function VoiceView({
           ) : null}
         </div>
         <div className="head-actions">
-          {v.e2eeActive && (
-            <div
-              className="node-tag pq"
-              style={{ padding: "5px 10px", fontSize: 12 }}
-              title={v.e2eeCode ? `Voice SFrame 256-bit Epoch #${v.e2eeEpoch} · Code: ${v.e2eeCode}` : "Post-Quantum E2EE Voice"}
-            >
-              <Lock size={13} strokeWidth={2.2} />
-              <span>PQ-E2EE Voice{v.e2eeEpoch ? ` #${v.e2eeEpoch}` : ""}</span>
-            </div>
+          {!chatOpen && securityButton}
+          {onInvite && (
+            <Button size="sm" variant="ghost" icon={<UserPlus size={16} />} onClick={onInvite}
+              title="Invite friends to voice" aria-label="Invite friends to voice">
+              Invite
+            </Button>
           )}
           {(v.serverMuted || v.serverDeafened || !v.canSpeak) && (
             <div className="v-enforced-pill">
@@ -535,7 +545,7 @@ export function VoiceView({
           <Button
             size="sm"
             variant="ghost"
-            icon={<Music size={14} strokeWidth={1.8} />}
+            icon={<AudioLines size={14} strokeWidth={1.8} />}
             aria-label="Soundboard"
             title="Server Soundboard"
             onClick={onOpenSoundboard}
@@ -556,12 +566,13 @@ export function VoiceView({
           )}
           <Button
             size="sm"
+            loading={v.shareBusy || pickingStream}
             variant={v.sharing ? "primary" : "secondary"}
             title={v.sharing ? "Stream settings" : "Stream"}
             aria-label={v.sharing ? "Stream settings" : "Stream"}
             aria-expanded={v.sharing ? !!streamMenuAnchor : undefined}
             icon={<Monitor size={14} strokeWidth={1.8} />}
-            disabled={v.audioOnly || (!v.sharing && !v.canSpeak)}
+            disabled={v.status !== "connected" || v.audioOnly || (!v.sharing && !v.canSpeak)}
             onClick={(e) => {
               if (v.sharing) setStreamMenuAnchor((cur) => (cur ? null : e.currentTarget));
               else onOpenStreamPicker();
@@ -595,6 +606,7 @@ export function VoiceView({
         </div>
       </header>
 
+      {preview ? <ExpandedPreview {...preview} onClose={onClosePreview} /> : (
       <div ref={bodyRef} className="voice-body">
         {v.incomingWhisper && (
           <div className="voice-live-banner whisper">
@@ -609,7 +621,7 @@ export function VoiceView({
           </div>
         )}
         {watchingId && !screens.some(p => p.identity === watchingId) && <div className="strip">
-          <span>Connecting to stream…</span>
+          <Spinner size={16} /><span>Connecting to stream</span>
           <Button size="sm" variant="secondary" onClick={() => voice.watch(null)}>Cancel</Button>
         </div>}
         {!selected && focused?.screen && (
@@ -652,6 +664,7 @@ export function VoiceView({
           ))}
         </div>
       </div>
+      )}
     </section>
   );
 }
