@@ -479,25 +479,39 @@ pub(crate) fn parse_global_shortcut(binding: &str) -> Option<Shortcut> {
     Some(Shortcut::new((!mods.is_empty()).then_some(mods), code))
 }
 
+#[derive(serde::Serialize)]
+struct HotkeySync {
+    registered: Vec<String>,
+    failed: Vec<String>,
+}
+
 #[tauri::command]
 fn global_hotkeys_sync(
     app: AppHandle,
     managed: State<'_, ManagedHotkeys>,
     bindings: HashMap<String, String>,
-) -> Result<Vec<String>, String> {
+) -> Result<HotkeySync, String> {
     let gs = app.global_shortcut();
     let mut prev = managed.0.lock().unwrap_or_else(|e| e.into_inner());
     for sc in prev.drain(..) {
         let _ = gs.unregister(sc);
     }
 
+    // Windows/macOS: poll key state so shortcuts also work inside games and other focused
+    // apps without stealing the key. Anything the poller cannot map (and all of Linux)
+    // falls back to OS-registered global shortcuts.
+    let wanted: Vec<(String, String)> = bindings
+        .into_iter()
+        .filter(|(action, binding)| {
+            matches!(action.as_str(), "mute" | "deafen" | "camera" | "leave")
+                && !binding.trim().is_empty()
+        })
+        .collect();
+    let rest = app.state::<ptt::ActionMonitor>().set(app.clone(), wanted);
+
+    let mut registered = Vec::new();
     let mut failed = Vec::new();
-    for (action, binding) in bindings {
-        if !matches!(action.as_str(), "mute" | "deafen" | "camera" | "leave")
-            || binding.trim().is_empty()
-        {
-            continue;
-        }
+    for (action, binding) in rest {
         let Some(shortcut) = parse_global_shortcut(&binding) else {
             failed.push(format!("{action}:{binding}"));
             continue;
@@ -514,10 +528,11 @@ fn global_hotkeys_sync(
         {
             failed.push(format!("{action}:{binding}"));
         } else {
+            registered.push(action);
             prev.push(shortcut);
         }
     }
-    Ok(failed)
+    Ok(HotkeySync { registered, failed })
 }
 
 /// Opens an already-validated URI (`http://`, `https://`, `ms-settings:`, or `x-apple.systempreferences:`)
@@ -987,6 +1002,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(spawn_agent())
         .manage(ptt::PttMonitor::default())
+        .manage(ptt::ActionMonitor::default())
         .manage(screen::Capture::default())
         .manage(screen::picker::Picker::default())
         .manage(updater::PendingUpdate::default())

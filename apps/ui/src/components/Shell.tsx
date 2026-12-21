@@ -376,27 +376,23 @@ export function Shell({
   }, [v.status, v.canSpeak, v.audioOnly]);
   const callSnap = useCall();
   const hotkeys = useHotkeys();
-  const globalSyncedActionsRef = useRef<Set<Action>>(new Set());
   const shortcutHint = (action: Action) => hotkeys[action] ? " (" + describe(hotkeys[action]) + ")" : "";
+  // OS-registered actions arrive via global-action even in the foreground.
+  // Polled actions only arrive in the background, so keep their DOM handler.
+  const registeredActions = useRef(new Set<string>());
   // D07: Register configured global shortcuts at desktop startup and whenever hotkeys change.
   useEffect(() => {
     const bridge = tauri();
     if (!bridge) return;
     let cancelled = false;
     void bridge.core
-      .invoke<string[]>("global_hotkeys_sync", { bindings: hotkeys })
-      .then((failed) => {
+      .invoke<{ registered: string[]; failed: string[] }>("global_hotkeys_sync", { bindings: hotkeys })
+      .then(({ registered, failed }) => {
         if (cancelled) return;
-        const failedSet = new Set((failed ?? []).map((f) => f.split(":")[0]));
-        const synced = new Set<Action>();
-        for (const id of actionIds) {
-          if (hotkeys[id] && !failedSet.has(id)) synced.add(id);
-        }
-        globalSyncedActionsRef.current = synced;
+        registeredActions.current = new Set(registered);
+        if (failed.length) toast("Could not register global shortcuts: " + failed.join(", "));
       })
-      .catch(() => {
-        if (!cancelled) globalSyncedActionsRef.current = new Set();
-      });
+      .catch(() => {});
     return () => { cancelled = true; };
   }, [hotkeys]);
 
@@ -410,18 +406,17 @@ export function Shell({
       const pressed = chord(e, e.code);
       const action = actionIds.find(id => keys[id] && keys[id] === pressed);
       if (!action) return;
-      // Avoid double-firing when Tauri's OS-level global shortcut already handles this action.
-      if (tauri() && globalSyncedActionsRef.current.has(action)) return;
       const direct = callEngine.getSnapshot().active;
       if ((!direct && !voice.getSnapshot().channel) || document.querySelector('.ui-backdrop, .lightbox, .mini-profile, [role="menu"]')) return;
+      e.preventDefault();
+      if (registeredActions.current.has(action)) return;
       switch (action) {
-        case "mute": void voice.toggleMute(); break;
-        case "deafen": void voice.toggleDeafen(); break;
+        case "mute": void (direct ? callEngine.toggleMute() : voice.toggleMute()); break;
+        case "deafen": void (direct ? callEngine.toggleDeafen() : voice.toggleDeafen()); break;
         case "camera": void (direct ? callEngine.toggleCamera() : voice.toggleCamera()); break;
         case "leave": void (direct ? callEngine.end() : voice.leave()); break;
         default: return;
       }
-      e.preventDefault();
     }
     window.addEventListener("keydown", hotkey);
     return () => window.removeEventListener("keydown", hotkey);
@@ -1617,6 +1612,7 @@ export function Shell({
       .listen("global-action", (ev) => {
         if (cancelled) return;
         const act = ev.payload;
+        if (typeof act !== "string" || (document.hasFocus() && document.querySelector('.ui-backdrop, .lightbox, .mini-profile, [role="menu"]'))) return;
         if (act === "mute") {
           if (callEngine.getSnapshot().active) void callEngine.toggleMute();
           else if (voice.getSnapshot().status !== "idle") void voice.toggleMute();
