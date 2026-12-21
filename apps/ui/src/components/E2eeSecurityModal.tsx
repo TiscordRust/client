@@ -21,7 +21,7 @@ import { e2eeManager, type GuildDeviceEntry, useE2ee } from "../lib/crypto/e2eeM
 import { nodeManager } from "../lib/nodes";
 import { isDesktop } from "../lib/session";
 import { toast } from "../lib/toast";
-import { Button, Input, Modal, Segmented } from "./ui";
+import { Button, Input, Modal, Segmented, Spinner } from "./ui";
 
 interface MyE2eeDevice {
   id: string;
@@ -38,6 +38,8 @@ export function E2eeSecurityModal({
   nodeId,
   guild,
   channel,
+  privateChat,
+  voiceEpoch,
   allTextChannelIds,
   canManage,
   selfUserId,
@@ -47,6 +49,8 @@ export function E2eeSecurityModal({
   onClose: () => void;
   nodeId: string;
   guild: Guild | null;
+  privateChat?: { id: string; name: string } | null;
+  voiceEpoch?: number | null;
   channel: Channel | null;
   allTextChannelIds: string[];
   canManage: boolean;
@@ -69,7 +73,8 @@ export function E2eeSecurityModal({
   const [ticket, setTicket] = useState("");
   const [vaultBusy, setVaultBusy] = useState(false);
 
-  const groupState = channel ? e2eeManager.getGroupState(nodeId, channel.id) : null;
+  const groupId = privateChat?.id ?? channel?.id;
+  const groupState = groupId ? e2eeManager.getGroupState(nodeId, groupId) : null;
   const downgradeAlert = guild ? e2eeManager.getDowngradeAlert(nodeId, guild.id) : null;
   const recoveryKey = e2eeManager.getRecoveryKey();
 
@@ -242,7 +247,7 @@ export function E2eeSecurityModal({
               value: "overview",
               label: pendingDevices.length > 0 ? `Overview (${pendingDevices.length} Pending)` : "Overview & Epochs",
             },
-            { value: "members", label: "Safety Numbers" },
+            ...(guild ? [{ value: "members", label: "Safety Numbers" }] : []),
             { value: "vault", label: "Identity & Vault" },
           ]}
           value={tab}
@@ -255,9 +260,12 @@ export function E2eeSecurityModal({
               <div className="node-card-top">
                 <div className="node-card-title">
                   <ShieldCheck size={16} style={{ color: "#23a55a" }} />
-                  <strong>Cipher Suite: X-Wing Hybrid Post-Quantum</strong>
+                  <strong>End-to-end encryption · X-Wing</strong>
                 </div>
                 <span className="node-tag pq">FIPS 203</span>
+              </div>
+              <div className="node-card-sub">
+                New messages and files are protected. Older messages sent before encryption was enabled remain unencrypted.
               </div>
               <div className="node-card-sub">
                 KEM: <b>ML-KEM-768 + X25519 (X-Wing)</b> · AEAD: <b>AES-256-GCM</b> · Signatures: <b>Ed25519</b> ·
@@ -269,25 +277,28 @@ export function E2eeSecurityModal({
               </div>
             </div>
 
-            {groupState && channel && (
+            {(channel || privateChat) && !groupState && <p className="set-hint">Preparing keys…</p>}
+            {groupState && (channel || privateChat) && (
               <div className="node-card">
                 <div className="node-card-top">
                   <div className="node-card-title">
                     <Lock size={14} style={{ color: "#23a55a" }} />
                     <strong>
-                      #{channel.name} · Epoch #{groupState.currentEpoch}
+                      {privateChat?.name ?? "#" + channel?.name} · Epoch #{groupState.currentEpoch}
                     </strong>
                   </div>
-                  <Button size="sm" variant="secondary" loading={rotating} icon={<RefreshCw size={13} />} onClick={() => void rotateNow()}>
-                    Rotate PQ Keys
-                  </Button>
+                  {channel && guild && (
+                    <Button size="sm" variant="secondary" loading={rotating} icon={<RefreshCw size={13} />} onClick={() => void rotateNow()}>
+                      Rotate PQ Keys
+                    </Button>
+                  )}
                 </div>
                 <div className="node-card-sub">
                   Admitted devices in epoch: <b>{groupState.roster.length}</b> · Auto-ratchets via X-Wing every 50 messages
                 </div>
                 {groupState.verificationCode && (
                   <>
-                    <small className="set-hint">Channel Epoch Verification Code (compare out-of-band with peers):</small>
+                    <small className="set-hint">Epoch Verification Code (compare out-of-band with peers):</small>
                     <div className="e2ee-safety-grid">
                       {groupState.verificationCode.split(" ").map((grp, i) => (
                         <span key={i}>{grp}</span>
@@ -302,7 +313,7 @@ export function E2eeSecurityModal({
               <div className="node-card">
                 <div className="node-card-title">
                   <Shield size={14} style={{ color: "#23a55a" }} />
-                  <strong>Active Voice Call Verification Code (SFrame 256-bit)</strong>
+                  <strong>Voice verification code{voiceEpoch ? ` · Epoch #${voiceEpoch}` : ""}</strong>
                 </div>
                 <div className="e2ee-safety-grid">
                   {voiceEpochCode.split(" ").map((grp, i) => (
@@ -326,7 +337,7 @@ export function E2eeSecurityModal({
                 {guild.e2ee_admission_mode === "signed_ticket" && !canManage && (
                   <div className="srv-upload-row">
                     <Input placeholder="Single-use ticket from the server owner" value={ticket} onValueChange={setTicket} />
-                    <Button disabled={!ticket.trim()} onClick={() => void e2eeManager.redeemTicket(nodeId, guild.id, ticket.trim())
+                    <Button disabled={!ticket.trim()} onClick={() => e2eeManager.redeemTicket(nodeId, guild.id, ticket.trim())
                       .then(() => { setTicket(""); void loadDirectory(); }).catch(err => toast(String(err), "error"))}>Redeem</Button>
                   </div>
                 )}
@@ -346,7 +357,7 @@ export function E2eeSecurityModal({
                         {canManage && (
                           <div className="node-card-actions">
                             {guild.e2ee_admission_mode === "signed_ticket" && (
-                              <Button size="sm" onClick={() => void e2eeManager.signAdmission(nodeId, guild.id, d.device_id)
+                              <Button size="sm" onClick={() => e2eeManager.signAdmission(nodeId, guild.id, d.device_id)
                                 .then(proof => navigator.clipboard.writeText(proof)).then(() => toast("Device ticket copied"))
                                 .catch(err => toast(String(err), "error"))}>Copy signed ticket</Button>
                             )}
@@ -466,7 +477,7 @@ export function E2eeSecurityModal({
                 Revoking a device permanently removes it from future Post-Quantum key rotations.
               </p>
               {myDevices.filter((d) => !d.revoked_at).length === 0 ? (
-                <p className="set-hint">{myDevicesLoading ? "Loading devices…" : "No active E2EE devices registered on this node."}</p>
+                <p className="set-hint">{myDevicesLoading ? <span role="status" aria-label="Loading devices"><Spinner /></span> : "No active E2EE devices registered on this node."}</p>
               ) : (
                 myDevices
                   .filter((d) => !d.revoked_at)
@@ -549,7 +560,7 @@ export function E2eeSecurityModal({
                 <Button size="sm" variant="primary" loading={vaultBusy} icon={<UploadCloud size={14} />} onClick={() => void backupVault()}>
                   Backup Encrypted Vault to Node
                 </Button>
-                <Button size="sm" variant="secondary" onClick={() => void e2eeManager.exportVault(nodeId).then(vault => {
+                <Button size="sm" variant="secondary" onClick={() => e2eeManager.exportVault(nodeId).then(vault => {
                   const link = document.createElement("a");
                   link.href = URL.createObjectURL(new Blob([JSON.stringify(vault)], {type:"application/json"}));
                   link.download = "tiscord-recovery.json";

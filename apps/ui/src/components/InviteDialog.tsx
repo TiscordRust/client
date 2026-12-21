@@ -3,6 +3,7 @@ import { useState } from "react";
 import { nodeApi, type Guild, type Friend, type Channel } from "../lib/api";
 import { dmGroupIdFor, e2eeManager } from "../lib/crypto/e2eeManager";
 import { inviteLink, nodeManager } from "../lib/nodes";
+import { serverLink } from "../lib/internalLinks";
 import { toast } from "../lib/toast";
 import { Avatar } from "./Avatar";
 import { Button, Input, Modal } from "./ui";
@@ -16,7 +17,8 @@ export async function copyInvite(link: string) {
   }
 }
 
-export function InviteDialog({ guild, channel, friends, onClose }: {
+export function InviteDialog({ guild, channel, friends, onClose, membersOnly }: {
+  membersOnly?: boolean;
   guild: Guild;
   channel?: Channel;
   friends: Friend[];
@@ -25,7 +27,7 @@ export function InviteDialog({ guild, channel, friends, onClose }: {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<Record<string, "sending" | "sent" | undefined>>({});
   const nodeId = guild._nodeId ?? nodeManager.getActiveNodeId();
-  const link = inviteLink(guild.invite_code, guild._nodeId, channel?.id);
+  const link = membersOnly ? serverLink(guild.id, guild._nodeId, channel?.id) : inviteLink(guild.invite_code, guild._nodeId, channel?.id);
   const matches = friends.filter(f => f.username.toLowerCase().includes(query.trim().toLowerCase()));
 
   async function send(peer: Friend) {
@@ -70,9 +72,9 @@ export function InviteDialog({ guild, channel, friends, onClose }: {
         </>}
         <div className="invite-copy">
           <input aria-label="Invite link" readOnly value={link} onFocus={e => e.currentTarget.select()} />
-          <Button variant="primary" icon={<Copy size={15} />} onClick={() => void copyInvite(link)}>Copy</Button>
+          <Button variant="primary" icon={<Copy size={15} />} onClick={() => copyInvite(link)}>Copy</Button>
         </div>
-        <small className="set-hint">Anyone with this permanent link can join the server. Channel permissions still apply.</small>
+        <small className="set-hint">{membersOnly ? "Only server members with access can join this channel." : "Anyone with this permanent link can join the server. Channel permissions still apply."}</small>
       </div>
     </Modal>
   );

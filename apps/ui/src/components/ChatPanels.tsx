@@ -1,5 +1,6 @@
 // Pinned Messages drawer & right-hand Message Thread side panel.
-import { Lock, MessageSquareText, Pin, SendHorizontal, Trash2, X } from "lucide-react";
+import { scrollBehavior } from "../lib/motion";
+import { MessageSquareText, Pin, SendHorizontal, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -18,7 +19,7 @@ import { toast } from "../lib/toast";
 import { timeOf } from "../lib/util";
 import { Avatar } from "./Avatar";
 import { MentionEditor, MessageCount, messageSize } from "./MentionEditor";
-import { Button, Spinner } from "./ui";
+import { ActionButton, Button, Spinner } from "./ui";
 
 async function decodePin(
   p: PinnedMessage,
@@ -27,7 +28,7 @@ async function decodePin(
   guildId?: string,
   isEncrypted?: boolean,
 ): Promise<PinnedMessage> {
-  if (p.legacy_plaintext && !p.encryption_version) return { ...p, content: "[Before encryption] " + p.content };
+  if (p.legacy_plaintext && !p.encryption_version) return p;
   if (!p.encryption_version && !isEncrypted && !e2eeManager.requiresEncryption(nodeId,guildId)) return p;
   if (!nodeId || !p.encryption_version) return { ...p, content: "Unverified plaintext in encrypted channel" };
   const res = await e2eeManager.decryptMessageContent(nodeId, channelId, p.id, p.content, p.author_id, p.sender_device_id, p.e2ee_epoch, "text", guildId);
@@ -37,7 +38,7 @@ async function decodePin(
   return {
     ...p,
     author: res.payload.senderName ?? p.author_id,
-    content: res.payload.text || (res.payload.attachment ? `[Encrypted Attachment: ${res.payload.attachment.filename}]` : ""),
+    content: res.payload.text || (res.payload.attachment ? `[Attachment: ${res.payload.attachment.filename}]` : ""),
   };
 }
 
@@ -47,7 +48,7 @@ async function decodeThreadMsg(
   nodeId: string,
   isEncrypted?: boolean,
 ): Promise<ThreadMessage> {
-  if (m.legacy_plaintext && !m.encryption_version) return { ...m, content: "[Before encryption] " + m.content };
+  if (m.legacy_plaintext && !m.encryption_version) return m;
   if (!m.encryption_version && !isEncrypted && !e2eeManager.requiresEncryption(nodeId,thread.guild_id)) return m;
   if (!nodeId || !m.encryption_version) return { ...m, content: "Unverified plaintext in encrypted thread" };
   const res = await e2eeManager.decryptMessageContent(
@@ -138,7 +139,6 @@ export function PinsDrawer({
         <div className="pins-title">
           <Pin size={15} strokeWidth={2} />
           <span>Pinned Messages</span>
-          {isEncrypted && <Lock size={12} strokeWidth={2.2} style={{ color: "#23a55a" }} />}
           <small>{pins.length}</small>
         </div>
         <button type="button" className="ui-close" aria-label="Close pins" onClick={onClose}>
@@ -169,9 +169,9 @@ export function PinsDrawer({
                     Jump
                   </button>
                   {canManagePins && (
-                    <button type="button" className="toast-x" title="Unpin" aria-label="Unpin message" onClick={() => void unpin(p.id)}>
+                    <ActionButton type="button" className="toast-x" title="Unpin" aria-label="Unpin message" onClick={() => unpin(p.id)}>
                       <Trash2 size={12} strokeWidth={1.8} />
-                    </button>
+                    </ActionButton>
                   )}
                 </div>
               </div>
@@ -241,7 +241,7 @@ export function ThreadPanel({
       if (d.message.thread_id !== thread.id) return;
       void decodeThreadMsg(d.message, thread, effectiveNodeId, isEncrypted).then((decoded) => {
         setMsgs((prev) => (prev.some((x) => x.id === decoded.id) ? prev : [...prev, decoded]));
-        window.setTimeout(() => endRef.current?.scrollIntoView({ behavior: "smooth" }), 20);
+        window.setTimeout(() => endRef.current?.scrollIntoView({ behavior: scrollBehavior() }), 20);
       });
     });
   }, [thread, effectiveNodeId, isEncrypted]);
@@ -287,16 +287,11 @@ export function ThreadPanel({
     <aside className="thread-pane" aria-label={`Thread ${thread.name}`}>
       <header className="thread-head">
         <div className="thread-title">
-          {isEncrypted ? (
-            <Lock size={15} strokeWidth={2} style={{ color: "#23a55a" }} />
-          ) : (
-            <MessageSquareText size={16} strokeWidth={1.8} />
-          )}
+          <MessageSquareText size={16} strokeWidth={1.8} />
           <div className="thread-title-meta">
             <b>{thread.name}</b>
             <small>
               {msgs.length} {msgs.length === 1 ? "reply" : "replies"}
-              {isEncrypted ? " · PQ-E2EE" : ""}
             </small>
           </div>
         </div>
@@ -333,7 +328,7 @@ export function ThreadPanel({
       <form className="thread-composer" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <MentionEditor
           users={members}
-          placeholder={isEncrypted ? `Encrypted reply in ${thread.name}…` : `Reply in ${thread.name}…`}
+          placeholder={`Reply in ${thread.name}…`}
           aria-label="Thread reply"
           aria-invalid={count.over}
           value={draft}

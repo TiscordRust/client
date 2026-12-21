@@ -1,3 +1,4 @@
+import { Spinner } from "./ui";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ApiError, nodeApi, type Guild, type Member, type User, type VoiceMember } from "../lib/api";
@@ -37,7 +38,7 @@ export const ServerPreview = memo(function ServerPreview({ guild, anchor, roster
       }).catch(e => { if (live && request === version) setFailed(failureReason(e)); });
     }
     refresh();
-    const off = ["presence.update", "guild.member_joined", "guild.member_left"].map(event =>
+    const off = ["presence.update", "guild.member_joined", "guild.member_left", "guild.roster_changed", "guild.updated"].map(event =>
       onAnyNode(event, (data, id) => {
         if (id === nodeId && (!data.guild_id || data.guild_id === guild.id)) {
           timer ??= window.setTimeout(refresh, 300);
@@ -107,10 +108,10 @@ export const ServerPreview = memo(function ServerPreview({ guild, anchor, roster
 
   return createPortal(
     <div ref={card} role="tooltip" id="server-preview" className="server-preview">
-      <strong>{guild.name}{guild.is_encrypted && " · PQ-E2EE"}</strong>
+      <strong>{guild.name}</strong>
       {node && <small>{nodeManager.nodeDisplayName(node)} · {nodeManager.nodeVersionLabel(node)}</small>}
       {offline || failed ? <small>{offline ? "Node offline" : `Presence unavailable — ${failed}`}</small> : !summary ? (
-        <small>Loading members…</small>
+        <span role="status" aria-label="Loading members"><Spinner /></span>
       ) : <>
         <div className="server-count"><i />{summary.online} online <span>·</span> {summary.total} members</div>
         {rooms.visible.length > 0 && (

@@ -199,7 +199,7 @@ export function FriendsPanel({
               icon={<Phone size={15} strokeWidth={1.8} />}
               title={`Call ${f.username}`}
               aria-label={`Call ${f.username}`}
-              onClick={() => void callEngine.start(f.id, f.username, f.avatar_updated_at, false)}
+              onClick={() => callEngine.start(f.id, f.username, f.avatar_updated_at, false)}
             />
           )}
           {mutual && f.online && (
@@ -207,7 +207,7 @@ export function FriendsPanel({
               size="sm"
               variant="primary"
               icon={<MonitorUp size={15} strokeWidth={1.8} />}
-              onClick={() => void remote.request(f.id, f.username)}
+              onClick={() => remote.request(f.id, f.username)}
             >
               Remote
             </Button>

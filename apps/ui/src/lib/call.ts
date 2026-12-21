@@ -21,7 +21,8 @@ import { wsUrl } from "./session";
 import { RoomStreams } from "./roomStreams";
 import { screenTicket } from "./rustdesk";
 import { Streams, classifyScreenShareError, type StreamShareOptions } from "./streams";
-import { cameraConfigFromSettings, classifyCameraError, disableCallCamera, enableCallCamera, type ActiveCallCamera } from "./camera";
+import { bindCameraViewers } from "./cameraViewers";
+import { cameraConfigFromSettings, classifyCameraError, disableCallCamera, enableCallCamera, type ActiveCallCamera, type CameraSettings } from "./camera";
 import { streamWatch } from "./streamWatch";
 import { notifyDesktop, playVoiceJoinSound, playVoiceLeaveSound, startRingtone, stopRingtone } from "./sound";
 import { voice } from "./voice";
@@ -57,6 +58,11 @@ export interface ActiveCall {
   cameraOn: boolean;
   sharing: boolean;
   minimized: boolean;
+  connecting: boolean;
+  cameraViewers: string[];
+  cameraBusy: boolean;
+  shareBusy: boolean;
+  localScreen?: MediaStreamTrack | Track;
   localVideo?: Track;
   remoteVideo?: Track;
   remoteScreen?: MediaStreamTrack | Track;
@@ -293,6 +299,10 @@ class CallEngine {
         watching: false,
         myViewers: [],
         cameraOn: false,
+        connecting: true,
+        cameraViewers: [],
+        cameraBusy: startVideo,
+        shareBusy: false,
         sharing: false,
         minimized: false,
         remoteSpeaking: false,
@@ -301,6 +311,9 @@ class CallEngine {
       this.set({ outgoing: null, active });
       voice.setDirectCall(true);
 
+      bindCameraViewers(room, cameraViewers => {
+        if (this.room === room && this.snap.active) this.set({ active: { ...this.snap.active, cameraViewers } });
+      });
       const refresh = () => this.refresh();
       this.streams = t.screen_transport === "livekit"
         ? new RoomStreams(room, refresh, () => voice.getSnapshot().deafened, notice => { if (this.room === room) this.set({ notice }); })
@@ -342,6 +355,7 @@ class CallEngine {
       await room.connect(t.url, t.token, { autoSubscribe: false });
       if (this.room !== room) return;
       this.connected = true;
+      if (this.snap.active) this.set({ active: { ...this.snap.active, connecting: false } });
       this.streams.connected();
       await this.syncMic();
       if (this.room !== room) return;
@@ -361,7 +375,9 @@ class CallEngine {
           await disableCallCamera(room.localParticipant, cam).catch(() => {});
           return;
         }
+        if (this.room !== room || !this.snap.active) return;
         this.activeCamera = cam;
+        this.set({ active: { ...this.snap.active, cameraBusy: false } });
       }
       if (this.room !== room) return;
       playVoiceJoinSound();
@@ -419,6 +435,7 @@ class CallEngine {
         sharing: !!this.streams?.sharing(lp),
         localSpeaking: speakers.has(lp),
         remoteSpeaking: speakers.has(rp),
+        localScreen: this.streams?.screen(lp),
         localVideo: lp.isCameraEnabled ? lp.getTrackPublication(Track.Source.Camera)?.track : undefined,
         remoteVideo: rp?.isCameraEnabled ? rp.getTrackPublication(Track.Source.Camera)?.track : undefined,
         remoteSharing: !!rp && !!this.streams?.sharing(rp),
@@ -460,7 +477,11 @@ class CallEngine {
     return this.streams?.getShareOptions() ?? null;
   }
 
-  async updateShareOptions(patch: Partial<Pick<StreamShareOptions, "resolution" | "fps">>) {
+  updateShareOptions(patch: Partial<Pick<StreamShareOptions, "resolution" | "fps">>) {
+    return this.mediaAction("shareBusy", () => this.changeShareOptions(patch));
+  }
+
+  private async changeShareOptions(patch: Partial<Pick<StreamShareOptions, "resolution" | "fps">>) {
     const streams = this.streams;
     if (!streams || !this.snap.active?.sharing) return;
     try {
@@ -475,9 +496,11 @@ class CallEngine {
     this.refresh();
   }
 
-  async applyCameraSettings(
-    patch: Partial<Pick<Settings, "cameraDeviceId" | "cameraQuality" | "cameraFps" | "cameraBackground" | "cameraBackgroundColor">>,
-  ) {
+  applyCameraSettings(patch: Partial<CameraSettings>) {
+    return this.mediaAction("cameraBusy", () => this.changeCameraSettings(patch));
+  }
+
+  private async changeCameraSettings(patch: Partial<CameraSettings>) {
     const prev = getSettings();
     updateSettings(patch);
     const cur = this.snap.active;
@@ -519,13 +542,32 @@ class CallEngine {
       }
       this.activeCamera = cam;
     } catch (e) {
+      if (this.room !== room) return;
       this.activeCamera = null;
       this.set({ notice: classifyCameraError(e).message });
     }
     this.refresh();
   }
 
-  async toggleCamera() {
+  private async mediaAction(key: "cameraBusy" | "shareBusy", action: () => Promise<void>) {
+    const active = this.snap.active;
+    const room = this.room;
+    if (!active || active.connecting || !room || active[key]) return;
+    this.set({ active: { ...active, [key]: true } });
+    try {
+      await action();
+    } finally {
+      if (room === this.room && this.snap.active) {
+        this.set({ active: { ...this.snap.active, [key]: false } });
+      }
+    }
+  }
+
+  toggleCamera() {
+    return this.mediaAction("cameraBusy", () => this.changeCamera());
+  }
+
+  private async changeCamera() {
     const cur = this.snap.active;
     if (!cur || !this.room) return;
     const lp = this.room.localParticipant;
@@ -551,13 +593,18 @@ class CallEngine {
         this.activeCamera = cam;
       }
     } catch (e) {
+      if (this.room !== room) return;
       this.activeCamera = null;
       this.set({ notice: classifyCameraError(e).message });
     }
     this.refresh();
   }
 
-  async toggleShare(opts?: StreamShareOptions) {
+  toggleShare(opts?: StreamShareOptions) {
+    return this.mediaAction("shareBusy", () => this.changeShare(opts));
+  }
+
+  private async changeShare(opts?: StreamShareOptions) {
     const streams = this.streams;
     if (!this.snap.active || !streams) return;
     const report = (notice: string) => {

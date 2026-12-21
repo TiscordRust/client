@@ -1,3 +1,4 @@
+import { ActionButton } from "./ui";
 import { Download, Mic, Music, Pause, Play, Square, Trash2, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { mp3Cover } from "../lib/mp3Cover";
@@ -141,6 +142,6 @@ export function VoiceRecorder({ onFile, disabled }: { onFile: (file: File) => vo
     <button type="button" aria-label="Discard recording" onClick={() => { release(); setState("idle"); }}><Trash2 size={16} /></button>
     <span>{time(elapsed)}</span>
     <button type="button" aria-label="Stop and preview" title="Stop and preview" onClick={() => current.current?.stop()}><Square size={15} fill="currentColor" /></button>
-  </div> : <button type="button" className="ico-btn" title="Record voice message" aria-label="Record voice message"
-    disabled={disabled || state === "starting"} onClick={() => void record()}><Mic size={17} /></button>;
+  </div> : <ActionButton type="button" className="ico-btn" title="Record voice message" aria-label="Record voice message"
+    disabled={disabled || state === "starting"} onClick={() => record()}><Mic size={17} /></ActionButton>;
 }

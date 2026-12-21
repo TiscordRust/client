@@ -56,7 +56,7 @@ import {
 } from "../lib/music";
 import { toast } from "../lib/toast";
 import { useVoice, voice } from "../lib/voice";
-import { Button, Input, Modal, Segmented, Select, Spinner, Switch } from "./ui";
+import { ActionButton, Button, Input, Modal, Segmented, Select, Spinner, Switch } from "./ui";
 
 export type BotAppsTab = "player" | "artists" | "playlists" | "dj" | "bots";
 
@@ -230,35 +230,35 @@ export function MusicMiniDock({
         </button>
         {isDj ? (
           <>
-            <button
+            <ActionButton
               type="button"
               className="m-icon-btn"
               title={isPlaying ? "Pause" : "Play"}
               aria-label={isPlaying ? "Pause music" : "Play music"}
-              onClick={() => void ctrl(isPlaying ? "pause" : "resume")}
+              onClick={() => ctrl(isPlaying ? "pause" : "resume")}
             >
               {isPlaying ? <Pause size={14} /> : <Play size={14} />}
-            </button>
-            <button
+            </ActionButton>
+            <ActionButton
               type="button"
               className="m-icon-btn"
               title="Skip track"
               aria-label="Skip track"
-              onClick={() => void ctrl("skip")}
+              onClick={() => ctrl("skip")}
             >
               <SkipForward size={14} />
-            </button>
+            </ActionButton>
           </>
         ) : (
-          <button
+          <ActionButton
             type="button"
             className="m-icon-btn"
             title="Vote skip"
             aria-label="Vote skip"
-            onClick={() => void ctrl("vote_skip")}
+            onClick={() => ctrl("vote_skip")}
           >
             <SkipForward size={14} />
-          </button>
+          </ActionButton>
         )}
       </div>
       <div className="m-mini-bar">
@@ -682,7 +682,7 @@ export function BotAppsPanel({
             <Music size={24} />
             <b>Music player unavailable</b>
             <p>{m.error}</p>
-            <Button size="sm" variant="primary" onClick={() => void musicClient.refresh()}>Retry</Button>
+            <Button size="sm" variant="primary" onClick={() => musicClient.refresh()}>Retry</Button>
             <Button size="sm" variant="secondary" onClick={() => setTab("bots")}>Open Bots &amp; Apps</Button>
           </div>
         ) : tab === "player" ? (
@@ -716,7 +716,7 @@ export function BotAppsPanel({
                     <div className="m-hero-badges">
                       <span className={sourceBadgeClass(current.source)}>{sourceLabel(current.source)}</span>
                       {currentError && <span className="m-status error">Unavailable</span>}
-                      {current.status === "resolving" && <span className="m-status resolving">Loading…</span>}
+                      {current.status === "resolving" && <span className="m-status resolving" role="status" aria-label="Loading track"><Spinner size={12} /></span>}
                       {current.is_auto !== 0 && <span className="m-src auto">Auto</span>}
                     </div>
                   )}
@@ -753,7 +753,7 @@ export function BotAppsPanel({
                       title="Shuffle queue (DJ)"
                       aria-label="Shuffle queue"
                       disabled={!isDj || (st?.queue.length ?? 0) < 2}
-                      onClick={() => void control("shuffle")}
+                      onClick={() => control("shuffle")}
                     />
                     <Button
                       size="sm"
@@ -762,14 +762,14 @@ export function BotAppsPanel({
                       title="Previous track (DJ)"
                       aria-label="Previous track"
                       disabled={!isDj || !current}
-                      onClick={() => void control("prev")}
+                      onClick={() => control("prev")}
                     />
                     {currentError && current ? (
                       <Button
                         size="sm"
                         variant="secondary"
                         icon={<RefreshCw size={14} />}
-                        onClick={() => void control("retry", { track_id: current.id })}
+                        onClick={() => control("retry", { track_id: current.id })}
                       >
                         Retry
                       </Button>
@@ -780,7 +780,7 @@ export function BotAppsPanel({
                         icon={isPlaying ? <Pause size={15} /> : <Play size={15} fill="currentColor" />}
                         aria-label={isPlaying ? "Pause" : "Play"}
                         disabled={!isDj && Boolean(current)}
-                        onClick={() => void control(isPlaying ? "pause" : "resume")}
+                        onClick={() => control(isPlaying ? "pause" : "resume")}
                       >
                         {isPlaying ? "Pause" : "Play"}
                       </Button>
@@ -791,7 +791,7 @@ export function BotAppsPanel({
                         variant="secondary"
                         icon={<SkipForward size={14} />}
                         disabled={!current}
-                        onClick={() => void control("skip")}
+                        onClick={() => control("skip")}
                       >
                         Skip
                       </Button>
@@ -801,7 +801,7 @@ export function BotAppsPanel({
                         variant={myVoteCast ? "primary" : "secondary"}
                         icon={<SkipForward size={14} />}
                         disabled={!current}
-                        onClick={() => void control("vote_skip")}
+                        onClick={() => control("vote_skip")}
                       >
                         Vote Skip ({st?.playback.vote_skips.length ?? 0}/{st?.playback.vote_skip_needed ?? 1})
                       </Button>
@@ -954,7 +954,7 @@ export function BotAppsPanel({
                             size="sm"
                             variant="ghost"
                             disabled={adding}
-                            onClick={() => void enqueueInput({ track: r, play_next: true })}
+                            onClick={() => enqueueInput({ track: r, play_next: true })}
                           >
                             Next
                           </Button>
@@ -964,7 +964,7 @@ export function BotAppsPanel({
                           variant="secondary"
                           icon={<Plus size={13} />}
                           disabled={adding}
-                          onClick={() => void enqueueInput({ track: r })}
+                          onClick={() => enqueueInput({ track: r })}
                         >
                           Add
                         </Button>
@@ -992,7 +992,7 @@ export function BotAppsPanel({
                     </Button>
                   )}
                   {isDj && (st?.queue.length ?? 0) > 0 && (
-                    <Button size="sm" variant="danger" icon={<Trash2 size={13} />} onClick={() => void clearQueue()}>
+                    <Button size="sm" variant="danger" icon={<Trash2 size={13} />} onClick={() => clearQueue()}>
                       Clear
                     </Button>
                   )}
@@ -1028,22 +1028,22 @@ export function BotAppsPanel({
                           )}
                         </div>
                         <span className={sourceBadgeClass(t.source)}>{sourceLabel(t.source)}</span>
-                        {t.status === "resolving" && <span className="m-status resolving">Loading…</span>}
+                        {t.status === "resolving" && <span className="m-status resolving" role="status" aria-label="Loading track"><Spinner size={12} /></span>}
                         {t.status === "ready" && <span className="m-status ready">Cached</span>}
                         {t.status === "error" && <span className="m-status error">Failed</span>}
                         <div className="m-track-actions">
                           {t.status === "error" ? (
                             <>
                               {(isDj || t.requested_by === selfId) && (
-                                <button
+                                <ActionButton
                                   type="button"
                                   className="m-icon-btn"
                                   title="Retry loading this track"
                                   aria-label="Retry track"
-                                  onClick={() => void control("retry", { track_id: t.id })}
+                                  onClick={() => control("retry", { track_id: t.id })}
                                 >
                                   <RefreshCw size={13} />
-                                </button>
+                                </ActionButton>
                               )}
                               <button
                                 type="button"
@@ -1060,21 +1060,21 @@ export function BotAppsPanel({
                             </>
                           ) : isDj && !isCur ? (
                             <>
-                              <button type="button" className="m-icon-btn" title="Play now" onClick={() => void control("play_track", { track_id: t.id })}>
+                              <ActionButton type="button" className="m-icon-btn" title="Play now" onClick={() => control("play_track", { track_id: t.id })}>
                                 <Play size={13} />
-                              </button>
-                              <button type="button" className="m-icon-btn" title="Move up" disabled={idx === 0} onClick={() => void moveTrack(t.id, "up")}>
+                              </ActionButton>
+                              <ActionButton type="button" className="m-icon-btn" title="Move up" disabled={idx === 0} onClick={() => moveTrack(t.id, "up")}>
                                 <ArrowUp size={13} />
-                              </button>
-                              <button type="button" className="m-icon-btn" title="Move down" disabled={idx === st.queue.length - 1} onClick={() => void moveTrack(t.id, "down")}>
+                              </ActionButton>
+                              <ActionButton type="button" className="m-icon-btn" title="Move down" disabled={idx === st.queue.length - 1} onClick={() => moveTrack(t.id, "down")}>
                                 <ArrowDown size={13} />
-                              </button>
+                              </ActionButton>
                             </>
                           ) : null}
                           {canRemove && (
-                            <button type="button" className="m-icon-btn danger" title="Remove track" onClick={() => void removeTrack(t.id)}>
+                            <ActionButton type="button" className="m-icon-btn danger" title="Remove track" onClick={() => removeTrack(t.id)}>
                               <Trash2 size={13} />
-                            </button>
+                            </ActionButton>
                           )}
                         </div>
                       </div>
@@ -1255,22 +1255,22 @@ export function BotAppsPanel({
                           <small>{pl.item_count} tracks{pl.source_url ? " · Imported" : " · Saved queue"}</small>
                         </div>
                         <div className="m-track-actions">
-                          <Button size="sm" variant="primary" icon={<Play size={13} />} onClick={() => void queuePlaylist(pl.id)}>
+                          <Button size="sm" variant="primary" icon={<Play size={13} />} onClick={() => queuePlaylist(pl.id)}>
                             Queue
                           </Button>
                           {isAdmin && (
                             <Button
                               size="sm"
                               variant={isAuto ? "secondary" : "ghost"}
-                              onClick={() => void updateSettings({ auto_playlist_id: isAuto ? null : pl.id })}
+                              onClick={() => updateSettings({ auto_playlist_id: isAuto ? null : pl.id })}
                             >
                               {isAuto ? "Unset Auto" : "Set Auto"}
                             </Button>
                           )}
                           {(isDj || pl.created_by === selfId) && (
-                            <button type="button" className="m-icon-btn danger" title="Delete playlist" onClick={() => void deletePlaylist(pl.id)}>
+                            <ActionButton type="button" className="m-icon-btn danger" title="Delete playlist" onClick={() => deletePlaylist(pl.id)}>
                               <Trash2 size={14} />
-                            </button>
+                            </ActionButton>
                           )}
                         </div>
                       </div>
@@ -1422,7 +1422,7 @@ export function BotAppsPanel({
               {appsData?.music_bot && (
                 <div className="m-track-row">
                   <b>Music player · {appsData.music_bot.username}</b>
-                  {appsData.can_manage_server && <Button size="sm" variant="secondary" onClick={() => void linkPlayer("")}>Disconnect player</Button>}
+                  {appsData.can_manage_server && <Button size="sm" variant="secondary" onClick={() => linkPlayer("")}>Disconnect player</Button>}
                 </div>
               )}
               <div className="m-app-grid">
@@ -1513,19 +1513,19 @@ export function BotAppsPanel({
                       </div>
                       <div className="m-track-actions">
                         {appsData?.can_manage_server && isEncrypted && !appsData.music_bot && (
-                          <Button size="sm" variant="secondary" onClick={() => void linkPlayer(bot.id)}>Link music only</Button>
+                          <Button size="sm" variant="secondary" onClick={() => linkPlayer(bot.id)}>Link music only</Button>
                         )}
                         {appsData?.can_manage_server && !isEncrypted && (
-                          <Button size="sm" variant="secondary" onClick={() => void inviteBot(bot.id)}>
+                          <Button size="sm" variant="secondary" onClick={() => inviteBot(bot.id)}>
                             Add to Server
                           </Button>
                         )}
-                        <button type="button" className="m-icon-btn" title="Regenerate token" onClick={() => void regenBotToken(bot)}>
+                        <ActionButton type="button" className="m-icon-btn" title="Regenerate token" onClick={() => regenBotToken(bot)}>
                           <RefreshCw size={13} />
-                        </button>
-                        <button type="button" className="m-icon-btn danger" title="Delete bot" onClick={() => void removeBot(bot)}>
+                        </ActionButton>
+                        <ActionButton type="button" className="m-icon-btn danger" title="Delete bot" onClick={() => removeBot(bot)}>
                           <Trash2 size={13} />
-                        </button>
+                        </ActionButton>
                       </div>
                     </div>
                   ))}

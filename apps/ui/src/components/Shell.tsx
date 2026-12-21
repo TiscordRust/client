@@ -25,7 +25,8 @@ import {
   Monitor,
   MonitorUp,
   MoreHorizontal,
-  Music,
+  AudioLines,
+  UserPen,
   Pencil,
   Phone,
   PhoneOff,
@@ -87,7 +88,7 @@ import {
   type VoicePolicy,
 } from "../lib/api";
 import { callEngine, useCall } from "../lib/call";
-import { e2eeManager } from "../lib/crypto/e2eeManager";
+import { dmGroupIdFor, e2eeManager } from "../lib/crypto/e2eeManager";
 import { connectionStatus, on, onAnyNode, onStatus } from "../lib/events";
 import { DEEP_LINK_EVENT, openValidatedLink, parseDeepLinkInvite } from "../lib/links";
 import { mentionsUser } from "../lib/markdown";
@@ -103,6 +104,7 @@ import { notifyDesktop, playMessageSound, setDndMode, syncUnreadTitleAndBadge } 
 import { toast } from "../lib/toast";
 import { useVoice, voice } from "../lib/voice";
 import { Avatar, GuildAvatars } from "./Avatar";
+import { SelfPreview, type PreviewKind } from "./SelfPreview";
 import { CallLayer } from "./CallLayer";
 import { AccessPicker, type Target } from "./ChannelAccess";
 import { CategoryDialog, ChannelSettingsModal } from "./ChannelSettingsModal";
@@ -140,7 +142,10 @@ import { LiveBadge } from "./LiveBadge";
 import { CameraControlsPopover, StreamControlsPopover } from "./MediaPopovers";
 import { NetworkStatus } from "./NetworkStatus";
 import { type VoiceModPayload, VoiceView } from "./VoiceView";
-import { Button, ConfirmDialog, DropdownMenu, Input, type MenuItem, Modal, Segmented, Select, Switch } from "./ui";
+import { Button, ConfirmDialog, DropdownMenu, Input, type MenuItem, Modal, Segmented, Select, Spinner, Switch } from "./ui";
+
+const stopCamera = async () => { if (voice.getSnapshot().cameraOn) await voice.toggleCamera(); };
+const stopShare = async () => { if (voice.getSnapshot().sharing) await voice.toggleShare(); };
 
 const EMPTY_FRIENDS: FriendsResponse = { friends: [], incoming: [], outgoing: [], blocked: [] };
 
@@ -219,6 +224,7 @@ export function Shell({
   const [dmGroups, setDmGroups] = useState<DmGroup[]>([]);
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
   const [homeTab, setHomeTab] = useState<"friends" | "dm" | "group">("friends");
+  const [previewKind, setPreviewKind] = useState<PreviewKind | null>(null);
   const [guildView, setGuildView] = useState<"chat" | "voice">("chat");
   const [voiceChatOpen, setVoiceChatOpen] = useState(false);
   const [showMembers, setShowMembers] = useState(() => !window.matchMedia("(max-width: 960px)").matches);
@@ -358,6 +364,7 @@ export function Shell({
   const [miniProfile, setMiniProfile] = useState<MiniProfileData | null>(null);
   const [pokeTarget, setPokeTarget] = useState<{ id: string; username: string; guildId?: string | null } | null>(null);
   const regionRequest = useRef(0);
+  const [joiningChannel, setJoiningChannel] = useState<string | null>(null);
   const [regionPicker, setRegionPicker] = useState<{
     channel: Channel; password?: string; watch?: string; policy: VoicePolicy; node: string;
   } | null>(null);
@@ -374,6 +381,13 @@ export function Shell({
   useEffect(() => {
     if (v.status !== "connected" || !v.canSpeak || v.audioOnly) setStreamPickerOpen(false);
   }, [v.status, v.canSpeak, v.audioOnly]);
+  useEffect(() => { if (!v.cameraOn) setCamMenuAnchor(null); }, [v.cameraOn]);
+  useEffect(() => { if (!v.sharing) setStreamMenuAnchor(null); }, [v.sharing]);
+  useEffect(() => {
+    if (section !== "guild" || guildView !== "voice" || v.status !== "connected" ||
+        (previewKind === "screen" && !v.sharing && !v.shareBusy) ||
+        (previewKind === "camera" && !v.cameraOn && !v.cameraBusy)) setPreviewKind(null);
+  }, [section, guildView, previewKind, v.status, v.sharing, v.cameraOn, v.cameraBusy, v.shareBusy]);
   const callSnap = useCall();
   const hotkeys = useHotkeys();
   const shortcutHint = (action: Action) => hotkeys[action] ? " (" + describe(hotkeys[action]) + ")" : "";
@@ -430,6 +444,7 @@ export function Shell({
   }, [guild?.id, guild?.is_encrypted]);
   useEffect(() => {
     regionRequest.current++;
+    setJoiningChannel(null);
     setRegionPicker(null);
   }, [guildId, guild?._nodeId]);
   const textChannels = channels.filter((c) => c.kind === "text");
@@ -720,14 +735,14 @@ export function Shell({
       onAnyNode("dm.message", (m: DmMessage, id) => {
         if (notificationMode(id, "dm", m.sender_id) === "mute") return;
         notifyOtherNode("dm", id, m.sender_id, "Message from " + m.sender,
-          m.encryption_version === 1 ? "Encrypted message" : m.content || "Sent an attachment");
+          m.encryption_version === 1 ? "New message" : m.content || "Sent an attachment");
       }),
       onAnyNode("group.message", (m: GroupMessage, id) => {
         const mode = notificationMode(id, "group", m.group_id);
         const me = nodeManager.getNode(id)?.user;
         if (mode === "mute" || (mode === "mentions" && (!me || m.encryption_version === 1 || !mentionsUser(m.content, me.username)))) return;
         notifyOtherNode("group", id, m.author_id, "Group message from " + m.author,
-          m.encryption_version === 1 ? "Encrypted message" : m.content || "Sent an attachment", mode !== "inherit");
+          m.encryption_version === 1 ? "New message" : m.content || "Sent an attachment", mode !== "inherit");
       }),
       onAnyNode("message", (m: Message, id) => {
         if (id === nodeManager.getActiveNodeId()) return;
@@ -738,7 +753,7 @@ export function Shell({
         if (mode === "mute" || (!mentioned && mode !== "all")) return;
         notifyOtherNode(mentioned ? "mention" : "channel", id, m.author_id,
           mentioned ? m.author + " mentioned you" : "Channel message from " + m.author,
-          m.encryption_version === 1 ? "Encrypted message" : m.content || "Sent an attachment", mode !== "inherit");
+          m.encryption_version === 1 ? "New message" : m.content || "Sent an attachment", mode !== "inherit");
       }),
     ];
     return () => off.forEach(unsubscribe => unsubscribe());
@@ -795,7 +810,7 @@ export function Shell({
         const isEnc = (m.encryption_version ?? 0) === 1;
         if (!pushEnabled(activeNodeId, user.id)) notifyDesktop(
           `Group message from ${m.author}`,
-          isEnc ? "🔒 Post-Quantum Encrypted Message" : m.content || "Sent an attachment", undefined, "group", mode !== "inherit",
+          isEnc ? "New message" : m.content || "Sent an attachment", undefined, "group", mode !== "inherit",
         );
       }),
     [activeGroupId, activeNodeId, homeTab, section, user.id, user.username, v.deafened],
@@ -995,6 +1010,15 @@ export function Shell({
   );
   useEffect(
     () =>
+      on("guild.roster_changed", (d: { guild_id: string }) => {
+        if (d.guild_id !== guildId) return;
+        setMembers(prev => prev.filter(m => m.id === user.id));
+        void loadChannels(guildId).catch(() => {});
+      }),
+    [guildId, loadChannels, user.id],
+  );
+  useEffect(
+    () =>
       on("guild.member_joined", (d: { guild_id: string }) => {
         if (d.guild_id === guildId) loadChannels(guildId).catch(() => {});
       }),
@@ -1136,7 +1160,7 @@ export function Shell({
           if (!viaPush) notifyDesktop(`${m.author} mentioned you`, m.content || "Sent an attachment", undefined, "mention", mode !== "inherit");
         } else if ((mode === "all" && !viewing) || document.hidden || !document.hasFocus()) {
           if (!v.deafened) playMessageSound("channel");
-          if (!viaPush) notifyDesktop(`Channel message from ${m.author}`, isEnc ? "Encrypted message" : m.content || "Sent an attachment", undefined, "channel", mode === "all");
+          if (!viaPush) notifyDesktop(`Channel message from ${m.author}`, isEnc ? "New message" : m.content || "Sent an attachment", undefined, "channel", mode === "all");
         }
       }),
     [activeNodeId, guildId, guildView, section, textChannel?.id, user.id, user.username, v.channel?.id, v.deafened, voiceChatOpen],
@@ -1155,7 +1179,7 @@ export function Shell({
         }
         if (!muted && !pushEnabled(activeNodeId, user.id)) notifyDesktop(
           `Message from ${m.sender}`,
-          isEnc ? "🔒 Post-Quantum Encrypted Message" : m.content || "Sent an attachment",
+          isEnc ? "New message" : m.content || "Sent an attachment",
           () => {
             openDm({ id: m.sender_id, username: m.sender });
           },
@@ -1166,7 +1190,7 @@ export function Shell({
           return;
         }
         setUnreadDms((prev) => ({ ...prev, [m.sender_id]: (prev[m.sender_id] ?? 0) + 1 }));
-        if (!muted) toast(isEnc ? `New encrypted message from ${m.sender}` : `New message from ${m.sender}`);
+        if (!muted) toast(`New message from ${m.sender}`);
       }),
     [activeNodeId, dmPeer?.id, homeTab, section, user.id, v.deafened],
   );
@@ -1338,15 +1362,19 @@ export function Shell({
   }
 
   function openVoice(c: Channel, password?: string, watch?: string, backendId?: string) {
+    if (!backendId && joiningChannel === c.id) return;
     const request = ++regionRequest.current;
+    setJoiningChannel(null);
     if (c.has_password && !password && !hasPerm(myPerms, PERM.ADMINISTRATOR)) {
       setPwChannel({ channel: c, watch });
       return;
     }
     const nodeId = guild?._nodeId ?? nodeManager.getActiveNodeId() ?? undefined;
     if (!backendId && nodeId && nodeManager.getNode(nodeId)?.capabilities.includes("room-policy-v1")) {
+      setJoiningChannel(c.id);
       void nodeApi<VoicePolicy>(nodeId, `/channels/${c.id}/voice-policy`).then(policy => {
         if (request !== regionRequest.current) return;
+        setJoiningChannel(null);
         const options = joinRegions(policy);
         const selectable = options.filter(o => o.available);
         if (selectable.length === 1) {
@@ -1355,7 +1383,9 @@ export function Shell({
         }
         setRegionPicker({ channel: c, password, watch, policy: { ...policy, options }, node: nodeId });
       }).catch(e => {
-        if (request === regionRequest.current) toast((e as Error).message, "error");
+        if (request !== regionRequest.current) return;
+        setJoiningChannel(null);
+        toast((e as Error).message, "error");
       });
       return;
     }
@@ -1377,9 +1407,12 @@ export function Shell({
     setGuildView("voice");
     setSearchOpen(false);
     setMobileNav(false);
+    setJoiningChannel(c.id);
     void voice.join(c, password, nodeId, Boolean(guild?.is_encrypted), backendId).then(() => {
       const current = voice.getSnapshot();
       if (watch && current.status === "connected" && current.channel?.id === c.id && current.nodeId === nodeId) voice.watch(watch, true);
+    }).catch(e => toast((e as Error).message, "error")).finally(() => {
+      if (request === regionRequest.current) setJoiningChannel(null);
     });
   }
 
@@ -1732,6 +1765,11 @@ export function Shell({
   }, [homeTab, activeGroup?.members, dmPeer, friends.friends, friends.blocked, guild?._nodeId, activeNodeId, loadedGuild, guildId, members, user]);
   const linkDirectory = useMemo(() => ({ guilds, channels, profiles }), [guilds, channels, profiles]);
   const inGuildChat = section === "guild" && loadedGuild === guildId && !!guildId;
+  const audienceMembers = useMemo(
+    () => inGuildChat && guild && !guild.hide_members && canListMembers
+      ? members.filter(m => !m.hidden) : undefined,
+    [inGuildChat, guild, canListMembers, members],
+  );
   const referencePeople = useMemo(() => {
     if (inGuildChat) return members;
     if (homeTab === "group" && activeGroup) return [user, ...activeGroup.members];
@@ -2028,9 +2066,20 @@ export function Shell({
     const inVoice = presence.find((p) => p.user_id === m.id);
     const isTimedOut = Boolean(m.timed_out_until && m.timed_out_until > Date.now() / 1000);
     const items: MenuItem[] = [];
+    if (guild && canManageServer && canTarget && typeof m.hidden === "boolean") {
+      items.push({
+        label: m.hidden ? "Unhide member" : "Hide a member",
+        onSelect: () => {
+          void api("/guilds/" + guild.id + "/members/" + m.id + "/visibility", "PUT", { hidden: !m.hidden })
+            .then(() => toast(m.hidden ? "Member visible in the list" : "Member hidden from the list"))
+            .catch(e => toast(String(e), "error"));
+        },
+      });
+    }
     if (guild && canTarget && canNickname) {
       items.push({
         label: "Set Nickname",
+        icon: <UserPen size={14} strokeWidth={1.8} />,
         onSelect: () => editNickname(m),
       });
     }
@@ -2217,6 +2266,7 @@ export function Shell({
               {topRole?.icon && <span className="role-ico-inline">{topRole.icon}</span>}
               {m.nickname || m.username}
             </b>
+            {m.hidden && <span className="bot-tag" title="Hidden from the public member list">Hidden</span>}
             {m.is_bot && <span className="bot-tag">BOT</span>}
             {m.role !== "member" && (
               <span className={"role-pill " + m.role}>{m.role === "owner" ? "Owner" : "Admin"}</span>
@@ -2420,7 +2470,7 @@ export function Shell({
     icon: <Copy size={14} />,
     onSelect: () => void copyInvite(inviteLink(guild.invite_code, guild._nodeId, c.id)),
   }] : [];
-  const inviteButton = (c: Channel) => allowInvite && (
+  const inviteButton = (c: Channel) => (
     <button type="button" className="invite-friend-btn" title="Invite friends" aria-label={`Invite friends to ${c.name}`}
       onClick={() => setInviteTarget({ channel: c })}>
       <UserPlus size={14} />
@@ -2519,7 +2569,7 @@ export function Shell({
             <span className="badge">{unread > 99 ? "99+" : unread}</span>
           ) : null}
         </button>
-        {allowInvite && <div className="chan-acts">{inviteButton(c)}</div>}
+        <div className="chan-acts">{inviteButton(c)}</div>
         {canManageChannels && guild && (
           <div className="chan-acts">
             <button
@@ -2530,26 +2580,6 @@ export function Shell({
             >
               <SlidersHorizontal size={13} strokeWidth={1.8} />
             </button>
-            <button
-              type="button"
-              className="danger"
-              title="Delete channel"
-              aria-label={`Delete #${c.name}`}
-              onClick={() =>
-                setConfirm({
-                  title: `Delete #${c.name}?`,
-                  description: "Messages in this channel will be permanently removed.",
-                  confirmLabel: "Delete channel",
-                  destructive: true,
-                  run: async () => {
-                    await api(`/guilds/${guild.id}/channels/${c.id}`, "DELETE");
-                    toast("Channel deleted");
-                  },
-                })
-              }
-            >
-              <Trash2 size={13} strokeWidth={1.8} />
-            </button>
           </div>
         )}
       </div>
@@ -2558,6 +2588,7 @@ export function Shell({
 
   const renderVoiceChannel = (c: Channel) => {
     const inside = byChannel.get(c.id) ?? [];
+    const joining = joiningChannel === c.id;
     const here = v.channel?.id === c.id && v.nodeId === (guild?._nodeId ?? activeNodeId) && v.status !== "idle";
     const isAfk = guild?.afk_channel_id === c.id;
     const unread = unreadChannels[c.id] ?? 0;
@@ -2671,9 +2702,11 @@ export function Shell({
           <button
             type="button"
             className="chan-btn"
+            aria-busy={joining || undefined}
+            disabled={joining && !here}
             onClick={() => (here ? (setGuildView("voice"), setMobileNav(false)) : openVoice(c))}
           >
-            {c.is_private || c.has_password ? <Lock size={14} aria-label={c.is_private ? "Private channel" : "Password required"} /> : <Volume2 size={16} strokeWidth={1.8} />}
+            {joining ? <Spinner size={15} /> : c.is_private || c.has_password ? <Lock size={14} aria-label={c.is_private ? "Private channel" : "Password required"} /> : <Volume2 size={16} strokeWidth={1.8} />}
             <span className="nav-label">{c.name}</span>
             {isAfk && <span className="chan-mini-tag">AFK</span>}
             {c.user_limit && c.user_limit > 0 ? (
@@ -2685,7 +2718,7 @@ export function Shell({
               <span className="unread-dot" aria-label={`${unread} unread`} />
             ) : null}
           </button>
-          {allowInvite && <div className="chan-acts">{inviteButton(c)}</div>}
+          <div className="chan-acts">{inviteButton(c)}</div>
           <div className="chan-acts">
             <button
               type="button"
@@ -2696,36 +2729,14 @@ export function Shell({
               <MessageSquare size={13} strokeWidth={1.8} />
             </button>
             {canManageChannels && guild && (
-              <>
-                <button
-                  type="button"
-                  title="Voice settings & permissions"
-                  aria-label={`Settings for ${c.name}`}
-                  onClick={() => setEditingChannel(c)}
-                >
-                  <SlidersHorizontal size={13} strokeWidth={1.8} />
-                </button>
-                <button
-                  type="button"
-                  className="danger"
-                  title="Delete channel"
-                  aria-label={`Delete ${c.name}`}
-                  onClick={() =>
-                    setConfirm({
-                      title: `Delete ${c.name}?`,
-                      description: "This voice channel will be permanently removed.",
-                      confirmLabel: "Delete channel",
-                      destructive: true,
-                      run: async () => {
-                        await api(`/guilds/${guild.id}/channels/${c.id}`, "DELETE");
-                        toast("Channel deleted");
-                      },
-                    })
-                  }
-                >
-                  <Trash2 size={13} strokeWidth={1.8} />
-                </button>
-              </>
+              <button
+                type="button"
+                title="Voice settings & permissions"
+                aria-label={`Settings for ${c.name}`}
+                onClick={() => setEditingChannel(c)}
+              >
+                <SlidersHorizontal size={13} strokeWidth={1.8} />
+              </button>
             )}
           </div>
         </div>
@@ -2770,7 +2781,7 @@ export function Shell({
                   profileLinkItem(p.user_id),
                 ];
                 if (mem && canNickname && canActOn(mem)) {
-                  ctx.push({ label: "Set Nickname", onSelect: () => editNickname(mem) });
+                  ctx.push({ label: "Set Nickname", icon: <UserPen size={14} strokeWidth={1.8} />, onSelect: () => editNickname(mem) });
                 }
                 if (!isSelf) {
                   if (canPokeGuild) {
@@ -2880,6 +2891,33 @@ export function Shell({
 
   const uncatText = textChannels.filter((c) => !c.category_id || !validCatIds.has(c.category_id));
   const uncatVoice = voiceChannels.filter((c) => !c.category_id || !validCatIds.has(c.category_id));
+
+  const selfPeer = v.peers.find(peer => peer.isLocal);
+  const expandedTrack = previewKind && selfPeer?.[previewKind];
+  const showingPreview = section === "guild" && guildView === "voice" && !!expandedTrack;
+  function expandPreview(kind: PreviewKind) {
+    if (!v.channel || !selfPeer?.[kind]) return;
+    selectGuild(v.channel.guild_id, v.nodeId ?? undefined);
+    setGuildView("voice");
+    setVoiceChatOpen(false);
+    setPreviewKind(kind);
+  }
+  const securityButton = (
+    <Button
+      size="sm"
+      variant="ghost"
+      icon={<Lock size={15} strokeWidth={2} style={{ color: "#23a55a" }} />}
+      title="Encryption details and keys"
+      aria-label="Encryption details and keys"
+      onClick={() => setDialog("security")}
+    />
+  );
+  const privateChat = section !== "home" ? null
+    : homeTab === "group" && activeGroup ? { id: "gdm:" + activeGroup.id, name: activeGroup.name }
+    : homeTab === "dm" && dmPeer ? dmPeer.id === user.id
+      ? { id: "saved:" + user.id, name: "Saved Messages" }
+      : { id: dmGroupIdFor(user.id, dmPeer.id), name: "@" + dmPeer.username }
+    : null;
 
   return (
     <div className={"shell" + (mobileNav ? " mobile-nav-open" : "")} onClickCapture={e => {
@@ -3060,11 +3098,6 @@ export function Shell({
                     <img className="rail-icon" src={gIcon} alt={g.name} />
                   ) : (
                     g.name.slice(0, 2).toUpperCase()
-                  )}
-                  {g.is_encrypted && (
-                    <span className="rail-e2ee-pill" title="Post-Quantum End-to-End Encrypted">
-                      <Lock size={9} strokeWidth={2.5} />
-                    </span>
                   )}
                   {showNodeTag && nodeTag && (
                     <span className={"rail-node-pill" + (gOffline ? " off" : "")}>{nodeTag}</span>
@@ -3255,7 +3288,7 @@ export function Shell({
                     <div className="dm-meta">
                       <span className="nav-label">{grp.name}</span>
                       <small className="dm-sub">
-                        {grp.members.length} members{grp.is_encrypted ? " · PQ-E2EE" : ""}
+                        {grp.members.length} members
                       </small>
                     </div>
                     {unread > 0 && <span className="badge">{unread > 99 ? "99+" : unread}</span>}
@@ -3563,14 +3596,11 @@ export function Shell({
                       : v.serverMuted
                         ? "Server Muted"
                         : v.status === "connected"
-                          ? v.e2eeActive
-                            ? "Voice Connected (PQ-E2EE)"
-                            : "Voice Connected"
-                          : "Connecting…"}
+                          ? "Voice Connected"
+                          : <><Spinner size={12} /> Connecting</>}
                   </b>
                   <small>
                     {v.channel.name}
-                    {v.e2eeActive && v.e2eeEpoch ? ` · Epoch #${v.e2eeEpoch}` : ""}
                   </small>
                 </div>
               </button>
@@ -3578,12 +3608,13 @@ export function Shell({
             <div className="dock-btns">
               <Button
                 size="sm"
+                loading={v.cameraBusy}
                 variant={v.cameraOn ? "primary" : "ghost"}
                 icon={<Video size={15} strokeWidth={1.8} />}
                 title={(v.cameraOn ? "Camera settings" : "Turn on camera") + shortcutHint("camera")}
                 aria-label={v.cameraOn ? "Camera settings" : "Turn on camera"}
                 aria-expanded={v.cameraOn ? !!camMenuAnchor : undefined}
-                disabled={v.audioOnly}
+                disabled={v.audioOnly || v.status !== "connected"}
                 onClick={(e) => {
                   if (v.cameraOn) setCamMenuAnchor((cur) => (cur ? null : e.currentTarget));
                   else void voice.toggleCamera();
@@ -3599,12 +3630,13 @@ export function Shell({
               )}
               <Button
                 size="sm"
+                loading={v.shareBusy || streamPickerOpen}
                 variant={v.sharing ? "primary" : "ghost"}
                 icon={<Monitor size={15} strokeWidth={1.8} />}
                 title={v.sharing ? "Stream settings" : "Share screen (choose quality & audio)"}
                 aria-label={v.sharing ? "Stream settings" : "Share screen"}
                 aria-expanded={v.sharing ? !!streamMenuAnchor : undefined}
-                disabled={v.audioOnly || (!v.sharing && !v.canSpeak)}
+                disabled={v.status !== "connected" || v.audioOnly || (!v.sharing && !v.canSpeak)}
                 onClick={(e) => {
                   if (v.sharing) setStreamMenuAnchor((cur) => (cur ? null : e.currentTarget));
                   else setStreamPickerOpen(true);
@@ -3624,7 +3656,7 @@ export function Shell({
               <Button
                 size="sm"
                 variant="ghost"
-                icon={<Music size={15} strokeWidth={1.8} />}
+                icon={<AudioLines size={15} strokeWidth={1.8} />}
                 title="Soundboard"
                 aria-label="Open soundboard"
                 onClick={() => setSoundboardOpen(true)}
@@ -3643,7 +3675,7 @@ export function Shell({
                 icon={<PhoneOff size={15} strokeWidth={1.8} />}
                 title={"Disconnect" + shortcutHint("leave")}
                 aria-label="Disconnect from voice"
-                onClick={() => void voice.leave()}
+                onClick={() => voice.leave()}
               />
             </div>
           </div>
@@ -3715,7 +3747,7 @@ export function Shell({
             <div className="user-meta">
               <b>{user.username}</b>
               {conn !== "open" ? (
-                <small>Reconnecting…</small>
+                <small><Spinner size={11} /> Reconnecting</small>
               ) : act.current ? (
                 <small className="game-line">
                   <img className="game-mini-ico" src={gameIconUrl(act.current.game_id)} alt="" />
@@ -3772,7 +3804,7 @@ export function Shell({
         <NotificationMessage.Provider value={notificationMessage}>
         <UploadLimit.Provider value={instancePolicy?.settings.max_upload_mb ?? null}>
         <LinkDirectory.Provider value={linkDirectory}>
-        <MessageReferences people={referencePeople} guildMembers={inGuildChat ? members : undefined}
+        <MessageReferences people={referencePeople} guildMembers={audienceMembers}
           channels={inGuildChat ? channels : undefined} roles={inGuildChat ? roles : undefined}
           onProfile={openProfileFor} onChannel={setDestination}>
         <GuildAvatars.Provider value={section === "guild" && loadedGuild === guildId ? guildAvatars : null}>
@@ -3794,6 +3826,7 @@ export function Shell({
                 </div>
                 <div className="head-actions">
                   {activeNodeId && <NotificationMenu nodeId={activeNodeId} scope="group" target={activeGroup.id} />}
+                  {securityButton}
                   <Button
                     size="sm"
                     variant="ghost"
@@ -3867,7 +3900,6 @@ export function Shell({
                   searchOpen={searchOpen}
                   onSetSearchOpen={setSearchOpen}
                   onOpenProfile={openProfileFor}
-                  onOpenSecurity={() => setDialog("security")}
                 />
               </ErrorBoundary>
             </>
@@ -3907,6 +3939,7 @@ export function Shell({
                 </div>
                 <div className="head-actions">
                   {activeNodeId && dmPeer.id !== user.id && activeDmFriend && <NotificationMenu nodeId={activeNodeId} scope="dm" target={dmPeer.id} />}
+                  {securityButton}
                   {dmPeer.id !== user.id && activeDmFriend && (
                     <>
                       <Button
@@ -3915,7 +3948,7 @@ export function Shell({
                         icon={<Phone size={15} strokeWidth={1.8} />}
                         title={`Voice call ${dmPeer.username}`}
                         aria-label={`Voice call ${dmPeer.username}`}
-                        onClick={() => void callEngine.start(dmPeer.id, dmPeer.username, activeDmFriend.avatar_updated_at, false)}
+                        onClick={() => callEngine.start(dmPeer.id, dmPeer.username, activeDmFriend.avatar_updated_at, false)}
                       />
                       <Button
                         size="sm"
@@ -3923,7 +3956,7 @@ export function Shell({
                         icon={<Video size={15} strokeWidth={1.8} />}
                         title={`Video call ${dmPeer.username}`}
                         aria-label={`Video call ${dmPeer.username}`}
-                        onClick={() => void callEngine.start(dmPeer.id, dmPeer.username, activeDmFriend.avatar_updated_at, true)}
+                        onClick={() => callEngine.start(dmPeer.id, dmPeer.username, activeDmFriend.avatar_updated_at, true)}
                       />
                     </>
                   )}
@@ -3940,7 +3973,7 @@ export function Shell({
                       size="sm"
                       variant="primary"
                       icon={<MonitorUp size={15} strokeWidth={1.8} />}
-                      onClick={() => void remote.request(activeDmFriend.id, activeDmFriend.username)}
+                      onClick={() => remote.request(activeDmFriend.id, activeDmFriend.username)}
                     >
                       Ask to Remote Desktop
                     </Button>
@@ -3960,7 +3993,6 @@ export function Shell({
                   searchOpen={searchOpen}
                   onSetSearchOpen={setSearchOpen}
                   onOpenProfile={openProfileFor}
-                  onOpenSecurity={() => setDialog("security")}
                 />
               </ErrorBoundary>
             </>
@@ -3986,12 +4018,17 @@ export function Shell({
         ) : guildView === "voice" && v.channel ? (
           <div className="voice-split">
             <VoiceView
+              preview={showingPreview && previewKind && expandedTrack ? { kind: previewKind, track: expandedTrack } : undefined}
+              onClosePreview={() => setPreviewKind(null)}
               onOpenMenu={() => setMobileNav(true)}
               voiceChannels={voiceChannels}
               presence={presence}
               members={members}
               myPerms={editableGuild ? myPerms : 0}
               chatOpen={voiceChatOpen}
+              securityButton={v.e2eeActive && securityButton}
+              onInvite={guild && v.channel.guild_id === guild.id && v.nodeId === activeNodeId
+                ? () => setInviteTarget({ channel: v.channel! }) : undefined}
               chatUnread={(mentionChannels[v.channel.id] ?? 0) || (unreadChannels[v.channel.id] ?? 0)}
               onToggleChat={() => { setVoiceChatOpen(o => !o); setSearchOpen(false); setActiveThread(null); }}
               onModerate={moderateVoice}
@@ -3999,12 +4036,14 @@ export function Shell({
               onOpenSoundboard={() => setSoundboardOpen(true)}
               onOpenMusic={() => setBotAppsTab("player")}
               onOpenWhisper={() => setWhisperOpen(true)}
+              pickingStream={streamPickerOpen}
               onOpenStreamPicker={() => setStreamPickerOpen(true)}
             />
             {voiceChatOpen && (
               <aside className="voice-chat-pane" aria-label="Voice channel text chat">
                 <header className="voice-chat-head">
                   {activeNodeId && <NotificationMenu nodeId={activeNodeId} scope="channel" target={v.channel.id} />}
+                  {v.e2eeActive && securityButton}
                   <div className="voice-chat-title">
                     <MessageSquare size={15} strokeWidth={1.9} />
                     <b>{v.channel.name}</b>
@@ -4084,9 +4123,11 @@ export function Shell({
               </div>
               <div className="head-actions">
                 {activeNodeId && <NotificationMenu nodeId={activeNodeId} scope="channel" target={textChannel.id} />}
+                {guild?.is_encrypted && securityButton}
                 {textChannel.kind === "voice" && (
                   <Button
                     size="sm"
+                    loading={joiningChannel === textChannel.id}
                     variant={v.channel?.id === textChannel.id && v.status !== "idle" ? "secondary" : "primary"}
                     icon={<Volume2 size={14} strokeWidth={1.8} />}
                     onClick={() =>
@@ -4096,18 +4137,6 @@ export function Shell({
                     }
                   >
                     {v.channel?.id === textChannel.id && v.status !== "idle" ? "Open Voice Room" : "Join Voice"}
-                  </Button>
-                )}
-                {guild?.is_encrypted && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    icon={<Lock size={15} strokeWidth={2} style={{ color: "#23a55a" }} />}
-                    title="Post-Quantum E2EE Security, Safety Numbers & Device Approvals"
-                    aria-label="PQ-E2EE Security"
-                    onClick={() => setDialog("security")}
-                  >
-                    PQ-E2EE
                   </Button>
                 )}
                 <Button
@@ -4225,8 +4254,8 @@ export function Shell({
         </NotificationMessage.Provider>
       </main>
 
-      {inviteTarget && guild && allowInvite && (
-        <InviteDialog guild={guild} channel={inviteTarget.channel} friends={sortedFriends} onClose={() => setInviteTarget(null)} />
+      {inviteTarget && guild && (allowInvite || inviteTarget.channel) && (
+        <InviteDialog membersOnly={!allowInvite} guild={guild} channel={inviteTarget.channel} friends={sortedFriends} onClose={() => setInviteTarget(null)} />
       )}
       <GuildDialog
         inviteInput={inviteInput}
@@ -4265,11 +4294,14 @@ export function Shell({
         }}
       />
       <E2eeSecurityModal
+        key={privateChat?.id ?? guild?.id}
         open={dialog === "security"}
         onClose={() => setDialog(null)}
-        nodeId={guild?._nodeId ?? activeNodeId ?? ""}
-        guild={guild}
-        channel={textChannel}
+        nodeId={(privateChat ? activeNodeId : guild?._nodeId ?? activeNodeId) ?? ""}
+        guild={privateChat ? null : guild}
+        channel={privateChat ? null : guildView === "voice" && v.channel ? v.channel : textChannel}
+        privateChat={privateChat}
+        voiceEpoch={v.e2eeActive ? v.e2eeEpoch : null}
         allTextChannelIds={channels.flatMap((c) => c.kind === "voice" ? [c.id, "voice:" + c.id] : [c.id])}
         canManage={guild?.owner_id === user.id}
         selfUserId={user.id}
@@ -4549,6 +4581,12 @@ export function Shell({
           setDmGroups((prev) => prev.map((x) => (x.id === grp.id ? grp : x)));
         }}
       />
+      {v.status === "connected" && !showingPreview && <SelfPreview camera={selfPeer?.camera} screen={selfPeer?.screen}
+        viewers={selfPeer?.viewers.map(viewer => viewer.name) ?? []} cameraViewers={v.cameraViewers}
+        onOpen={expandPreview}
+        onSettings={(kind, anchor) => kind === "camera" ? setCamMenuAnchor(anchor) : setStreamMenuAnchor(anchor)}
+        cameraBusy={v.cameraBusy} shareBusy={v.shareBusy}
+        stopCamera={stopCamera} stopShare={stopShare} />}
       <CallLayer />
       <RemoteLayer />
     </div>
@@ -4642,13 +4680,6 @@ function CreateGroupDmModal({
               })}
             </div>
           )}
-        </div>
-        <div className="set-toggle">
-          <div>
-            <div className="set-title">Post-Quantum End-to-End Encryption</div>
-            <div className="set-hint">Encrypt group messages &amp; files with X-Wing (ML-KEM-768 + X25519).</div>
-          </div>
-          <Lock size={16} aria-label="Encryption required" />
         </div>
         <div className="ui-dialog-actions">
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
@@ -5051,22 +5082,9 @@ function GuildDialog({
               <Input id="gname" placeholder="e.g. Squad IR, EU Gaming, Private" value={name} onValueChange={setName} disabled={!canCreate} autoFocus />
             </div>
 
-            <div className="e2ee-toggle-card on">
-              <div className="e2ee-toggle-body">
-                <div className="e2ee-toggle-title">
-                  <Lock size={14} strokeWidth={2.2} />
-                  <strong>Post-Quantum End-to-End Encryption (PQ-E2EE)</strong>
-                </div>
-                <small>
-                  Encrypts messages, files &amp; voice on members' devices using X-Wing (ML-KEM-768 + X25519) &amp;
-                  AES-256-GCM. Encryption is required. New devices need approval.
-                </small>
-              </div>
-            </div>
-
             {encrypted && (
               <div className="field">
-                <label>New Member Key Admission (SSH Attack Defense)</label>
+                <label>New device approval</label>
                 <Select
                   aria-label="Key admission policy"
                   value={admissionMode}
@@ -5083,9 +5101,7 @@ function GuildDialog({
               {effectiveNode?.status === "offline"
                 ? "Selected Node Offline"
                 : canCreate
-                  ? encrypted
-                    ? "Create Encrypted Server"
-                    : "Create Server"
+                  ? "Create Server"
                   : "Creation Restricted"}
             </Button>
           </form>
