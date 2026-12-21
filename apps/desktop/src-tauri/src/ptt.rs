@@ -486,7 +486,7 @@ mod fallback {
     /// Linux has no non-destructive key-state API; all action shortcuts go through
     /// `tauri-plugin-global-shortcut` instead.
     #[derive(Default)]
-    pub struct ActionMonitor;
+    pub struct ActionMonitor {}
 
     impl ActionMonitor {
         pub fn set(
