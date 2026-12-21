@@ -144,16 +144,6 @@ import { Button, ConfirmDialog, DropdownMenu, Input, type MenuItem, Modal, Segme
 
 const EMPTY_FRIENDS: FriendsResponse = { friends: [], incoming: [], outgoing: [], blocked: [] };
 
-// Voice shortcuts can arrive from the page (focused) or from the desktop key monitor
-// (background). Drop a duplicate of the same action so one press never toggles twice.
-let lastHotkey = { action: "", at: 0 };
-function claimHotkey(action: string) {
-  const now = performance.now();
-  if (lastHotkey.action === action && now - lastHotkey.at < 250) return false;
-  lastHotkey = { action, at: now };
-  return true;
-}
-
 function mentionsAccount(message: Message, user: User) {
   if (message.encryption_version === 1) return false;
   return message.mentions_everyone || (message.mentioned_user_ids?.includes(user.id) ?? mentionsUser(message.content, user.username));
@@ -387,15 +377,20 @@ export function Shell({
   const callSnap = useCall();
   const hotkeys = useHotkeys();
   const shortcutHint = (action: Action) => hotkeys[action] ? " (" + describe(hotkeys[action]) + ")" : "";
+  // OS-registered actions arrive via global-action even in the foreground.
+  // Polled actions only arrive in the background, so keep their DOM handler.
+  const registeredActions = useRef(new Set<string>());
   // D07: Register configured global shortcuts at desktop startup and whenever hotkeys change.
   useEffect(() => {
     const bridge = tauri();
     if (!bridge) return;
     let cancelled = false;
     void bridge.core
-      .invoke<string[]>("global_hotkeys_sync", { bindings: hotkeys })
-      .then((failed) => {
-        if (!cancelled && failed?.length) console.warn("Could not register global shortcuts:", failed);
+      .invoke<{ registered: string[]; failed: string[] }>("global_hotkeys_sync", { bindings: hotkeys })
+      .then(({ registered, failed }) => {
+        if (cancelled) return;
+        registeredActions.current = new Set(registered);
+        if (failed.length) toast("Could not register global shortcuts: " + failed.join(", "));
       })
       .catch(() => {});
     return () => { cancelled = true; };
@@ -414,15 +409,14 @@ export function Shell({
       const direct = callEngine.getSnapshot().active;
       if ((!direct && !voice.getSnapshot().channel) || document.querySelector('.ui-backdrop, .lightbox, .mini-profile, [role="menu"]')) return;
       e.preventDefault();
-      if (!claimHotkey(action)) return;
+      if (registeredActions.current.has(action)) return;
       switch (action) {
-        case "mute": void voice.toggleMute(); break;
-        case "deafen": void voice.toggleDeafen(); break;
+        case "mute": void (direct ? callEngine.toggleMute() : voice.toggleMute()); break;
+        case "deafen": void (direct ? callEngine.toggleDeafen() : voice.toggleDeafen()); break;
         case "camera": void (direct ? callEngine.toggleCamera() : voice.toggleCamera()); break;
         case "leave": void (direct ? callEngine.end() : voice.leave()); break;
         default: return;
       }
-      e.preventDefault();
     }
     window.addEventListener("keydown", hotkey);
     return () => window.removeEventListener("keydown", hotkey);
@@ -1618,7 +1612,7 @@ export function Shell({
       .listen("global-action", (ev) => {
         if (cancelled) return;
         const act = ev.payload;
-        if (typeof act !== "string" || !claimHotkey(act)) return;
+        if (typeof act !== "string" || (document.hasFocus() && document.querySelector('.ui-backdrop, .lightbox, .mini-profile, [role="menu"]'))) return;
         if (act === "mute") {
           if (callEngine.getSnapshot().active) void callEngine.toggleMute();
           else if (voice.getSnapshot().status !== "idle") void voice.toggleMute();

@@ -479,12 +479,18 @@ pub(crate) fn parse_global_shortcut(binding: &str) -> Option<Shortcut> {
     Some(Shortcut::new((!mods.is_empty()).then_some(mods), code))
 }
 
+#[derive(serde::Serialize)]
+struct HotkeySync {
+    registered: Vec<String>,
+    failed: Vec<String>,
+}
+
 #[tauri::command]
 fn global_hotkeys_sync(
     app: AppHandle,
     managed: State<'_, ManagedHotkeys>,
     bindings: HashMap<String, String>,
-) -> Result<Vec<String>, String> {
+) -> Result<HotkeySync, String> {
     let gs = app.global_shortcut();
     let mut prev = managed.0.lock().unwrap_or_else(|e| e.into_inner());
     for sc in prev.drain(..) {
@@ -503,6 +509,7 @@ fn global_hotkeys_sync(
         .collect();
     let rest = app.state::<ptt::ActionMonitor>().set(app.clone(), wanted);
 
+    let mut registered = Vec::new();
     let mut failed = Vec::new();
     for (action, binding) in rest {
         let Some(shortcut) = parse_global_shortcut(&binding) else {
@@ -521,10 +528,11 @@ fn global_hotkeys_sync(
         {
             failed.push(format!("{action}:{binding}"));
         } else {
+            registered.push(action);
             prev.push(shortcut);
         }
     }
-    Ok(failed)
+    Ok(HotkeySync { registered, failed })
 }
 
 /// Opens an already-validated URI (`http://`, `https://`, `ms-settings:`, or `x-apple.systempreferences:`)

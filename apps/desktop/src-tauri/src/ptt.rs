@@ -52,14 +52,16 @@ mod poll {
                     .all(|&(left, right)| is_key_down(left) || is_key_down(right))
         }
 
-        /// Like `held`, but modifiers that are not part of the binding must be released, so
-        /// `Ctrl+M` does not also trigger a plain `M` binding.
-        fn held_exact(self, all_mods: &[Option<(i32, i32)>; 4]) -> bool {
-            is_key_down(self.key)
-                && all_mods.iter().zip(self.modifiers.iter()).all(|(codes, wanted)| {
-                    let down = codes.is_some_and(|(l, r)| is_key_down(l) || is_key_down(r));
-                    down == wanted.is_some()
-                })
+        fn pressed(
+            self,
+            was_down: &mut bool,
+            down: bool,
+            modifiers: impl FnOnce() -> [bool; 4],
+        ) -> bool {
+            // Only a new primary key press can trigger an action. Releasing Ctrl
+            // while holding Ctrl+M must never activate the plain M shortcut.
+            let previous = std::mem::replace(was_down, down);
+            down && !previous && self.modifiers.map(|key| key.is_some()) == modifiers()
         }
     }
 
@@ -155,19 +157,18 @@ mod poll {
                     bindings = guard.bindings.clone();
                     app = guard.app.clone();
                     // Keys already held when bindings change must be released first.
-                    down = bindings.iter().map(|(_, b)| b.held_exact(&all_mods)).collect();
+                    down = bindings.iter().map(|(_, b)| is_key_down(b.key)).collect();
                 }
             }
 
             for (i, (action, binding)) in bindings.iter().enumerate() {
-                let now = binding.held_exact(&all_mods);
-                if now
-                    && !down[i]
-                    && let Some(a) = app.as_ref().filter(|a| !main_window_focused(a))
+                if binding.pressed(&mut down[i], is_key_down(binding.key), || {
+                    all_mods
+                        .map(|codes| codes.is_some_and(|(l, r)| is_key_down(l) || is_key_down(r)))
+                }) && let Some(a) = app.as_ref().filter(|a| !main_window_focused(a))
                 {
                     let _ = a.emit("global-action", action);
                 }
-                down[i] = now;
             }
             std::thread::sleep(Duration::from_millis(15));
         }
@@ -435,6 +436,23 @@ mod poll {
     #[cfg(test)]
     mod tests {
         use super::os_keycode;
+
+        #[test]
+        fn shortcuts_require_a_new_primary_press() {
+            let plain = super::Binding::parse("KeyM").unwrap();
+            let ctrl = super::Binding::parse("Ctrl+KeyM").unwrap();
+            let mut plain_down = false;
+            let mut ctrl_down = false;
+            let held = || [true, false, false, false];
+            let released = || [false; 4];
+            assert!(ctrl.pressed(&mut ctrl_down, true, held));
+            assert!(!plain.pressed(&mut plain_down, true, held));
+            assert!(!plain.pressed(&mut plain_down, true, released));
+            assert!(!ctrl.pressed(&mut ctrl_down, true, released));
+            assert!(!ctrl.pressed(&mut ctrl_down, true, held));
+            assert!(!plain.pressed(&mut plain_down, false, released));
+            assert!(plain.pressed(&mut plain_down, true, released));
+        }
 
         #[test]
         fn maps_common_ptt_codes() {

@@ -24,19 +24,6 @@ export function KeybindSettings({ pttOnly = false }: { pttOnly?: boolean }) {
   }, []);
 
   useEffect(() => {
-    const bridge = tauri();
-    if (!bridge) return;
-    void bridge.core
-      .invoke<string[]>("global_hotkeys_sync", { bindings: s.hotkeys })
-      .then((failed) => {
-        if (failed && failed.length > 0) {
-          setError(`Could not register global shortcut(s): ${failed.join(", ")}`);
-        }
-      })
-      .catch(() => {});
-  }, [s.hotkeys]);
-
-  useEffect(() => {
     if (!target) return;
     const action = target;
     let pending: { code: string; value: string } | null = null;
