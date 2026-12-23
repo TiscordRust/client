@@ -461,6 +461,7 @@ export interface VaultKdfParams {
   t_cost: number;
   p_cost: number;
   salt_b64: string;
+  auto_password?: boolean;
 }
 
 export interface EncryptedVault {

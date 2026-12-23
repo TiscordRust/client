@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { formatElapsed, useActivity } from "../lib/activity";
 import { api, type BotAccount, gameIconUrl, type Guild, uploadAvatar, uploadUserBanner, type User, userBannerUrl } from "../lib/api";
 import { readTheme, type ThemeFont } from "../lib/appearance";
+import { e2eeManager } from "../lib/crypto/e2eeManager";
 import { nodeManager, useNodes } from "../lib/nodes";
 import { disablePush, enablePush, installWebApp, isInstalled, pushEnabled, supportsPush } from "../lib/pwa";
 import { getServer, isDesktop, tauri } from "../lib/session";
@@ -1507,6 +1508,8 @@ function PasswordSettings({ onLogout }: { onLogout: () => void }) {
           const active = nodeManager.getActiveNode();
           if (active) nodeManager.setNodeAuth(active.id, res.token, active.user);
         }
+        const activeId = nodeManager.getActiveNodeId();
+        if (activeId) void e2eeManager.updateAutoPasswordVault(activeId, next);
         setCurrent("");
         setNext("");
         setConfirm("");

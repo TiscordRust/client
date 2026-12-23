@@ -113,6 +113,11 @@ export function AuthScreen({
         return;
       }
       const r = await api<AuthResult>(`/auth/${mode}`, "POST", { username: username.trim(), password });
+      const activeId = nodeManager.getActiveNodeId();
+      if (activeId) {
+        nodeManager.setNodeAuth(activeId, r.token, r.user);
+        await e2eeManager.syncPasswordVaultOnLogin(activeId, password).catch(() => {});
+      }
       onAuthed(r);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");

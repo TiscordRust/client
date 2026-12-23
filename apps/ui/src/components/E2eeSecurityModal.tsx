@@ -72,6 +72,7 @@ export function E2eeSecurityModal({
   const [restoreInput, setRestoreInput] = useState("");
   const [ticket, setTicket] = useState("");
   const [vaultBusy, setVaultBusy] = useState(false);
+  const [confirmResetIdentity, setConfirmResetIdentity] = useState(false);
 
   const groupId = privateChat?.id ?? channel?.id;
   const groupState = groupId ? e2eeManager.getGroupState(nodeId, groupId) : null;
@@ -209,10 +210,29 @@ export function E2eeSecurityModal({
     setVaultBusy(true);
     try {
       await e2eeManager.restoreVaultFromNode(nodeId, restoreInput.trim());
+      await e2eeManager.ensureDeviceRegistered(nodeId).catch(() => {});
       setRestoreInput("");
       toast("Identity & device keys restored from Recovery Vault!");
+      await loadMyDevices();
     } catch (e) {
       toast(e instanceof Error ? e.message : "Restore failed — check your Recovery Key", "error");
+    } finally {
+      setVaultBusy(false);
+    }
+  }
+
+  async function resetIdentity() {
+    setVaultBusy(true);
+    try {
+      await e2eeManager.resetIdentityOnNode(nodeId);
+      setConfirmResetIdentity(false);
+      toast("Cryptographic identity reset and linked to this device!");
+      await loadMyDevices();
+      if (guild?.is_encrypted) {
+        await loadDirectory();
+      }
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Failed to reset identity", "error");
     } finally {
       setVaultBusy(false);
     }
@@ -582,6 +602,29 @@ export function E2eeSecurityModal({
                 <Button size="sm" variant="secondary" loading={vaultBusy} disabled={!restoreInput.trim()} onClick={() => void restoreVault()}>
                   Restore
                 </Button>
+              </div>
+            </div>
+
+            <div className="node-card">
+              <strong>Reset Identity on This Device</strong>
+              <p className="set-hint">
+                Lost access to your old device or Recovery Key? Resetting replaces the cryptographic identity linked to your account with this device&apos;s key and revokes older devices so you can send messages and join voice again.
+              </p>
+              <div className="node-card-actions">
+                {confirmResetIdentity ? (
+                  <>
+                    <Button size="sm" variant="danger" loading={vaultBusy} onClick={() => void resetIdentity()}>
+                      Confirm Identity Reset
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setConfirmResetIdentity(false)}>
+                      Cancel
+                    </Button>
+                  </>
+                ) : (
+                  <Button size="sm" variant="danger" onClick={() => setConfirmResetIdentity(true)}>
+                    Reset Cryptographic Identity
+                  </Button>
+                )}
               </div>
             </div>
           </div>

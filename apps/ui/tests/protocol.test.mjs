@@ -246,6 +246,59 @@ test("signed device admission, epoch binding, encrypted edits and offline recove
   const recovered = await keys.authenticateNodeWithKey(nid);
   assert.equal(recovered.user.id,alice.user.id);
   assert.notEqual((await keys.ensureIdentity(nid)).deviceId,a.deviceId);
+
+  // Auto-password vault restores the exact same identity on a new device,
+  // and legacy users with no vault automatically recover if local keys are lost.
+  const autoGuild = await request("/guilds","POST",{name:"Auto recover",is_encrypted:true,e2ee_admission_mode:"auto"});
+  const autoChans = await request("/guilds/"+autoGuild.id+"/channels");
+  const autoText = autoChans.find(ch => ch.kind === "text").id;
+  const autoVoice = autoChans.find(ch => ch.kind === "voice").id;
+  const carolPw = "CarolPass!2026";
+  const carol = await request("/auth/register","POST",{username:"carol_auto",password:carolPw});
+  keys.clearSession(nid);
+  nodes.setNodeAuth(nid,carol.token,carol.user);
+  nodes.setCachedGuilds(nid,[autoGuild]);
+  await keys.syncPasswordVaultOnLogin(nid, carolPw);
+  const carolId1 = await keys.ensureIdentity(nid);
+  await request("/guilds/join","POST",{code:autoGuild.invite_code});
+  const sent1 = await request("/channels/"+autoText+"/messages","POST",
+    await keys.encryptPayloadForGroup(nid,autoText,"text",{v:1,text:"from device 1"},autoGuild.id));
+  assert.equal(sent1.encryption_version, 1);
+
+  // Simulate logging in on a brand new device (wiped localStorage): password vault restores same identity.
+  const freshStorage = storage();
+  Object.defineProperty(globalThis, "localStorage", { value: freshStorage, configurable: true });
+  keys.clearSession(nid);
+  nodes.setNodeAuth(nid,carol.token,carol.user);
+  nodes.setCachedGuilds(nid,[autoGuild]);
+  await keys.syncPasswordVaultOnLogin(nid, carolPw);
+  const carolId2 = await keys.ensureIdentity(nid);
+  assert.equal(carolId2.identityPublicB64, carolId1.identityPublicB64);
+  assert.notEqual(carolId2.deviceId, carolId1.deviceId);
+
+  // Simulate a legacy user whose local keys were lost and who has NO vault on the server.
+  const davePw = "DaveLegacy!2026";
+  const dave = await request("/auth/register","POST",{username:"dave_legacy",password:davePw});
+  keys.clearSession(nid);
+  nodes.setNodeAuth(nid,dave.token,dave.user);
+  nodes.setCachedGuilds(nid,[autoGuild]);
+  await keys.ensureDeviceRegistered(nid, dave.user.id); // links identity without creating a vault
+  const daveId1 = await keys.ensureIdentity(nid);
+  await request("/guilds/join","POST",{code:autoGuild.invite_code});
+
+  // Wipe localStorage (simulating update/reinstall) -> ensureDeviceRegistered auto-resets orphaned identity!
+  Object.defineProperty(globalThis, "localStorage", { value: storage(), configurable: true });
+  keys.clearSession(nid);
+  nodes.setNodeAuth(nid,dave.token,dave.user);
+  nodes.setCachedGuilds(nid,[autoGuild]);
+  await keys.ensureDeviceRegistered(nid, dave.user.id);
+  const daveId2 = await keys.ensureIdentity(nid);
+  assert.notEqual(daveId2.identityPublicB64, daveId1.identityPublicB64);
+  const daveMsg = await request("/channels/"+autoText+"/messages","POST",
+    await keys.encryptPayloadForGroup(nid,autoText,"text",{v:1,text:"back after update"},autoGuild.id));
+  assert.equal(daveMsg.encryption_version, 1);
+  const daveVoice = await keys.deriveVoiceKeysForChannel(nid,autoVoice,autoGuild.id,[dave.user.id]);
+  assert.ok(daveVoice && daveVoice.keys.has(dave.user.id));
 });
 
 test("mirrors come only from the primary and must match both pinned identities", async () => {

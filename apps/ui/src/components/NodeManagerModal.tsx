@@ -1,6 +1,7 @@
 import { ArrowRightLeft, Check, Globe, KeyRound, LogIn, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { type AuthResult, nodeApi } from "../lib/api";
+import { e2eeManager } from "../lib/crypto/e2eeManager";
 import { hostLabelOf, type NodeConnStatus, nodeManager, type NodeState, useNodes } from "../lib/nodes";
 import { toast } from "../lib/toast";
 import { Avatar } from "./Avatar";
@@ -64,6 +65,7 @@ export function NodeManagerModal({
         password,
       });
       nodeManager.setNodeAuth(authNode.id, res.token, res.user);
+      await e2eeManager.syncPasswordVaultOnLogin(authNode.id, password).catch(() => {});
       setUsername("");
       setPassword("");
       setAuthNodeId(null);
