@@ -158,8 +158,66 @@ pub struct ProcessLoopback {
     worker: Option<JoinHandle<()>>,
 }
 
+/// Finds the direct child `msedgewebview2.exe` (WebView2 Browser Process) of `host_pid`.
+///
+/// Windows `PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE` only excludes the target process
+/// and its *direct* children — it does NOT exclude grandchildren. In Tauri on Windows, audio is
+/// rendered by Chromium's AudioService utility process, which is a direct child of the WebView2
+/// browser process (and thus a *grandchild* of `Tiscord.exe`). Targeting the WebView2 browser PID
+/// places `AudioService` at depth 1 so Windows excludes 100% of Tiscord's audio.
+pub fn find_webview2_browser_pid(host_pid: u32) -> Option<u32> {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, INVALID_HANDLE_VALUE},
+        System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+            TH32CS_SNAPPROCESS,
+        },
+    };
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == INVALID_HANDLE_VALUE || snap.is_null() {
+            return None;
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut found = None;
+        if Process32FirstW(snap, &mut entry) != 0 {
+            loop {
+                if entry.th32ParentProcessID == host_pid {
+                    let len = entry
+                        .szExeFile
+                        .iter()
+                        .position(|&c| c == 0)
+                        .unwrap_or(entry.szExeFile.len());
+                    let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
+                    if name.eq_ignore_ascii_case("msedgewebview2.exe") {
+                        found = Some(entry.th32ProcessID);
+                        break;
+                    }
+                }
+                if Process32NextW(snap, &mut entry) == 0 {
+                    break;
+                }
+            }
+        }
+        CloseHandle(snap);
+        found
+    }
+}
+
+/// Resolves the best PID to exclude from WASAPI Process Loopback:
+/// Tiscord's WebView2 browser process when running inside Tauri, or the current process otherwise.
+pub fn resolve_exclusion_pid() -> u32 {
+    let current_pid = unsafe { GetCurrentProcessId() };
+    find_webview2_browser_pid(current_pid).unwrap_or(current_pid)
+}
+
 impl ProcessLoopback {
     pub fn start() -> Result<Self, String> {
+        Self::start_excluding(resolve_exclusion_pid())
+    }
+
+    pub fn start_excluding(target_pid: u32) -> Result<Self, String> {
         let stop = Arc::new(AtomicBool::new(false));
         let buffer: Arc<Mutex<Vec<f32>>> = Arc::new(Mutex::new(Vec::with_capacity(8192)));
         let (init_tx, init_rx) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
@@ -168,7 +226,7 @@ impl ProcessLoopback {
         let buf_bg = buffer.clone();
         let worker = thread::Builder::new()
             .name("wasapi-loopback".into())
-            .spawn(move || capture_loop(stop_bg, buf_bg, init_tx))
+            .spawn(move || capture_loop(target_pid, stop_bg, buf_bg, init_tx))
             .map_err(|e| format!("Failed to spawn WASAPI audio thread: {e}"))?;
 
         match init_rx.recv_timeout(Duration::from_secs(5)) {
@@ -245,13 +303,12 @@ pub fn pack_av_packet(audio: &[u8], jpeg: &[u8]) -> Vec<u8> {
     packet
 }
 
-unsafe fn activate_process_loopback_client() -> Result<IAudioClient, String> {
-    let current_pid = unsafe { GetCurrentProcessId() };
+unsafe fn activate_process_loopback_client(target_pid: u32) -> Result<IAudioClient, String> {
     let mut params = AUDIOCLIENT_ACTIVATION_PARAMS {
         ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
         Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
             ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
-                TargetProcessId: current_pid,
+                TargetProcessId: target_pid,
                 ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
             },
         },
@@ -311,6 +368,7 @@ unsafe fn activate_process_loopback_client() -> Result<IAudioClient, String> {
 }
 
 fn capture_loop(
+    target_pid: u32,
     stop: Arc<AtomicBool>,
     buffer: Arc<Mutex<Vec<f32>>>,
     init_tx: std::sync::mpsc::SyncSender<Result<(), String>>,
@@ -319,7 +377,7 @@ fn capture_loop(
 
     let setup = unsafe {
         (|| -> Result<(IAudioClient, IAudioCaptureClient), String> {
-            let client = activate_process_loopback_client()?;
+            let client = activate_process_loopback_client(target_pid)?;
             let block_align = TARGET_CHANNELS * 2; // 16-bit PCM
             let wfx = WAVEFORMATEX {
                 wFormatTag: WAVE_FORMAT_PCM as u16,
@@ -419,10 +477,281 @@ mod tests {
     #[ignore = "requires Windows process loopback support and a running audio service"]
     fn repeated_process_loopback_activation() {
         let _com = ComGuard::init();
+        let pid = unsafe { GetCurrentProcessId() };
         for _ in 0..10 {
-            let client = unsafe { activate_process_loopback_client() }.expect("activate loopback");
+            let client =
+                unsafe { activate_process_loopback_client(pid) }.expect("activate loopback");
             drop(client);
         }
+    }
+
+    #[test]
+    #[ignore = "live Windows audio loopback exclusion test (plays brief quiet tone)"]
+    fn process_loopback_excludes_self_and_descendants_but_captures_others() {
+        use windows::Win32::Media::Audio::{
+            IAudioRenderClient, IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender,
+        };
+        use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+
+        // Helper mode: if invoked as child/grandchild helper, either spawn grandchild or render a quiet tone.
+        if let Ok(role) = std::env::var("TISCORD_WASAPI_TEST_ROLE") {
+            if role == "child" {
+                let exe = std::env::current_exe().unwrap();
+                let status = std::process::Command::new(exe)
+                    .args([
+                        "--exact",
+                        "screen::wasapi::tests::process_loopback_excludes_self_and_descendants_but_captures_others",
+                        "--ignored",
+                        "--nocapture",
+                    ])
+                    .env("TISCORD_WASAPI_TEST_ROLE", "grandchild")
+                    .status()
+                    .unwrap();
+                assert!(status.success());
+                return;
+            }
+            if role == "grandchild" {
+                let _com = ComGuard::init();
+                unsafe {
+                    let enumerator: IMMDeviceEnumerator =
+                        CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).unwrap();
+                    let device = enumerator
+                        .GetDefaultAudioEndpoint(eRender, eConsole)
+                        .unwrap();
+                    let client: IAudioClient = device.Activate(CLSCTX_ALL, None).unwrap();
+                    let block_align = TARGET_CHANNELS * 2;
+                    let wfx = WAVEFORMATEX {
+                        wFormatTag: WAVE_FORMAT_PCM as u16,
+                        nChannels: TARGET_CHANNELS,
+                        nSamplesPerSec: TARGET_SAMPLE_RATE,
+                        nAvgBytesPerSec: TARGET_SAMPLE_RATE * block_align as u32,
+                        nBlockAlign: block_align,
+                        wBitsPerSample: 16,
+                        cbSize: 0,
+                    };
+                    client
+                        .Initialize(
+                            AUDCLNT_SHAREMODE_SHARED,
+                            AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
+                                | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+                            500_000,
+                            0,
+                            &wfx,
+                            None,
+                        )
+                        .unwrap();
+                    let render: IAudioRenderClient = client.GetService().unwrap();
+                    let buf_frames = client.GetBufferSize().unwrap();
+                    let frames_to_write = (TARGET_SAMPLE_RATE / 4).min(buf_frames); // 250ms
+                    let ptr = render.GetBuffer(frames_to_write).unwrap();
+                    let slice = std::slice::from_raw_parts_mut(
+                        ptr as *mut i16,
+                        frames_to_write as usize * TARGET_CHANNELS as usize,
+                    );
+                    for f in 0..frames_to_write as usize {
+                        let t = f as f32 / TARGET_SAMPLE_RATE as f32;
+                        let s = ((2.0 * std::f32::consts::PI * 440.0 * t).sin() * 1200.0) as i16;
+                        slice[f * 2] = s;
+                        slice[f * 2 + 1] = s;
+                    }
+                    render.ReleaseBuffer(frames_to_write, 0).unwrap();
+                    client.Start().unwrap();
+                    thread::sleep(Duration::from_millis(300));
+                    let _ = client.Stop();
+                }
+                return;
+            }
+        }
+
+        let measure_rms = |bytes: &[u8]| -> f32 {
+            let samples: Vec<f32> = bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| f32::from_le_bytes(*c))
+                .collect();
+            if samples.is_empty() {
+                return 0.0;
+            }
+            let sum_sq: f32 = samples.iter().map(|s| s * s).sum();
+            (sum_sq / samples.len() as f32).sqrt()
+        };
+
+        let render_self_tone = || {
+            let _com = ComGuard::init();
+            unsafe {
+                let enumerator: IMMDeviceEnumerator =
+                    CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).unwrap();
+                let device = enumerator
+                    .GetDefaultAudioEndpoint(eRender, eConsole)
+                    .unwrap();
+                let client: IAudioClient = device.Activate(CLSCTX_ALL, None).unwrap();
+                let block_align = TARGET_CHANNELS * 2;
+                let wfx = WAVEFORMATEX {
+                    wFormatTag: WAVE_FORMAT_PCM as u16,
+                    nChannels: TARGET_CHANNELS,
+                    nSamplesPerSec: TARGET_SAMPLE_RATE,
+                    nAvgBytesPerSec: TARGET_SAMPLE_RATE * block_align as u32,
+                    nBlockAlign: block_align,
+                    wBitsPerSample: 16,
+                    cbSize: 0,
+                };
+                client
+                    .Initialize(
+                        AUDCLNT_SHAREMODE_SHARED,
+                        AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
+                            | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+                        500_000,
+                        0,
+                        &wfx,
+                        None,
+                    )
+                    .unwrap();
+                let render: IAudioRenderClient = client.GetService().unwrap();
+                let buf_frames = client.GetBufferSize().unwrap();
+                let frames_to_write = (TARGET_SAMPLE_RATE / 4).min(buf_frames);
+                let ptr = render.GetBuffer(frames_to_write).unwrap();
+                let slice = std::slice::from_raw_parts_mut(
+                    ptr as *mut i16,
+                    frames_to_write as usize * TARGET_CHANNELS as usize,
+                );
+                for f in 0..frames_to_write as usize {
+                    let t = f as f32 / TARGET_SAMPLE_RATE as f32;
+                    let s = ((2.0 * std::f32::consts::PI * 440.0 * t).sin() * 1200.0) as i16;
+                    slice[f * 2] = s;
+                    slice[f * 2 + 1] = s;
+                }
+                render.ReleaseBuffer(frames_to_write, 0).unwrap();
+                client.Start().unwrap();
+                thread::sleep(Duration::from_millis(300));
+                let _ = client.Stop();
+            }
+        };
+
+        // Case 0: Self-process tone with self-excluded loopback vs unexcluded loopback!
+        let lb0_un = ProcessLoopback::start_excluding(4).expect("start lb0_un");
+        let _ = lb0_un.drain_le_bytes();
+        let h0 = thread::spawn(render_self_tone);
+        let mut cap0_un = Vec::new();
+        for _ in 0..25 {
+            thread::sleep(Duration::from_millis(20));
+            cap0_un.extend_from_slice(&lb0_un.drain_le_bytes().unwrap());
+        }
+        h0.join().unwrap();
+        drop(lb0_un);
+
+        let lb0_ex = ProcessLoopback::start().expect("start lb0_ex");
+        let _ = lb0_ex.drain_le_bytes();
+        let h1 = thread::spawn(render_self_tone);
+        let mut cap0_ex = Vec::new();
+        for _ in 0..25 {
+            thread::sleep(Duration::from_millis(20));
+            cap0_ex.extend_from_slice(&lb0_ex.drain_le_bytes().unwrap());
+        }
+        h1.join().unwrap();
+        drop(lb0_ex);
+
+        // Case 0b: Direct child tone (NO grandchild) with self-excluded loopback!
+        let lb_child_ex = ProcessLoopback::start().expect("start lb_child_ex");
+        let _ = lb_child_ex.drain_le_bytes();
+        let exe = std::env::current_exe().unwrap();
+        let mut direct_child = std::process::Command::new(&exe)
+            .args([
+                "--exact",
+                "screen::wasapi::tests::process_loopback_excludes_self_and_descendants_but_captures_others",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env("TISCORD_WASAPI_TEST_ROLE", "grandchild")
+            .spawn()
+            .unwrap();
+        let mut cap_child_ex = Vec::new();
+        for _ in 0..40 {
+            thread::sleep(Duration::from_millis(20));
+            cap_child_ex.extend_from_slice(&lb_child_ex.drain_le_bytes().unwrap());
+            if direct_child.try_wait().unwrap().is_some() {
+                thread::sleep(Duration::from_millis(40));
+                cap_child_ex.extend_from_slice(&lb_child_ex.drain_le_bytes().unwrap());
+                break;
+            }
+        }
+        let _ = direct_child.wait();
+        drop(lb_child_ex);
+
+        println!(
+            "DIAGNOSTIC: self_unexcluded_rms={:.6}, self_excluded_rms={:.6}, direct_child_excluded_rms={:.6}",
+            measure_rms(&cap0_un),
+            measure_rms(&cap0_ex),
+            measure_rms(&cap_child_ex),
+        );
+
+        let run_grandchild = || {
+            let exe = std::env::current_exe().unwrap();
+            std::process::Command::new(exe)
+                .args([
+                    "--exact",
+                    "screen::wasapi::tests::process_loopback_excludes_self_and_descendants_but_captures_others",
+                    "--ignored",
+                    "--nocapture",
+                ])
+                .env("TISCORD_WASAPI_TEST_ROLE", "child")
+                .spawn()
+                .unwrap()
+        };
+
+        // Case 1: Exclude an unrelated PID (PID 4 = System) -> grandchild tone SHOULD be captured.
+        let lb_unexcluded = ProcessLoopback::start_excluding(4).expect("start unexcluded loopback");
+        let _ = lb_unexcluded.drain_le_bytes();
+        let mut child1 = run_grandchild();
+        let mut captured_unexcluded = Vec::new();
+        for _ in 0..40 {
+            thread::sleep(Duration::from_millis(20));
+            captured_unexcluded.extend_from_slice(&lb_unexcluded.drain_le_bytes().unwrap());
+            if child1.try_wait().unwrap().is_some() {
+                thread::sleep(Duration::from_millis(40));
+                captured_unexcluded.extend_from_slice(&lb_unexcluded.drain_le_bytes().unwrap());
+                break;
+            }
+        }
+        let _ = child1.wait();
+        drop(lb_unexcluded);
+        let rms_unexcluded = measure_rms(&captured_unexcluded);
+
+        // Case 2: Exclude child's PID (simulating WebView2 browser PID) -> grandchild (AudioService) MUST be excluded!
+        let mut child2 = run_grandchild();
+        let child2_pid = child2.id();
+        let lb_excluded = ProcessLoopback::start_excluding(child2_pid)
+            .expect("start browser-pid-excluded loopback");
+        let _ = lb_excluded.drain_le_bytes();
+        let mut captured_excluded = Vec::new();
+        for _ in 0..40 {
+            thread::sleep(Duration::from_millis(20));
+            captured_excluded.extend_from_slice(&lb_excluded.drain_le_bytes().unwrap());
+            if child2.try_wait().unwrap().is_some() {
+                thread::sleep(Duration::from_millis(40));
+                captured_excluded.extend_from_slice(&lb_excluded.drain_le_bytes().unwrap());
+                break;
+            }
+        }
+        let _ = child2.wait();
+        drop(lb_excluded);
+        let rms_excluded = measure_rms(&captured_excluded);
+
+        println!(
+            "WASAPI loopback test: unexcluded_bytes={} rms={:.6}, excluded_bytes={} rms={:.6}",
+            captured_unexcluded.len(),
+            rms_unexcluded,
+            captured_excluded.len(),
+            rms_excluded
+        );
+        assert!(
+            rms_unexcluded > 0.005,
+            "Expected unexcluded loopback to capture tone (rms={rms_unexcluded})"
+        );
+        assert!(
+            rms_excluded < rms_unexcluded * 0.1,
+            "Expected self-excluded loopback to suppress grandchild audio! unexcluded={rms_unexcluded}, excluded={rms_excluded}"
+        );
     }
 
     #[test]
@@ -445,5 +774,11 @@ mod tests {
         assert_eq!(u32::from_le_bytes([pkt[0], pkt[1], pkt[2], pkt[3]]), 8);
         assert_eq!(&pkt[4..12], &[1, 2, 3, 4, 5, 6, 7, 8]);
         assert_eq!(&pkt[12..], &[0xFF, 0xD8]);
+    }
+
+    #[test]
+    fn resolves_non_zero_exclusion_pid_and_handles_missing_webview2() {
+        assert_eq!(find_webview2_browser_pid(0), None);
+        assert!(resolve_exclusion_pid() != 0);
     }
 }

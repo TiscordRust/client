@@ -48,25 +48,89 @@ class SharedAudio {
       throw new Error("Invalid screen audio packet");
     }
     if (count > 0) {
-      const { context } = this;
-      // Avoid building an unbounded audio delay or leaking unstarted nodes when rendering stalls.
-      if (this.next < context.currentTime + 0.5) {
-        const buffer = context.createBuffer(1, count / 4, 48000);
-        buffer.copyToChannel(new Float32Array(packet, 4, count / 4), 0);
-        const source = context.createBufferSource();
-        source.buffer = buffer;
-        source.connect(this.output);
-        this.next = Math.max(this.next, context.currentTime + 0.015);
-        source.start(this.next);
-        this.next += buffer.duration;
-      }
+      this.enqueuePcm(packet, 4, count);
     }
     return new Uint8Array(packet, 4 + count);
+  }
+
+  enqueuePcm(bufferData: ArrayBuffer, byteOffset: number, byteLength: number) {
+    if (byteLength <= 0 || byteLength % 4 !== 0 || byteOffset + byteLength > bufferData.byteLength) return;
+    const { context } = this;
+    // Avoid building an unbounded audio delay or leaking unstarted nodes when rendering stalls.
+    if (this.next < context.currentTime + 0.5) {
+      const buffer = context.createBuffer(1, byteLength / 4, 48000);
+      buffer.copyToChannel(new Float32Array(bufferData, byteOffset, byteLength / 4), 0);
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(this.output);
+      this.next = Math.max(this.next, context.currentTime + 0.015);
+      source.start(this.next);
+      this.next += buffer.duration;
+    }
   }
 
   stop() {
     this.track?.stop();
     void this.context.close().catch(() => {});
+  }
+}
+
+/**
+ * Standalone native system-audio loopback (Windows WASAPI excluding Tiscord's WebView2 process tree)
+ * used when sharing an individual window via the system picker on Windows Desktop.
+ */
+export class NativeSystemAudio {
+  private readonly session = crypto.randomUUID();
+  private readonly bridge = tauri()?.core;
+  private audio?: SharedAudio;
+  private stopped = false;
+
+  get track(): MediaStreamTrack | undefined {
+    return this.audio?.track;
+  }
+
+  private readonly onExit = () => this.stop();
+
+  stop() {
+    if (this.stopped) return;
+    this.stopped = true;
+    window.removeEventListener("pagehide", this.onExit);
+    this.audio?.stop();
+    void this.bridge?.invoke("screen_audio_stop", { session: this.session }).catch(() => {});
+  }
+
+  async start(): Promise<MediaStreamTrack> {
+    if (!this.bridge) throw new Error("Native system audio is unavailable.");
+    window.addEventListener("pagehide", this.onExit);
+    try {
+      this.audio = new SharedAudio();
+      await this.audio.start();
+      if (!this.audio.track || this.audio.track.readyState === "ended") {
+        throw new Error("System audio could not start.");
+      }
+      await this.bridge.invoke("screen_audio_start", { session: this.session });
+      if (this.stopped) throw new Error("System audio cancelled.");
+      const track = this.audio.track;
+      const pump = async () => {
+        while (!this.stopped && track.readyState === "live") {
+          const data = await this.bridge!.invoke<ArrayBuffer | number[]>("screen_audio_read", {
+            session: this.session,
+          });
+          if (this.stopped) break;
+          const buf = Array.isArray(data) ? Uint8Array.from(data).buffer : data;
+          if (buf.byteLength >= 4) {
+            this.audio?.enqueuePcm(buf, 0, buf.byteLength - (buf.byteLength % 4));
+          }
+          await new Promise(resolve => setTimeout(resolve, 15));
+        }
+        this.stop();
+      };
+      void pump().catch(() => this.stop());
+      return track;
+    } catch (error) {
+      this.stop();
+      throw error instanceof Error ? error : new Error(String(error));
+    }
   }
 }
 

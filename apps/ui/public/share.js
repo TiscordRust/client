@@ -35,7 +35,10 @@ invoke("screen_choices").then(displays => {
     $("notice").textContent = d ? "The entire display will be visible, including notifications." : "Choose the window or tab in the system picker next.";
     $("audio").disabled = !!d && !d.audio;
     $("audio").checked = false;
-    $("hint").textContent = !d ? "Audio availability depends on the selected source." : d.audio ? "Other apps may be heard. Tiscord audio is excluded." : "This display does not support system audio.";
+    const nativeWinAudio = !d && /Windows/i.test(navigator.userAgent) && displays.some(item => item.audio);
+    $("hint").textContent = !d
+      ? (nativeWinAudio ? "Other apps may be heard. Tiscord audio is excluded." : "Audio availability depends on the selected source.")
+      : d.audio ? "Other apps may be heard. Tiscord audio is excluded." : "This display does not support system audio.";
     $("start").textContent = d ? "Share display" : "Choose window";
     $("start").disabled = false;
   }

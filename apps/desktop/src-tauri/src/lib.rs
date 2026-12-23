@@ -147,15 +147,37 @@ fn remote_input(agent: State<'_, Agent>, session_id: String, event: InputEvent) 
     let _ = agent.tx.send(Cmd::Input(session_id, event));
 }
 
-/// Match a shared screen's pixel dimensions against the host's monitors so secondary displays
-/// with a distinct resolution map remote mouse coordinates accurately.
+/// Match a shared screen against the host's monitors (preferring exact `display_id`, falling back
+/// to pixel dimensions) so multi-monitor setups map remote mouse coordinates accurately.
 #[tauri::command]
-fn remote_set_display(app: AppHandle, agent: State<'_, Agent>, width: u32, height: u32) {
+fn remote_set_display(
+    app: AppHandle,
+    agent: State<'_, Agent>,
+    display_id: Option<String>,
+    width: Option<u32>,
+    height: Option<u32>,
+) {
     let matched = app.available_monitors().ok().and_then(|monitors| {
+        if let Some(ref wanted) = display_id
+            && !wanted.is_empty()
+            && let Some(m) = monitors
+                .iter()
+                .find(|m| m.name().is_some_and(|n| n == wanted))
+        {
+            let s = m.size();
+            let pos = m.position();
+            return Some(DisplayRect {
+                x: pos.x,
+                y: pos.y,
+                width: s.width as i32,
+                height: s.height as i32,
+            });
+        }
+        let (w, h) = (width?, height?);
         let primary = app.primary_monitor().ok().flatten();
         if let Some(ref p) = primary {
             let ps = p.size();
-            if ps.width == width && ps.height == height {
+            if ps.width == w && ps.height == h {
                 let pos = p.position();
                 return Some(DisplayRect {
                     x: pos.x,
@@ -167,7 +189,7 @@ fn remote_set_display(app: AppHandle, agent: State<'_, Agent>, width: u32, heigh
         }
         monitors.into_iter().find_map(|m| {
             let s = m.size();
-            if s.width == width && s.height == height {
+            if s.width == w && s.height == h {
                 let pos = m.position();
                 Some(DisplayRect {
                     x: pos.x,
@@ -1004,6 +1026,7 @@ pub fn run() {
         .manage(ptt::PttMonitor::default())
         .manage(ptt::ActionMonitor::default())
         .manage(screen::Capture::default())
+        .manage(screen::AudioCapture::default())
         .manage(screen::picker::Picker::default())
         .manage(updater::PendingUpdate::default())
         .manage(PendingDeepLink::default())
@@ -1018,6 +1041,9 @@ pub fn run() {
             screen::screen_start,
             screen::screen_frame,
             screen::screen_stop,
+            screen::screen_audio_start,
+            screen::screen_audio_read,
+            screen::screen_audio_stop,
             remote_grant,
             remote_revoke,
             remote_input,
@@ -1076,6 +1102,7 @@ pub fn run() {
                     api.prevent_close();
                     window.state::<screen::picker::Picker>().cancel(None);
                     window.state::<screen::Capture>().revoke(None);
+                    window.state::<screen::AudioCapture>().revoke(None);
                     let _ = window.state::<Agent>().tx.send(Cmd::Revoke);
                     let _ = window.app_handle().emit("remote-revoked", ());
                     let _ = window.hide();
@@ -1099,6 +1126,7 @@ pub fn run() {
                     if ev.state == ShortcutState::Pressed {
                         handle.state::<screen::picker::Picker>().cancel(None);
                         handle.state::<screen::Capture>().revoke(None);
+                        handle.state::<screen::AudioCapture>().revoke(None);
                         let _ = handle.state::<Agent>().tx.send(Cmd::Revoke);
                         let _ = handle.emit("remote-revoked", ());
                     }
@@ -1242,6 +1270,7 @@ pub fn run() {
                     "quit" => {
                         app.state::<screen::picker::Picker>().cancel(None);
                         app.state::<screen::Capture>().revoke(None);
+                        app.state::<screen::AudioCapture>().revoke(None);
                         let _ = app.state::<Agent>().tx.send(Cmd::Revoke);
                         app.exit(0);
                     }
@@ -1304,6 +1333,7 @@ pub fn run() {
                 window_state::flush_cached(app);
                 app.state::<screen::picker::Picker>().cancel(None);
                 app.state::<screen::Capture>().revoke(None);
+                app.state::<screen::AudioCapture>().revoke(None);
                 let _ = app.state::<Agent>().tx.send(Cmd::Revoke);
             }
         });
