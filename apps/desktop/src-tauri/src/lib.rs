@@ -1026,7 +1026,7 @@ pub fn run() {
         .manage(ptt::PttMonitor::default())
         .manage(ptt::ActionMonitor::default())
         .manage(screen::Capture::default())
-        .manage(screen::AudioCapture::default())
+        .manage(screen::AudioCapture::new())
         .manage(screen::picker::Picker::default())
         .manage(updater::PendingUpdate::default())
         .manage(PendingDeepLink::default())

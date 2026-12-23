@@ -304,6 +304,17 @@ pub struct AudioCapture(Arc<Mutex<Option<AudioSession>>>);
 pub struct AudioCapture;
 
 impl AudioCapture {
+    pub fn new() -> Self {
+        #[cfg(target_os = "windows")]
+        {
+            Self(Arc::default())
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            Self
+        }
+    }
+
     pub fn revoke(&self, id: Option<&str>) {
         #[cfg(target_os = "windows")]
         {
