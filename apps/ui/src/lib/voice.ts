@@ -643,6 +643,10 @@ class VoiceEngine {
       this.set({ notice: "Unmute before whispering" });
       return;
     }
+    if (!isWebRtcSupported()) {
+      notifyWebRtcUnavailable(this.snap.nodeId);
+      return;
+    }
     const request = this.connectionId;
     if (this.snap.whispering) await this.stopWhisper();
     try {
@@ -695,6 +699,7 @@ class VoiceEngine {
   }
 
   private async receiveWhisper(d: { guild_id: string; from_id: string; from_username: string; url: string; token: string }) {
+    if (!isWebRtcSupported()) return;
     const request = this.connectionId;
     await this.stopReceivingWhisper();
     if (request !== this.connectionId || this.closing) return;

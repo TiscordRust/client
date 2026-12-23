@@ -236,6 +236,10 @@ class CallEngine {
   async respond(accept: boolean) {
     const inc = this.snap.incoming;
     if (!inc) return;
+    if (accept && !isWebRtcSupported()) {
+      notifyWebRtcUnavailable(inc.nodeId);
+      return;
+    }
     stopRingtone();
     this.set({ incoming: null });
     try {

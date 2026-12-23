@@ -266,6 +266,13 @@ class RemoteEngine {
     preCaptured?: HostCapture,
   ) {
     let localCapture = preCaptured ?? null;
+    if (!isWebRtcSupported()) {
+      localCapture?.stop();
+      await this.remoteApi(nodeId, `/remote/${id}/end`, "POST").catch(() => {});
+      await this.teardown();
+      notifyWebRtcUnavailable(nodeId);
+      return;
+    }
     try {
       const t = await this.remoteApi<RemoteToken>(nodeId, `/remote/${id}/token`, "POST");
       const room = new Room({ adaptiveStream: false, dynacast: false });

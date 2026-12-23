@@ -14,6 +14,7 @@ import { CAMERA_PRESETS, CameraPipeline, cameraConfigFromSettings, classifyCamer
 import { previewAlert, requestNotificationPermission, showNotification } from "../lib/sound";
 import { startMicTest } from "../lib/micTest";
 import { toast } from "../lib/toast";
+import { formatWebRtcDiagnostics, getBrowserFallbackUrl, getWebRtcDiagnostics } from "../lib/webrtc";
 import { desktopUpdater, useUpdater } from "../lib/updater";
 import { HybridSetup } from "./Hybrid";
 import { KeybindSettings } from "./KeybindSettings";
@@ -1031,9 +1032,10 @@ export function SettingsModal({
                   onClick={async () => {
                     try {
                       const bridge = tauri();
-                      const content = bridge
+                      const base = bridge
                         ? await bridge.core.invoke<string>("diagnostics_export")
                         : `Tiscord Web Diagnostics\nTimestamp: ${new Date().toISOString()}\nUserAgent: ${navigator.userAgent}\nPlatform: ${navigator.platform}\n`;
+                      const content = `${base.trimEnd()}\n\n${formatWebRtcDiagnostics()}\n`;
                       const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
                       const url = URL.createObjectURL(blob);
                       const a = document.createElement("a");
@@ -1412,12 +1414,39 @@ function SystemPermissionsPanel() {
     { kind: "accessibility", label: "Accessibility (Global PTT / Remote)", state: isDesktop ? "OS managed" : "desktop only" },
   ];
 
+  const webrtc = getWebRtcDiagnostics();
+  const browserUrl = getBrowserFallbackUrl(nodeManager.getActiveNodeId());
+
   return (
     <SettingRow
       title="System permissions"
       hint="Check media and accessibility permissions. Changes made in OS settings reflect automatically."
     >
       <div className="pw-form" style={{ gap: "8px" }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "8px",
+            padding: "8px 10px",
+            borderRadius: "8px",
+            background: "var(--bg-elev)",
+            border: "1px solid var(--border)",
+          }}
+        >
+          <div>
+            <div style={{ fontSize: "13px", fontWeight: 500 }}>WebRTC (Voice &amp; Video)</div>
+            <small style={{ color: webrtc.supported ? "var(--mut)" : "var(--bad, #f87171)" }}>
+              Status: {webrtc.supported ? "available" : "unavailable in this WebView"}
+            </small>
+          </div>
+          {!webrtc.supported && isDesktop && browserUrl && (
+            <Button size="sm" variant="secondary" onClick={() => void openValidatedLink(browserUrl)}>
+              Open in Browser
+            </Button>
+          )}
+        </div>
         {rows.map((r) => (
           <div
             key={r.kind}

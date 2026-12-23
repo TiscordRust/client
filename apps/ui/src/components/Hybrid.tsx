@@ -6,6 +6,8 @@ import { cached, discover, identity, Regional, saveRoute, scope,
 import { nodeManager, type NodeState } from "../lib/nodes";
 import { callEngine, useCall } from "../lib/call";
 import { voice, useVoice } from "../lib/voice";
+import { isWebRtcSupported, notifyWebRtcUnavailable, WEBRTC_UNAVAILABLE_BROWSER_MESSAGE, WEBRTC_UNAVAILABLE_MESSAGE } from "../lib/webrtc";
+import { isDesktop } from "../lib/session";
 import { ActionButton, Button } from "./ui";
 
 export function HybridSetup({ node }: { node: NodeState }) {
@@ -220,6 +222,11 @@ function RegionalRoom({client, page, messages, stale, refresh}: Active & {refres
   }, [messages.at(-1)?.id]);
   async function join() {
     if (audio.current) return leave();
+    if (!isWebRtcSupported()) {
+      notifyWebRtcUnavailable(nodeManager.getActiveNodeId());
+      setError(isDesktop ? WEBRTC_UNAVAILABLE_MESSAGE : WEBRTC_UNAVAILABLE_BROWSER_MESSAGE);
+      return;
+    }
     if (voice.getSnapshot().status !== "idle" || callEngine.getSnapshot().active) {
       setError("Leave the current call before joining local audio.");
       return;
