@@ -40,7 +40,7 @@ function settingKey(nodeId: string, userId: string) {
 }
 
 export function pushEnabled(nodeId: string | null, userId: string): boolean {
-  return Boolean(nodeId && supportsPush(nodeId) && Notification.permission === "granted"
+  return Boolean(!isDesktop && nodeId && supportsPush(nodeId) && Notification.permission === "granted"
     && localStorage.getItem(settingKey(nodeId, userId)));
 }
 

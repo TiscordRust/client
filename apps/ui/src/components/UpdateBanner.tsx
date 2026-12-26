@@ -77,7 +77,7 @@ export function UpdateBanner() {
           <span style={{ fontSize: 12, color: "var(--text-muted, #9aa0ae)" }}>
             Current: v{u.available?.current_version ?? u.currentVersion ?? "?"}
           </span>
-          <Button size="sm" variant="primary" onClick={() => void desktopUpdater.install()}>
+          <Button size="sm" variant="primary" onClick={() => desktopUpdater.install()}>
             Update &amp; Restart
           </Button>
         </div>

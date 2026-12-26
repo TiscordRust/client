@@ -5,6 +5,7 @@ on:
     tags: ["client-v*", "v[0-9]*"]
     paths:
       - apps/ui/**
+      - scripts/version.mjs
       - .github/workflows/web.yml
       - .github/workflows/publish-image.yml
   workflow_dispatch:

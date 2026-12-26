@@ -174,7 +174,7 @@ export function ChannelSettingsModal({
             </button>
           </nav>
 
-          <div className="set-pane">
+          <div className="set-pane" key={tab}>
             {tab === "general" ? (
               <div className="set-section">
                 <div className="field">
@@ -267,11 +267,7 @@ export function ChannelSettingsModal({
               <div className="set-section">
                 {guild?.is_encrypted ? (
                   <div className="info-banner">
-                    <Lock size={18} strokeWidth={2} />
-                    <div>
-                      <b>Zero-Knowledge PQ-E2EE Server</b>
-                      <p>Unauthenticated external HTTP webhooks are disabled on encrypted servers so zero plaintext ever enters this server.</p>
-                    </div>
+                    <span>External webhooks are disabled because they cannot send messages with device keys.</span>
                   </div>
                 ) : (
                   <>
@@ -328,7 +324,7 @@ export function ChannelSettingsModal({
                                   variant="ghost"
                                   disabled={whBusy}
                                   icon={<Trash2 size={13} />}
-                                  onClick={() => void removeWebhook(wh)}
+                                  onClick={() => removeWebhook(wh)}
                                 />
                               </div>
                             </div>

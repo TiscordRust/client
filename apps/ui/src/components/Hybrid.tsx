@@ -6,7 +6,9 @@ import { cached, discover, identity, Regional, saveRoute, scope,
 import { nodeManager, type NodeState } from "../lib/nodes";
 import { callEngine, useCall } from "../lib/call";
 import { voice, useVoice } from "../lib/voice";
-import { Button } from "./ui";
+import { isWebRtcSupported, notifyWebRtcUnavailable, WEBRTC_UNAVAILABLE_BROWSER_MESSAGE, WEBRTC_UNAVAILABLE_MESSAGE } from "../lib/webrtc";
+import { isDesktop } from "../lib/session";
+import { ActionButton, Button } from "./ui";
 
 export function HybridSetup({ node }: { node: NodeState }) {
   const [key, setKey] = useState("");
@@ -30,7 +32,7 @@ export function HybridSetup({ node }: { node: NodeState }) {
     <p>{region ? "Ready · " + region : "Share this public device key with your server operator to enable automatic switching during outages."}</p>
     {key && <><code>{key}</code>
       <div className="node-card-actions">
-        <Button size="sm" variant="secondary" onClick={() => void navigator.clipboard.writeText(key)
+        <Button size="sm" variant="secondary" onClick={() => navigator.clipboard.writeText(key)
           .then(() => setMessage("Public key copied."), () => setMessage("Select the key above to copy it."))}>Copy device key</Button>
         <Button size="sm" variant="secondary" onClick={() => {
           window.dispatchEvent(new Event("tiscord-check-region"));
@@ -179,9 +181,9 @@ function AudioControl({ calling, join }: { calling: boolean; join: () => Promise
   // The modal covers the main call controls. Leave explicitly before enabling a new mic.
   if (!calling && (active || status !== "idle")) {
     return <Button variant="secondary" icon={<PhoneOff size={16}/>}
-      onClick={() => void (active ? callEngine.end() : voice.leave())}>Leave current call</Button>;
+      onClick={() => active ? callEngine.end() : voice.leave()}>Leave current call</Button>;
   }
-  return <Button variant="secondary" onClick={() => void join()}
+  return <Button variant="secondary" onClick={() => join()}
     icon={calling ? <PhoneOff size={16}/> : <Phone size={16}/>}>{calling ? "Leave audio" : "Join local audio"}</Button>;
 }
 
@@ -220,6 +222,11 @@ function RegionalRoom({client, page, messages, stale, refresh}: Active & {refres
   }, [messages.at(-1)?.id]);
   async function join() {
     if (audio.current) return leave();
+    if (!isWebRtcSupported()) {
+      notifyWebRtcUnavailable(nodeManager.getActiveNodeId());
+      setError(isDesktop ? WEBRTC_UNAVAILABLE_MESSAGE : WEBRTC_UNAVAILABLE_BROWSER_MESSAGE);
+      return;
+    }
     if (voice.getSnapshot().status !== "idle" || callEngine.getSnapshot().active) {
       setError("Leave the current call before joining local audio.");
       return;
@@ -269,7 +276,7 @@ function RegionalRoom({client, page, messages, stale, refresh}: Active & {refres
     <header><CloudOff size={20}/><strong>#{page.title}</strong><span>{client.route.region}</span>
       {page.grant.voice && writable && <AudioControl calling={calling} join={join}/>}
       {blocked && calling && <Button variant="secondary" onClick={() =>
-        void audio.current?.startAudio().catch(() => setError("Audio playback is blocked."))}>Enable sound</Button>}
+        audio.current?.startAudio().catch(() => setError("Audio playback is blocked."))}>Enable sound</Button>}
     </header>
     <p role="status">{stale ? "Rechecking regional access…" : writable
       ? "Regional mode · Changes stay here until the primary verifies them."
@@ -279,7 +286,7 @@ function RegionalRoom({client, page, messages, stale, refresh}: Active & {refres
       {messages.slice(-limit).map(m => <article key={m.id}>
         <strong>{m.name}</strong> <small>{new Date(m.at*1000).toLocaleTimeString()} · {m.status ? m.kind + " / " + m.status : "Delivered"}</small>
         <div dir="auto">{m.text}</div>
-        {m.file && (m.status ? <button onClick={() => void client.download(m).catch(() => setError("File unavailable."))}>{m.file}</button>
+        {m.file && (m.status ? <ActionButton onClick={() => client.download(m).catch(() => setError("File unavailable."))}>{m.file}</ActionButton>
           : <small>{m.file} · Available on primary</small>)}
         {writable && !m.status && m.user === page.grant.user && <>
           <button disabled={busy} onClick={() => {const value=prompt("Edit regional message",m.text); if(value?.trim()) void send("edit",value,m);}}>Edit</button>

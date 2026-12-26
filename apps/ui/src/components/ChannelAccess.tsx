@@ -4,7 +4,7 @@ import { api, type Channel, type ChannelOverride, type GuildRole, type Member } 
 import { CHANNEL_OVERRIDE_PERMS, PERM, clearPermBit, hasPerm, hasPermBit, setPermBit } from "../lib/permissions";
 import { toast } from "../lib/toast";
 import { Avatar } from "./Avatar";
-import { Button, Input, Switch } from "./ui";
+import { Button, Input, Spinner, Switch } from "./ui";
 
 export type Audience = { roles: GuildRole[]; members: Member[] };
 export type Target = { type: "role" | "member"; id: string; label: string };
@@ -103,7 +103,7 @@ export function ChannelAccess({channel, roles, members, onSaved}: Audience & {ch
     } catch (e) { toast((e as Error).message,"error"); }
     finally { setBusy(false); }
   }
-  if (error || !rows || !current) return <p className="set-hint">{error || "Loading permissions…"}</p>;
+  if (error || !rows || !current) return <p className="set-hint">{error || <span role="status" aria-label="Loading permissions"><Spinner /></span>}</p>;
   const isDefault = current.type === "role" && current.id === everyone?.id;
   return <div className="set-section">
     <div className="set-title">Roles &amp; members</div>

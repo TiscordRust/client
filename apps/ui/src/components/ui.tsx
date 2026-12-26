@@ -9,12 +9,45 @@ import {
   useRef,
   useState,
 } from "react";
+import { toast } from "../lib/toast";
 import { AnchoredPopup } from "./AnchoredPopup";
 import { getFocusableElements, handleTrapKeyDown } from "../lib/a11y";
 import { createPortal } from "react-dom";
 
 export function Spinner({ size = 16 }: { size?: number }) {
   return <span className="ui-spin" style={{ width: size, height: size }} aria-hidden="true" />;
+}
+
+type NativeButton = ButtonHTMLAttributes<HTMLButtonElement>;
+
+// Start synchronously so file pickers and media capture keep the browser's user activation.
+function useButtonAction(onClick: NativeButton["onClick"]) {
+  const running = useRef(false);
+  const [pending, setPending] = useState(false);
+  const run: NativeButton["onClick"] = event => {
+    if (running.current || !onClick) return;
+    const result: unknown = onClick(event);
+    if (!result || typeof (result as PromiseLike<unknown>).then !== "function") return;
+    running.current = true;
+    setPending(true);
+    void Promise.resolve(result)
+      .catch(error => toast(error instanceof Error ? error.message : "Action failed", "error"))
+      .finally(() => {
+        running.current = false;
+        setPending(false);
+      });
+  };
+  return { pending, run };
+}
+
+// Preserve the layout of controls with their own styles, such as music and message actions.
+export function ActionButton({ onClick, disabled, children, ...props }: NativeButton) {
+  const { pending, run } = useButtonAction(onClick);
+  return (
+    <button {...props} onClick={run} disabled={disabled || pending} aria-busy={pending || undefined}>
+      {pending ? <Spinner size={15} /> : children}
+    </button>
+  );
 }
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -29,6 +62,7 @@ export function Button({
   variant = "secondary",
   size = "md",
   loading,
+  onClick,
   icon,
   block,
   children,
@@ -37,11 +71,15 @@ export function Button({
   type = "button",
   ...rest
 }: ButtonProps) {
+  const { pending, run } = useButtonAction(onClick);
+  const busy = loading || pending;
   const iconOnly = !children && !!icon;
   return (
     <button
       type={type}
-      disabled={disabled || loading}
+      disabled={disabled || busy}
+      aria-busy={busy || undefined}
+      onClick={run}
       className={[
         "ui-btn",
         `ui-btn-${variant}`,
@@ -54,7 +92,8 @@ export function Button({
         .join(" ")}
       {...rest}
     >
-      {loading ? <Spinner size={size === "lg" ? 16 : 14} /> : icon}
+      {busy && icon ? <Spinner size={size === "lg" ? 16 : 14} /> : icon}
+      {busy && !icon && <span className="ui-busy-overlay"><Spinner size={16} /></span>}
       {children && <span>{children}</span>}
     </button>
   );

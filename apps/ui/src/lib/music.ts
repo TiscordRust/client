@@ -161,6 +161,7 @@ export interface GuildAppsPayload {
   can_manage_server: boolean;
   can_manage_music: boolean;
   built_in_apps: BuiltInApp[];
+  music_bot?: { id: string; username: string } | null;
   guild_bots: GuildBotInfo[];
 }
 
@@ -289,6 +290,7 @@ class MusicClient {
   private snap: MusicClientSnapshot;
   private listeners = new Set<() => void>();
   private audio: HTMLAudioElement | null = null;
+  private generation = 0;
   private unsubWs: (() => void) | null = null;
   private tickTimer: number | null = null;
   private duckAttackTimer: number | null = null;
@@ -506,6 +508,7 @@ class MusicClient {
 
   attachGuild(guildId: string | null) {
     if (this.snap.guildId === guildId) return;
+    this.generation++;
     if (this.unsubWs) {
       this.unsubWs();
       this.unsubWs = null;
@@ -532,12 +535,18 @@ class MusicClient {
     this.emit();
     if (!guildId) return;
 
-    this.unsubWs = on("music.state", (data: MusicState) => {
+    const offState = on("music.state", (data: MusicState) => {
       if (data && data.guild_id === guildId) {
         this.applyState(data);
       }
     });
 
+    const offLink = on("music.link_changed", (data: { guild_id: string }) => {
+      if (data.guild_id !== guildId || this.snap.guildId !== guildId) return;
+      this.attachGuild(null);
+      this.attachGuild(guildId);
+    });
+    this.unsubWs = () => { offState(); offLink(); };
     this.tickTimer = window.setInterval(() => {
       const st = this.snap.state;
       const track = st?.playback.current_track;
@@ -556,16 +565,19 @@ class MusicClient {
   }
 
   async refresh() {
+    const generation = this.generation;
     const gid = this.snap.guildId;
     if (!gid) return;
     this.snap = { ...this.snap, loading: true, error: null };
     this.emit();
     try {
       const st = await api<MusicState>(`/guilds/${gid}/music/state`);
+      if (this.generation !== generation) return;
       this.applyState(st);
       this.snap = { ...this.snap, loading: false };
       this.emit();
     } catch (e) {
+      if (this.generation !== generation) return;
       this.snap = {
         ...this.snap,
         loading: false,

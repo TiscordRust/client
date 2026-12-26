@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { LocalParticipant } from "livekit-client";
 import { buildScreenCaptureOptions, captureBrowser, classifyScreenShareError, stopScreenShare } from "../src/lib/streams";
 
@@ -120,6 +120,87 @@ describe("V03/V05 screen capture & Wayland/portal cleanup", () => {
       expect(fb.audio).toBeTruthy();
     } finally {
       Object.defineProperty(globalThis, "navigator", { configurable: true, value: prevNav });
+    }
+  });
+
+  it("uses native Tiscord-excluded WASAPI loopback instead of leaky WebView2 audio on Windows desktop", async () => {
+    const prevNav = globalThis.navigator;
+    const prevTauri = (globalThis as Record<string, unknown>).__TAURI__;
+    const prevAudioCtx = globalThis.AudioContext;
+
+    let displayOptsSeen: Record<string, unknown> | undefined;
+    const invokes: string[] = [];
+    const mockAudioTrack = { readyState: "live", stop: () => { mockAudioTrack.readyState = "ended"; } };
+    const mockVideoTrack = {
+      readyState: "live",
+      stop: () => { mockVideoTrack.readyState = "ended"; },
+      addEventListener: () => {},
+    };
+
+    class FakeAudioContext {
+      currentTime = 0;
+      async resume() {}
+      createMediaStreamDestination() {
+        return { stream: { getAudioTracks: () => [mockAudioTrack] } };
+      }
+      createBuffer() {
+        return { duration: 0.01, copyToChannel: () => {} };
+      }
+      createBufferSource() {
+        return { buffer: null, connect: () => {}, start: () => {} };
+      }
+      async close() {}
+    }
+
+    Object.defineProperty(globalThis, "AudioContext", { configurable: true, value: FakeAudioContext });
+    Object.defineProperty(globalThis, "__TAURI__", {
+      configurable: true,
+      value: {
+        core: {
+          invoke: async (cmd: string) => {
+            invokes.push(cmd);
+            if (cmd === "screen_audio_read") return new ArrayBuffer(0);
+            return undefined;
+          },
+        },
+      },
+    });
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: {
+        userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+        mediaDevices: {
+          async getDisplayMedia(opts: Record<string, unknown>) {
+            displayOptsSeen = opts;
+            return {
+              getVideoTracks: () => [mockVideoTrack],
+              getAudioTracks: () => [],
+              getTracks: () => [mockVideoTrack],
+            };
+          },
+        },
+      },
+    });
+
+    try {
+      vi.resetModules();
+      const { captureBrowser: desktopCaptureBrowser } = await import("../src/lib/streams");
+      const cap = await desktopCaptureBrowser({
+        resolution: "1080p",
+        fps: 30,
+        audio: true,
+        suppressLocalAudioPlayback: true,
+      });
+      expect(displayOptsSeen?.audio).toBe(false);
+      expect(cap.audio).toBe(mockAudioTrack);
+      expect(invokes).toContain("screen_audio_start");
+      cap.stop();
+      expect(invokes).toContain("screen_audio_stop");
+    } finally {
+      Object.defineProperty(globalThis, "navigator", { configurable: true, value: prevNav });
+      Object.defineProperty(globalThis, "__TAURI__", { configurable: true, value: prevTauri });
+      Object.defineProperty(globalThis, "AudioContext", { configurable: true, value: prevAudioCtx });
+      vi.resetModules();
     }
   });
 });

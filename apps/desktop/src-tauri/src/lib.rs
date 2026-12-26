@@ -147,15 +147,37 @@ fn remote_input(agent: State<'_, Agent>, session_id: String, event: InputEvent) 
     let _ = agent.tx.send(Cmd::Input(session_id, event));
 }
 
-/// Match a shared screen's pixel dimensions against the host's monitors so secondary displays
-/// with a distinct resolution map remote mouse coordinates accurately.
+/// Match a shared screen against the host's monitors (preferring exact `display_id`, falling back
+/// to pixel dimensions) so multi-monitor setups map remote mouse coordinates accurately.
 #[tauri::command]
-fn remote_set_display(app: AppHandle, agent: State<'_, Agent>, width: u32, height: u32) {
+fn remote_set_display(
+    app: AppHandle,
+    agent: State<'_, Agent>,
+    display_id: Option<String>,
+    width: Option<u32>,
+    height: Option<u32>,
+) {
     let matched = app.available_monitors().ok().and_then(|monitors| {
+        if let Some(ref wanted) = display_id
+            && !wanted.is_empty()
+            && let Some(m) = monitors
+                .iter()
+                .find(|m| m.name().is_some_and(|n| n == wanted))
+        {
+            let s = m.size();
+            let pos = m.position();
+            return Some(DisplayRect {
+                x: pos.x,
+                y: pos.y,
+                width: s.width as i32,
+                height: s.height as i32,
+            });
+        }
+        let (w, h) = (width?, height?);
         let primary = app.primary_monitor().ok().flatten();
         if let Some(ref p) = primary {
             let ps = p.size();
-            if ps.width == width && ps.height == height {
+            if ps.width == w && ps.height == h {
                 let pos = p.position();
                 return Some(DisplayRect {
                     x: pos.x,
@@ -167,7 +189,7 @@ fn remote_set_display(app: AppHandle, agent: State<'_, Agent>, width: u32, heigh
         }
         monitors.into_iter().find_map(|m| {
             let s = m.size();
-            if s.width == width && s.height == height {
+            if s.width == w && s.height == h {
                 let pos = m.position();
                 Some(DisplayRect {
                     x: pos.x,
@@ -479,25 +501,39 @@ pub(crate) fn parse_global_shortcut(binding: &str) -> Option<Shortcut> {
     Some(Shortcut::new((!mods.is_empty()).then_some(mods), code))
 }
 
+#[derive(serde::Serialize)]
+struct HotkeySync {
+    registered: Vec<String>,
+    failed: Vec<String>,
+}
+
 #[tauri::command]
 fn global_hotkeys_sync(
     app: AppHandle,
     managed: State<'_, ManagedHotkeys>,
     bindings: HashMap<String, String>,
-) -> Result<Vec<String>, String> {
+) -> Result<HotkeySync, String> {
     let gs = app.global_shortcut();
     let mut prev = managed.0.lock().unwrap_or_else(|e| e.into_inner());
     for sc in prev.drain(..) {
         let _ = gs.unregister(sc);
     }
 
+    // Windows/macOS: poll key state so shortcuts also work inside games and other focused
+    // apps without stealing the key. Anything the poller cannot map (and all of Linux)
+    // falls back to OS-registered global shortcuts.
+    let wanted: Vec<(String, String)> = bindings
+        .into_iter()
+        .filter(|(action, binding)| {
+            matches!(action.as_str(), "mute" | "deafen" | "camera" | "leave")
+                && !binding.trim().is_empty()
+        })
+        .collect();
+    let rest = app.state::<ptt::ActionMonitor>().set(app.clone(), wanted);
+
+    let mut registered = Vec::new();
     let mut failed = Vec::new();
-    for (action, binding) in bindings {
-        if !matches!(action.as_str(), "mute" | "deafen" | "camera" | "leave")
-            || binding.trim().is_empty()
-        {
-            continue;
-        }
+    for (action, binding) in rest {
         let Some(shortcut) = parse_global_shortcut(&binding) else {
             failed.push(format!("{action}:{binding}"));
             continue;
@@ -514,10 +550,11 @@ fn global_hotkeys_sync(
         {
             failed.push(format!("{action}:{binding}"));
         } else {
+            registered.push(action);
             prev.push(shortcut);
         }
     }
-    Ok(failed)
+    Ok(HotkeySync { registered, failed })
 }
 
 /// Opens an already-validated URI (`http://`, `https://`, `ms-settings:`, or `x-apple.systempreferences:`)
@@ -987,16 +1024,26 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(spawn_agent())
         .manage(ptt::PttMonitor::default())
+        .manage(ptt::ActionMonitor::default())
         .manage(screen::Capture::default())
+        .manage(screen::AudioCapture::new())
+        .manage(screen::picker::Picker::default())
         .manage(updater::PendingUpdate::default())
         .manage(PendingDeepLink::default())
         .manage(ManagedHotkeys::default())
         .manage(window_state::WindowStateStore::default())
         .invoke_handler(tauri::generate_handler![
+            screen::picker::screen_pick,
+            screen::picker::screen_choices,
+            screen::picker::screen_choose,
+            screen::picker::screen_cancel_pick,
             screen::screen_displays,
             screen::screen_start,
             screen::screen_frame,
             screen::screen_stop,
+            screen::screen_audio_start,
+            screen::screen_audio_read,
+            screen::screen_audio_stop,
             remote_grant,
             remote_revoke,
             remote_input,
@@ -1053,7 +1100,9 @@ pub fn run() {
                         window_state::persist_window(window.app_handle(), &w, true);
                     }
                     api.prevent_close();
+                    window.state::<screen::picker::Picker>().cancel(None);
                     window.state::<screen::Capture>().revoke(None);
+                    window.state::<screen::AudioCapture>().revoke(None);
                     let _ = window.state::<Agent>().tx.send(Cmd::Revoke);
                     let _ = window.app_handle().emit("remote-revoked", ());
                     let _ = window.hide();
@@ -1075,7 +1124,9 @@ pub fn run() {
             app.global_shortcut()
                 .on_shortcuts([kill, kill_mac], move |_app, _sc, ev| {
                     if ev.state == ShortcutState::Pressed {
+                        handle.state::<screen::picker::Picker>().cancel(None);
                         handle.state::<screen::Capture>().revoke(None);
+                        handle.state::<screen::AudioCapture>().revoke(None);
                         let _ = handle.state::<Agent>().tx.send(Cmd::Revoke);
                         let _ = handle.emit("remote-revoked", ());
                     }
@@ -1217,7 +1268,9 @@ pub fn run() {
                         let _ = app.emit("tray-check-updates", ());
                     }
                     "quit" => {
+                        app.state::<screen::picker::Picker>().cancel(None);
                         app.state::<screen::Capture>().revoke(None);
+                        app.state::<screen::AudioCapture>().revoke(None);
                         let _ = app.state::<Agent>().tx.send(Cmd::Revoke);
                         app.exit(0);
                     }
@@ -1278,7 +1331,9 @@ pub fn run() {
             }
             if let tauri::RunEvent::Exit = event {
                 window_state::flush_cached(app);
+                app.state::<screen::picker::Picker>().cancel(None);
                 app.state::<screen::Capture>().revoke(None);
+                app.state::<screen::AudioCapture>().revoke(None);
                 let _ = app.state::<Agent>().tx.send(Cmd::Revoke);
             }
         });

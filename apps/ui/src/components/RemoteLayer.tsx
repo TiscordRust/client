@@ -26,10 +26,10 @@ export function RemoteLayer() {
         description={`Nothing is shared unless you accept, and you can stop at any time${isDesktop ? " (or press Ctrl/Cmd + Alt + Shift + Q)" : ""}.`}
         actions={
           <>
-            <Button variant="ghost" onClick={() => void remote.respond(false)}>Decline</Button>
-            <Button onClick={() => void remote.respond(true, "view")}>View only</Button>
+            <Button variant="ghost" onClick={() => remote.respond(false)}>Decline</Button>
+            <Button onClick={() => remote.respond(true, "view")}>View only</Button>
             {isDesktop && (
-              <Button variant="primary" onClick={() => void remote.respond(true, "control")}>Allow control</Button>
+              <Button variant="primary" onClick={() => remote.respond(true, "control")}>Allow control</Button>
             )}
           </>
         }
@@ -39,7 +39,7 @@ export function RemoteLayer() {
         <div className="remote-pill">
           <MonitorUp size={16} strokeWidth={1.8} />
           <span>Waiting for <b>{r.outgoing.name}</b> to accept…</span>
-          <Button size="sm" onClick={() => void remote.cancelOutgoing()}>Cancel</Button>
+          <Button size="sm" onClick={() => remote.cancelOutgoing()}>Cancel</Button>
         </div>
       )}
 
@@ -49,7 +49,7 @@ export function RemoteLayer() {
           <span>
             <b>{r.active.peerName}</b> is {r.active.mode === "control" ? "controlling" : "viewing"} your screen
           </span>
-          <Button variant="danger" size="sm" icon={<Square size={12} fill="currentColor" />} onClick={() => void remote.end()}>
+          <Button variant="danger" size="sm" icon={<Square size={12} fill="currentColor" />} onClick={() => remote.end()}>
             Stop
           </Button>
         </div>
@@ -61,7 +61,7 @@ export function RemoteLayer() {
             <span>
               {r.active.mode === "control" ? "Controlling" : "Viewing"} <b>{r.active.peerName}'s</b> computer
             </span>
-            <Button variant="danger" size="sm" onClick={() => void remote.end()}>Disconnect</Button>
+            <Button variant="danger" size="sm" onClick={() => remote.end()}>Disconnect</Button>
           </div>
           {r.active.video ? (
             <TrackView

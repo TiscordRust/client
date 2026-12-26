@@ -1,4 +1,4 @@
-import { nodeManager, normalizeNodeUrl, parseInviteInput } from "./nodes";
+import { nodeManager, linkOrigin, parseInviteInput } from "./nodes";
 import { toast } from "./toast";
 
 export type InternalLink = {
@@ -42,7 +42,7 @@ export function parseInternalLink(href: string): InternalLink | null {
     const profile = p.get("tiscord-user");
     if (!/^https?:$/.test(url.protocol) || !profile || !validId.test(profile) ||
         p.getAll("tiscord-user").length !== 1 || ["invite", "tiscord", "channel", "message"].some(k => p.has(k))) return null;
-    return { nodeUrl: normalizeNodeUrl(url.origin + url.pathname), profile };
+    return { nodeUrl: linkOrigin(url), profile };
   }
   if ((url.protocol === "tiscord:" && url.hostname === "join") ||
       (/^https?:$/.test(url.protocol) && p.has("invite"))) {
@@ -60,7 +60,7 @@ export function parseInternalLink(href: string): InternalLink | null {
   const message = p.get("message") ?? undefined;
   if (!guild || !validId.test(guild) || (channel !== undefined && !validId.test(channel)) ||
       (message !== undefined && (!channel || !validId.test(message)))) return null;
-  return { nodeUrl: normalizeNodeUrl(url.origin + url.pathname), guild, channel, message };
+  return { nodeUrl: linkOrigin(url), guild, channel, message };
 }
 
 export function linkKind(link: InternalLink) {

@@ -34,6 +34,12 @@ test("names and explicit IDs resolve to members, roles and channels", () => {
   assert.deepEqual(buttons(render("@alex, <@!u1> @everyone @here **@Gamer** <@&r1> #عمومی، <#ch2>")),
     ["@Alex", "@Alex", "@everyone", "@here", "@Gamer", "@Gamer", "#عمومی", "#same"]);
 });
+test("hidden rosters do not expose an audience through names or role IDs", () => {
+  const html = renderToStaticMarkup(h(MessageReferences, {
+    people, channels, roles: [{ id: "r1", name: "@everyone", is_default: true }, { id: "r2", name: "Team" }],
+  }, h(RichMessage, { content: "@everyone @here <@&r1> @Team #عمومی", selfName: "Alex" })));
+  assert.deepEqual(buttons(html), ["#عمومی"]);
+});
 test("only unambiguous channel destinations are interactive, including standalone inline code", () => {
   assert.deepEqual(buttons(render("#same #missing #tiscord-guide. `#tiscord-guide` `#missing`")),
     ["#tiscord-guide", "#tiscord-guide"]);

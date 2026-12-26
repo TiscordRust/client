@@ -308,7 +308,7 @@ impl Capturer {
         };
 
         if let Some(ref audio) = self.audio {
-            let pcm = audio.drain_le_bytes();
+            let pcm = audio.drain_le_bytes()?;
             if pcm.is_empty() && jpeg.is_empty() {
                 return Ok(Vec::new());
             }

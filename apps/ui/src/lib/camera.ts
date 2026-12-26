@@ -27,10 +27,12 @@ export const CAMERA_PRESETS: Record<CameraQuality, { width: number; height: numb
   "1080p": { width: 1920, height: 1080, label: "1080p (Full HD)" },
 };
 
-export function cameraConfigFromSettings(s: Pick<
+export type CameraSettings = Pick<
   Settings,
   "cameraDeviceId" | "cameraQuality" | "cameraFps" | "cameraBackground" | "cameraBackgroundColor"
->): CameraConfig {
+>;
+
+export function cameraConfigFromSettings(s: CameraSettings): CameraConfig {
   return {
     deviceId: s.cameraDeviceId || "default",
     quality: s.cameraQuality || "720p",

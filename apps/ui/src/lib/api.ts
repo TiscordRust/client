@@ -297,6 +297,7 @@ export interface GameActivity {
 }
 
 export interface CallToken {
+  screen_transport?: "livekit";
   screen_ticket?: string | null;
   url: string;
   token: string;
@@ -345,7 +346,7 @@ export interface Guild {
   is_primary?: boolean;
   is_encrypted?: boolean;
   e2ee_suite?: string | null;
-  e2ee_admission_mode?: "admin_approve" | "signed_ticket";
+  e2ee_admission_mode?: "auto" | "admin_approve" | "signed_ticket";
   /** Client-attached node metadata in Multi-Node mode */
   _nodeId?: string;
 }
@@ -438,6 +439,7 @@ export interface Message {
   attachments?: Attachment[];
   reply_to?: ReplyRef | null;
   reactions?: Reaction[];
+  legacy_plaintext?: boolean;
   encryption_version?: number;
   e2ee_epoch?: number | null;
   sender_device_id?: string | null;
@@ -452,6 +454,7 @@ export interface PinnedMessage {
   created_at: number;
   pinned_at: number;
   pinned_by?: string | null;
+  legacy_plaintext?: boolean;
   encryption_version?: number;
   e2ee_epoch?: number | null;
   sender_device_id?: string | null;
@@ -475,6 +478,7 @@ export interface ThreadMessage {
   author_avatar_updated_at?: number | null;
   content: string;
   created_at: number;
+  legacy_plaintext?: boolean;
   encryption_version?: number;
   e2ee_epoch?: number | null;
   sender_device_id?: string | null;
@@ -492,6 +496,7 @@ export interface DmMessage {
   attachments?: Attachment[];
   reply_to?: ReplyRef | null;
   reactions?: Reaction[];
+  legacy_plaintext?: boolean;
   encryption_version?: number;
   e2ee_epoch?: number | null;
   sender_device_id?: string | null;
@@ -541,6 +546,7 @@ export interface MemberRoleTag {
 }
 
 export interface Member {
+  hidden?: boolean;
   guild_avatar_key?: string | null;
   nickname?: string | null;
   id: string;
@@ -657,18 +663,22 @@ export interface VoiceMember {
   priority?: boolean;
 }
 export interface VoiceRegion {
+  country?: string;
+  reason?: string | null;
   id: string;
   region: string;
   audio_only: boolean;
   available: boolean;
 }
 export interface VoicePolicy {
+  allow_default?: boolean;
   admin: boolean;
   allowed: string[];
   options: VoiceRegion[];
   current: VoiceRegion | null;
 }
 export interface VoiceToken {
+  screen_transport?: "livekit";
   screen_ticket?: string | null;
   audio_only?: boolean;
   backend_id?: string;
@@ -738,6 +748,7 @@ export interface GroupMessage {
   attachments?: Attachment[];
   reply_to?: ReplyRef | null;
   reactions?: Reaction[];
+  legacy_plaintext?: boolean;
   encryption_version?: number;
   e2ee_epoch?: number | null;
   sender_device_id?: string | null;

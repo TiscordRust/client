@@ -1,0 +1,9 @@
+{$WEB_DOMAIN} {
+    root * /srv/web/current
+    encode zstd gzip
+    header X-Content-Type-Options nosniff
+    header Referrer-Policy no-referrer
+    @entry path / /index.html /sw.js
+    header @entry Cache-Control "no-cache"
+    file_server
+}

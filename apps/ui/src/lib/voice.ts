@@ -19,9 +19,11 @@ import { applyMicSettings, micSettingsChanged, preloadMicProcessing, publishProc
 import { chord, matchesPtt, mouseCode } from "./keybinds";
 import { getSettings, subscribeSettings, updateSettings, type Settings } from "./settings";
 import { SpeakingMonitor } from "./speaking";
+import { RoomStreams } from "./roomStreams";
 import { screenTicket } from "./rustdesk";
 import { Streams, classifyScreenShareError, type StreamShareOptions } from "./streams";
-import { cameraConfigFromSettings, classifyCameraError, disableCallCamera, enableCallCamera, type ActiveCallCamera } from "./camera";
+import { bindCameraViewers } from "./cameraViewers";
+import { cameraConfigFromSettings, classifyCameraError, disableCallCamera, enableCallCamera, type ActiveCallCamera, type CameraSettings } from "./camera";
 import { streamWatch } from "./streamWatch";
 export type { StreamShareOptions } from "./streams";
 import { tauri, wsUrl } from "./session";
@@ -43,7 +45,7 @@ export interface Peer {
   watching: boolean;
   viewers: StreamViewer[];
   cameraOn: boolean;
-  screen?: MediaStreamTrack;
+  screen?: MediaStreamTrack | Track;
   camera?: Track;
 }
 
@@ -77,6 +79,9 @@ export interface VoiceSnapshot {
   canSpeak: boolean;
   sharing: boolean;
   cameraOn: boolean;
+  cameraViewers: string[];
+  cameraBusy: boolean;
+  shareBusy: boolean;
   pttDown: boolean;
   whispering: boolean;
   whisperLabel: string | null;
@@ -103,6 +108,9 @@ const IDLE: VoiceSnapshot = {
   canSpeak: true,
   sharing: false,
   cameraOn: false,
+  cameraViewers: [],
+  cameraBusy: false,
+  shareBusy: false,
   pttDown: false,
   whispering: false,
   whisperLabel: null,
@@ -147,7 +155,7 @@ class VoiceEngine {
   private snap: VoiceSnapshot = IDLE;
   private listeners = new Set<() => void>();
   private room: Room | null = null;
-  private streams?: Streams;
+  private streams?: Streams | RoomStreams;
   private activeCamera: ActiveCallCamera | null = null;
   private selfMuted = false;
   private testRestoreDeafen: boolean | undefined;
@@ -400,6 +408,10 @@ class VoiceEngine {
 
   // ---- connection ----
   async join(channel: Channel, password?: string, explicitNodeId?: string, encrypted = false, backendId?: string) {
+    if (this.directCall) {
+      this.set({ notice: "End your call before joining a voice channel." });
+      return;
+    }
     const targetNodeId = explicitNodeId ?? nodeManager.getActiveNodeId();
     if (!isWebRtcSupported()) {
       notifyWebRtcUnavailable(targetNodeId);
@@ -410,7 +422,7 @@ class VoiceEngine {
     encrypted ||= !!targetNodeId && e2eeManager.requiresEncryption(targetNodeId, channel.guild_id);
     const request = ++this.connectionId;
     await this.disconnectOnce();
-    if (request !== this.connectionId) return;
+    if (request !== this.connectionId || this.directCall) return;
     this.set({
       ...IDLE,
       status: "connecting",
@@ -436,7 +448,7 @@ class VoiceEngine {
       if (request !== this.connectionId) return;
       const s = getSettings();
 
-      // Voice and camera use SFrame. RustDesk binds its session keys to this epoch too.
+      // LiveKit encrypts all room tracks. Older servers use separate screen keys.
       let e2eeActive = false;
       let e2eeEpoch: number | null = null;
       let e2eeCode: string | null = null;
@@ -483,7 +495,7 @@ class VoiceEngine {
               if (!res || !res.keys.has(selfId)) throw new Error("Device access revoked");
               if (res.epoch === this.snap.e2eeEpoch) return;
               await keyProvider.applyParticipantKeys(res.epoch, res.keys);
-              this.streams?.rotateKeys(res.keys);
+              if (this.streams instanceof Streams) this.streams.rotateKeys(res.keys);
               this.set({ e2eeEpoch: res.epoch, e2eeCode: res.verificationCode });
             } catch {
               if (this.e2eeKeyProvider === keyProvider) {
@@ -509,13 +521,18 @@ class VoiceEngine {
         ...(e2eeActive && keyProvider && worker ? { encryption: { keyProvider, worker } } : {}),
       });
       this.room = room;
-      this.streams = new Streams(room, () => this.refresh(), () => this.snap.deafened || this.snap.serverDeafened,
+      this.streams = t.screen_transport === "livekit"
+        ? new RoomStreams(room, () => this.refresh(), () => this.snap.deafened || this.snap.serverDeafened, error => { if (this.room === room) this.set({ error }); })
+        : new Streams(room, () => this.refresh(), () => this.snap.deafened || this.snap.serverDeafened,
         t.screen_ticket ? {
           url: wsUrl(targetNodeId) + "/screen",
           ticket: screenTicket(t.screen_ticket, body => this.voiceApi<string>(targetNodeId, "/screen/renew", "POST", body)),
           keys: derived?.keys,
           report: error => { if (this.room === room) this.set({ error }); },
         } : undefined);
+      bindCameraViewers(room, cameraViewers => {
+        if (this.room === room) this.set({ cameraViewers });
+      });
       this.wire(room);
 
       if (encrypted) {
@@ -626,6 +643,10 @@ class VoiceEngine {
       this.set({ notice: "Unmute before whispering" });
       return;
     }
+    if (!isWebRtcSupported()) {
+      notifyWebRtcUnavailable(this.snap.nodeId);
+      return;
+    }
     const request = this.connectionId;
     if (this.snap.whispering) await this.stopWhisper();
     try {
@@ -678,6 +699,7 @@ class VoiceEngine {
   }
 
   private async receiveWhisper(d: { guild_id: string; from_id: string; from_username: string; url: string; token: string }) {
+    if (!isWebRtcSupported()) return;
     const request = this.connectionId;
     await this.stopReceivingWhisper();
     if (request !== this.connectionId || this.closing) return;
@@ -809,7 +831,10 @@ class VoiceEngine {
         refresh();
       })
       .on(RoomEvent.Disconnected, () => {
-        if (this.room === room) void this.leave();
+        if (this.room === room) {
+          this.set({ notice: "Voice connection lost. Select the channel again to reconnect." });
+          void this.leave();
+        }
       });
   }
 
@@ -1058,10 +1083,19 @@ class VoiceEngine {
   }
 
   // ---- sharing (with quality/FPS/system-audio picker) & camera ----
-  async toggleShare(opts?: StreamShareOptions) {
+  canShareDesktop() {
+    return this.snap.status === "connected" && !this.snap.audioOnly && this.snap.canSpeak &&
+      (!this.snap.e2eeActive || this.streams instanceof RoomStreams);
+  }
+
+  toggleShare(opts?: StreamShareOptions) {
+    return this.mediaAction("shareBusy", () => this.changeShare(opts));
+  }
+
+  private async changeShare(opts?: StreamShareOptions) {
     const streams = this.streams;
     if (!streams || this.snap.audioOnly || this.snap.status !== "connected") return;
-    if (!this.snap.sharing && (!this.snap.canSpeak || (opts?.display && this.snap.e2eeActive))) return;
+    if (!this.snap.sharing && (!this.snap.canSpeak || (opts?.display && !this.canShareDesktop()))) return;
     const report = (error: string) => {
       if (this.streams === streams) this.set({ error });
     };
@@ -1078,7 +1112,11 @@ class VoiceEngine {
     return this.streams?.getShareOptions() ?? null;
   }
 
-  async updateShareOptions(patch: Partial<Pick<StreamShareOptions, "resolution" | "fps">>) {
+  updateShareOptions(patch: Partial<Pick<StreamShareOptions, "resolution" | "fps">>) {
+    return this.mediaAction("shareBusy", () => this.changeShareOptions(patch));
+  }
+
+  private async changeShareOptions(patch: Partial<Pick<StreamShareOptions, "resolution" | "fps">>) {
     const streams = this.streams;
     if (!streams || !this.snap.sharing) return;
     try {
@@ -1093,9 +1131,11 @@ class VoiceEngine {
     this.refresh();
   }
 
-  async applyCameraSettings(
-    patch: Partial<Pick<Settings, "cameraDeviceId" | "cameraQuality" | "cameraFps" | "cameraBackground" | "cameraBackgroundColor">>,
-  ) {
+  applyCameraSettings(patch: Partial<CameraSettings>) {
+    return this.mediaAction("cameraBusy", () => this.changeCameraSettings(patch));
+  }
+
+  private async changeCameraSettings(patch: Partial<CameraSettings>) {
     const prev = getSettings();
     updateSettings(patch);
     const room = this.room;
@@ -1136,13 +1176,29 @@ class VoiceEngine {
       }
       this.activeCamera = cam;
     } catch (e) {
+      if (this.room !== room) return;
       this.activeCamera = null;
       if (this.room === room) this.set({ error: classifyCameraError(e).message });
     }
     this.refresh();
   }
 
-  async toggleCamera() {
+  private async mediaAction(key: "cameraBusy" | "shareBusy", action: () => Promise<void>) {
+    const room = this.room;
+    if (!room || this.snap[key] || this.snap.status !== "connected") return;
+    this.set({ [key]: true });
+    try {
+      await action();
+    } finally {
+      if (room === this.room) this.set({ [key]: false });
+    }
+  }
+
+  toggleCamera() {
+    return this.mediaAction("cameraBusy", () => this.changeCamera());
+  }
+
+  private async changeCamera() {
     if (this.snap.audioOnly) return;
     const room = this.room;
     const lp = room?.localParticipant;
@@ -1168,6 +1224,7 @@ class VoiceEngine {
         this.activeCamera = cam;
       }
     } catch (e) {
+      if (this.room !== room) return;
       this.activeCamera = null;
       if (this.room === room) this.set({ error: classifyCameraError(e).message });
     }

@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 
-use enigo::{
-    Axis, Button as EButton, Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings,
-};
+#[cfg(not(target_os = "windows"))]
+use enigo::Coordinate;
+use enigo::{Axis, Button as EButton, Direction, Enigo, Key, Keyboard, Mouse, Settings};
 
 use crate::{Button, DisplayRect, InputEvent, RemoteError};
 
@@ -112,6 +112,64 @@ fn is_modifier(name: &str) -> bool {
     matches!(name, "Shift" | "Control" | "Alt" | "Meta")
 }
 
+/// Maps an absolute desktop pixel coordinate `(px, py)` onto the Windows `MOUSEEVENTF_VIRTUALDESK`
+/// 0..=65535 normalized range covering all monitors (including monitors with negative coordinates).
+#[cfg(any(target_os = "windows", test))]
+fn virtual_desktop_norm(px: i32, py: i32, vx: i32, vy: i32, vw: i32, vh: i32) -> (i32, i32) {
+    let w = (vw - 1).max(1) as i64;
+    let h = (vh - 1).max(1) as i64;
+    let rel_x = (px as i64 - vx as i64).clamp(0, w);
+    let rel_y = (py as i64 - vy as i64).clamp(0, h);
+    let nx = ((rel_x * 65535 + w / 2) / w) as i32;
+    let ny = ((rel_y * 65535 + h / 2) / h) as i32;
+    (nx, ny)
+}
+
+#[cfg(target_os = "windows")]
+fn move_mouse_virtual_desktop(px: i32, py: i32) -> Result<(), RemoteError> {
+    use windows_sys::Win32::UI::{
+        Input::KeyboardAndMouse::{
+            INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_ABSOLUTE, MOUSEEVENTF_MOVE,
+            MOUSEEVENTF_VIRTUALDESK, MOUSEINPUT, SendInput,
+        },
+        WindowsAndMessaging::{
+            GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+            SM_YVIRTUALSCREEN,
+        },
+    };
+    unsafe {
+        let vx = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        let vy = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        let vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+        let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+        if vw <= 0 || vh <= 0 {
+            return Err(RemoteError::Backend(
+                "could not read virtual desktop bounds".into(),
+            ));
+        }
+        let (dx, dy) = virtual_desktop_norm(px, py, vx, vy, vw, vh);
+        let input = INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT {
+                    dx,
+                    dy,
+                    mouseData: 0,
+                    dwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        };
+        if SendInput(1, &input, std::mem::size_of::<INPUT>() as i32) != 1 {
+            return Err(RemoteError::Backend(
+                "SendInput failed for mouse move".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 impl InputBackend for EnigoBackend {
     fn set_display(&mut self, rect: Option<DisplayRect>) {
         self.display = rect.filter(|r| r.width > 0 && r.height > 0);
@@ -129,7 +187,14 @@ impl InputBackend for EnigoBackend {
                 };
                 let px = ox + (x * (w - 1).max(0) as f64).round() as i32;
                 let py = oy + (y * (h - 1).max(0) as f64).round() as i32;
-                self.enigo.move_mouse(px, py, Coordinate::Abs).map_err(be)
+                #[cfg(target_os = "windows")]
+                {
+                    move_mouse_virtual_desktop(px, py)
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    self.enigo.move_mouse(px, py, Coordinate::Abs).map_err(be)
+                }
             }
             InputEvent::MouseButton { button, down } => {
                 let (b, id) = match button {
@@ -224,5 +289,29 @@ impl InputBackend for EnigoBackend {
             };
             let _ = self.enigo.button(b, Direction::Release);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::virtual_desktop_norm;
+
+    #[test]
+    fn maps_virtual_desktop_across_negative_and_secondary_monitors() {
+        // Two 1920x1080 monitors side-by-side: left monitor at [-1920..0), primary at [0..1920)
+        // Virtual desktop: vx = -1920, vy = 0, vw = 3840, vh = 1080
+        assert_eq!(virtual_desktop_norm(-1920, 0, -1920, 0, 3840, 1080), (0, 0));
+        assert_eq!(
+            virtual_desktop_norm(1919, 1079, -1920, 0, 3840, 1080),
+            (65535, 65535)
+        );
+        // Center of left monitor (-960, 540) -> ~25% X, 50% Y
+        let (lx, ly) = virtual_desktop_norm(-960, 540, -1920, 0, 3840, 1080);
+        assert!((lx - 16388).abs() <= 20, "lx={lx}");
+        assert!((ly - 32798).abs() <= 40, "ly={ly}");
+        // Center of primary monitor (960, 540) -> ~75% X, 50% Y
+        let (rx, ry) = virtual_desktop_norm(960, 540, -1920, 0, 3840, 1080);
+        assert!((rx - 49164).abs() <= 20, "rx={rx}");
+        assert!((ry - 32798).abs() <= 40, "ry={ry}");
     }
 }

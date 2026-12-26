@@ -1,7 +1,7 @@
 import { Room, RoomEvent, Track, type LocalParticipant, type Participant, type RemoteParticipant } from "livekit-client";
 import { tauri } from "./session";
 import { notifyDesktop, playStreamSound, playStreamViewerSound } from "./sound";
-import { NativeScreen } from "./nativeScreen";
+import { NativeScreen, NativeSystemAudio } from "./nativeScreen";
 import {
   ephemeral, frameCipher, isAvc, RelayLeg, screenDecoder, ScreenEncoder, videoConfig,
   type Codec, type ScreenRoute,
@@ -10,10 +10,11 @@ import {
 export type CaptureSurface = "monitor" | "window" | "browser";
 
 export interface StreamShareOptions {
-  resolution: "720p" | "1080p" | "source";
+  resolution: "720p" | "1080p" | "source" | "4k";
   fps: 5 | 15 | 30 | 60;
   audio: boolean;
   display?: string;
+  captureSession?: string;
   /** V05: Request window-only vs full monitor capture when supported by the picker/portal. */
   displaySurface?: CaptureSurface;
   /** V05: Request application-scoped audio without capturing local playback echo. */
@@ -52,6 +53,10 @@ export async function getScreenCaptureCapabilities(): Promise<ScreenCaptureCapab
   };
 }
 
+export function screenSize(resolution: StreamShareOptions["resolution"]) {
+  return { "720p": [1280, 720], "1080p": [1920, 1080], source: [2560, 1440], "4k": [3840, 2160] }[resolution];
+}
+
 export function buildScreenCaptureOptions(
   { resolution, fps, audio, displaySurface, suppressLocalAudioPlayback }: StreamShareOptions = {
     resolution: "1080p",
@@ -59,7 +64,7 @@ export function buildScreenCaptureOptions(
     audio: true,
   },
 ) {
-  const [width, height] = resolution === "720p" ? [1280, 720] : resolution === "1080p" ? [1920, 1080] : [2560, 1440];
+  const [width, height] = screenSize(resolution);
   return {
     audio,
     resolution: { width, height, frameRate: fps },
@@ -105,7 +110,7 @@ export async function stopScreenShare(participant: LocalParticipant) {
 
 export async function captureBrowser(opts: StreamShareOptions) {
   const { resolution, fps, audio, displaySurface, suppressLocalAudioPlayback } = opts;
-  const size = resolution === "720p" ? [1280, 720] : resolution === "1080p" ? [1920, 1080] : [2560, 1440];
+  const size = screenSize(resolution);
   const videoConstraints: MediaTrackConstraints & { displaySurface?: CaptureSurface } = {
     width: { max: size[0] },
     height: { max: size[1] },
@@ -123,7 +128,15 @@ export async function captureBrowser(opts: StreamShareOptions) {
     suppressLocalAudioPlayback?: boolean;
     restrictOwnAudio?: boolean;
   };
-  const audioConstraints: ExtendedAudioConstraints | false = audio
+  const useWindowsNativeAudio = Boolean(
+    audio &&
+    suppressEcho &&
+    tauri()?.core &&
+    typeof navigator !== "undefined" &&
+    /Windows/i.test(navigator.userAgent ?? ""),
+  );
+
+  const audioConstraints: ExtendedAudioConstraints | false = audio && !useWindowsNativeAudio
     ? {
         echoCancellation: false,
         noiseSuppression: false,
@@ -135,7 +148,7 @@ export async function captureBrowser(opts: StreamShareOptions) {
     video: videoConstraints,
     audio: audioConstraints,
     ...(suppressEcho ? { selfBrowserSurface: "exclude" } : {}),
-    ...(audio
+    ...(audio && !useWindowsNativeAudio
       ? {
           systemAudio: "include",
           ...(suppressEcho ? { suppressLocalAudioPlayback: true } : {}),
@@ -153,10 +166,11 @@ export async function captureBrowser(opts: StreamShareOptions) {
     if (name !== "TypeError" && name !== "OverconstrainedError") {
       throw err;
     }
+    const wantBrowserAudio = audio && !useWindowsNativeAudio;
     const fallbackOpts: ExtendedDisplayOpts = {
       video: videoConstraints,
-      audio,
-      ...(audio && suppressEcho ? { suppressLocalAudioPlayback: true } : {}),
+      audio: wantBrowserAudio,
+      ...(wantBrowserAudio && suppressEcho ? { suppressLocalAudioPlayback: true } : {}),
     };
     try {
       stream = await navigator.mediaDevices.getDisplayMedia(fallbackOpts);
@@ -167,13 +181,32 @@ export async function captureBrowser(opts: StreamShareOptions) {
       if (fbName !== "TypeError" && fbName !== "OverconstrainedError") {
         throw fallbackErr;
       }
-      stream = await navigator.mediaDevices.getDisplayMedia({ video: videoConstraints, audio });
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: videoConstraints, audio: wantBrowserAudio });
     }
   }
-  const stop = () => stream.getTracks().forEach(track => track.stop());
   const [video] = stream.getVideoTracks();
-  if (!video) { stop(); throw Error("No display selected."); }
-  return { video, audio: audio ? stream.getAudioTracks()[0] : undefined, stop };
+  if (!video) { stream.getTracks().forEach(track => track.stop()); throw Error("No display selected."); }
+
+  let nativeAudio: NativeSystemAudio | undefined;
+  let audioTrack: MediaStreamTrack | undefined = audio && !useWindowsNativeAudio ? stream.getAudioTracks()[0] : undefined;
+  if (useWindowsNativeAudio) {
+    try {
+      nativeAudio = new NativeSystemAudio();
+      audioTrack = await nativeAudio.start();
+    } catch {
+      nativeAudio?.stop();
+      nativeAudio = undefined;
+      audioTrack = undefined;
+    }
+  }
+  const stop = () => {
+    nativeAudio?.stop();
+    stream.getTracks().forEach(track => track.stop());
+  };
+  if (nativeAudio) {
+    video.addEventListener("ended", () => nativeAudio?.stop(), { once: true });
+  }
+  return { video, audio: audioTrack, stop };
 }
 
 const topic = "tiscord.rustdesk.v1";
@@ -369,7 +402,7 @@ export class Streams {
       const { codec, config } = await videoConfig(
         capture.video,
         opts.fps,
-        { "720p": 2_500_000, "1080p": 5_000_000, source: 8_000_000 }[opts.resolution],
+        { "720p": 2_500_000, "1080p": 5_000_000, source: 8_000_000, "4k": 18_000_000 }[opts.resolution],
         { width: capture.width, height: capture.height },
       );
       if (this.pending !== pending) return;
@@ -405,7 +438,7 @@ export class Streams {
     const host = this.host;
     if (!host) return;
     const next: StreamShareOptions = { ...host.opts, ...patch };
-    const bitrate = { "720p": 2_500_000, "1080p": 5_000_000, source: 8_000_000 }[next.resolution];
+    const bitrate = { "720p": 2_500_000, "1080p": 5_000_000, source: 8_000_000, "4k": 18_000_000 }[next.resolution];
     const { config } = await videoConfig(host.capture.video, next.fps, bitrate, {
       width: host.capture.width,
       height: host.capture.height,
@@ -414,7 +447,7 @@ export class Streams {
     host.opts = next;
     host.encoder.reconfigure(config);
     if (!host.opts.display && typeof host.capture.video.applyConstraints === "function") {
-      const size = next.resolution === "720p" ? [1280, 720] : next.resolution === "1080p" ? [1920, 1080] : [2560, 1440];
+      const size = screenSize(next.resolution);
       void host.capture.video
         .applyConstraints({
           width: { max: size[0] },

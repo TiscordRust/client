@@ -22,6 +22,7 @@ export const defaultDesktopAlerts: Partial<Record<DesktopKind, boolean>> = {
 
 export interface Settings {
   theme: ThemeMode;
+  reduceMotion: boolean;
   palette: ThemePalette;
   font: ThemeFont;
   avatarRadius: number;
@@ -56,6 +57,7 @@ export interface Settings {
 
 const DEFAULTS: Settings = {
   theme: "dark",
+  reduceMotion: false,
   palette: defaultPalette,
   font: "default",
   avatarRadius: 50,
@@ -80,7 +82,7 @@ const DEFAULTS: Settings = {
   soundAlerts: {},
   desktopAlerts: defaultDesktopAlerts,
   hidePreviews: false,
-  desktopNotifications: false,
+  desktopNotifications: typeof window !== "undefined" && "__TAURI__" in window,
   gameDetectionEnabled: true,
   manualGameId: null,
   autoCheckUpdates: true,
@@ -105,6 +107,7 @@ function safeParse(s: string | null): Partial<Settings> {
     const { autoGainControl, echoCancellation, devUpdatesConfirmed, ...rest } = JSON.parse(s);
     return {
       ...rest,
+      reduceMotion: rest.reduceMotion === true,
       // Older versions saved true by default, without an explicit opt-in.
       updateIncludePrerelease: devUpdatesConfirmed === true && rest.updateIncludePrerelease === true,
       autoGainControl: audioEffectMode(autoGainControl) ?? DEFAULTS.autoGainControl,

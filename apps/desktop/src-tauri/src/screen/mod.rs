@@ -19,7 +19,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Manager, State, WebviewWindow, ipc::Response};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+pub mod picker;
 
 #[derive(serde::Serialize, Clone, PartialEq, Eq)]
 pub struct Display {
@@ -44,6 +44,7 @@ impl Format {
             "720p" => (1280., 720.),
             "1080p" => (1920., 1080.),
             "source" => (2560., 1440.),
+            "4k" => (3840., 2160.),
             _ => return Err("Invalid share resolution".into()),
         };
         if !matches!(fps, 5 | 15 | 30 | 60) || display.width < 2 || display.height < 2 {
@@ -202,30 +203,16 @@ pub async fn screen_start(
         return Err("System audio is unavailable on this display".into());
     }
     format.audio = audio;
-    let sound = if audio {
-        "System audio will also be shared."
-    } else {
-        "System audio is off."
-    };
+    if window.label() != "main" {
+        return Err("Invalid share window".into());
+    }
+    app.state::<picker::Picker>()
+        .take(&session, &selected, format)?;
     state.reserve(&session)?;
     let owner = state.inner().clone();
     let worker_id = session.clone();
-    let prompt = format!(
-        "Share the entire {} ({} × {}) with viewers in this Tiscord call?\n\nAll visible windows and notifications may appear. {sound} Remote control is off.",
-        selected.label, selected.width, selected.height
-    );
     let result = tauri::async_runtime::spawn_blocking(move || {
-        let allowed = app
-            .dialog()
-            .message(prompt)
-            .parent(&window)
-            .title("Share this display?")
-            .buttons(MessageDialogButtons::OkCancelCustom(
-                "Share display".into(),
-                "Cancel".into(),
-            ))
-            .blocking_show();
-        if !allowed || !owner.reserved(&worker_id) {
+        if !owner.reserved(&worker_id) {
             return Err("Screen sharing cancelled".to_string());
         }
         #[cfg(target_os = "macos")]
@@ -285,7 +272,7 @@ fn run(rx: mpsc::Receiver<Reply>, display: Display, format: Format, owner: &Capt
 pub async fn screen_frame(state: State<'_, Capture>, session: String) -> Result<Response, String> {
     let rx = state.request(&session)?;
     let bytes = tauri::async_runtime::spawn_blocking(move || {
-        rx.recv_timeout(Duration::from_secs(5))
+        rx.recv_timeout(Duration::from_secs(12))
             .map_err(|_| "Screen capture timed out".to_string())?
     })
     .await
@@ -298,6 +285,110 @@ pub async fn screen_frame(state: State<'_, Capture>, session: String) -> Result<
 
 #[tauri::command]
 pub fn screen_stop(state: State<'_, Capture>, session: String) {
+    state.revoke(Some(&session));
+}
+
+#[cfg(target_os = "windows")]
+struct AudioSession {
+    id: String,
+    loopback: wasapi::ProcessLoopback,
+}
+
+/// Standalone Tiscord-excluded system audio loopback for window/picker shares on Windows Desktop.
+#[cfg(target_os = "windows")]
+#[derive(Default, Clone)]
+pub struct AudioCapture(Arc<Mutex<Option<AudioSession>>>);
+
+#[cfg(not(target_os = "windows"))]
+#[derive(Default, Clone)]
+pub struct AudioCapture;
+
+impl AudioCapture {
+    pub fn new() -> Self {
+        #[cfg(target_os = "windows")]
+        {
+            Self(Arc::default())
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            Self
+        }
+    }
+
+    pub fn revoke(&self, id: Option<&str>) {
+        #[cfg(target_os = "windows")]
+        {
+            let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            if id.is_none() || slot.as_ref().map(|s| s.id.as_str()) == id {
+                *slot = None;
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = id;
+    }
+}
+
+#[tauri::command]
+pub async fn screen_audio_start(
+    window: WebviewWindow,
+    state: State<'_, AudioCapture>,
+    session: String,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Invalid share window".into());
+    }
+    if session.len() != 36 || !session.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+        return Err("Invalid audio session".into());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let owner = state.inner().clone();
+        let id = session.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            let loopback = wasapi::ProcessLoopback::start()?;
+            let mut slot = owner.0.lock().unwrap_or_else(|e| e.into_inner());
+            *slot = Some(AudioSession { id, loopback });
+            Ok::<(), String>(())
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = state;
+        Err("Standalone native system audio loopback is only supported on Windows".into())
+    }
+}
+
+#[tauri::command]
+pub async fn screen_audio_read(
+    state: State<'_, AudioCapture>,
+    session: String,
+) -> Result<Response, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let owner = state.inner().clone();
+        let bytes = tauri::async_runtime::spawn_blocking(move || {
+            let slot = owner.0.lock().unwrap_or_else(|e| e.into_inner());
+            match slot.as_ref() {
+                Some(s) if s.id == session => s.loopback.drain_le_bytes(),
+                _ => Err("Screen audio ended".into()),
+            }
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        Ok(Response::new(bytes))
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (state, session);
+        Err("Screen audio ended".into())
+    }
+}
+
+#[tauri::command]
+pub fn screen_audio_stop(state: State<'_, AudioCapture>, session: String) {
     state.revoke(Some(&session));
 }
 
@@ -345,7 +436,13 @@ mod tests {
             }
         );
         assert!(Format::fit(&d, "source", 0).is_err());
-        assert!(Format::fit(&d, "4k", 30).is_err());
+        let portrait = Format::fit(&d, "4k", 30).unwrap();
+        assert_eq!((portrait.width, portrait.height), (1080, 1920));
+        d.width = 7680;
+        d.height = 4320;
+        let uhd = Format::fit(&d, "4k", 60).unwrap();
+        assert_eq!((uhd.width, uhd.height, uhd.fps), (3840, 2160, 60));
+        assert!(Format::fit(&d, "8k", 30).is_err());
     }
     #[test]
     fn only_one_session_and_no_stale_requests() {

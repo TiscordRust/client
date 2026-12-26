@@ -133,7 +133,7 @@ export function RolesModal({
                 </div>
                 <div className="role-head-acts">
                   {!selected.is_default && (
-                    <Button size="sm" variant="ghost" disabled={busy} icon={<Trash2 size={14} strokeWidth={1.8} />} onClick={() => void deleteRole()}>
+                    <Button size="sm" variant="ghost" disabled={busy} icon={<Trash2 size={14} strokeWidth={1.8} />} onClick={() => deleteRole()}>
                       Delete
                     </Button>
                   )}
