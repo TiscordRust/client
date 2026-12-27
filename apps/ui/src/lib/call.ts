@@ -24,7 +24,7 @@ import { Streams, classifyScreenShareError, type StreamShareOptions } from "./st
 import { bindCameraViewers } from "./cameraViewers";
 import { cameraConfigFromSettings, classifyCameraError, disableCallCamera, enableCallCamera, type ActiveCallCamera, type CameraSettings } from "./camera";
 import { streamWatch } from "./streamWatch";
-import { notifyDesktop, playVoiceJoinSound, playVoiceLeaveSound, startRingtone, stopRingtone } from "./sound";
+import { notifyDesktop, playActionSound, startRingtone, stopRingtone } from "./sound";
 import { voice } from "./voice";
 import { isWebRtcSupported, notifyWebRtcUnavailable } from "./webrtc";
 
@@ -131,8 +131,9 @@ class CallEngine {
 
     onAnyNode("call.accepted", (d: { id: string; video?: boolean }, nodeId: string) => {
       const out = this.snap.outgoing;
-      if (out?.id === d.id) {
+      if (out?.id === d.id && this.connectingId !== d.id) {
         stopRingtone();
+        playActionSound("accept");
         void this.connect(
           d.id,
           out.peerId,
@@ -147,15 +148,24 @@ class CallEngine {
     onAnyNode("call.declined", (d: { id: string }) => {
       if (this.snap.outgoing?.id === d.id) {
         stopRingtone();
+        playActionSound("decline");
         voice.setDirectCall(false);
         this.set({ outgoing: null, notice: `${this.snap.outgoing.peerName} declined the call` });
       }
     });
 
-    onAnyNode("call.ended", (d: { id: string }) => {
-      if (this.snap.incoming?.id === d.id) {
-        stopRingtone();
-        this.set({ incoming: null });
+    onAnyNode("call.responded", (d: { id: string }, nodeId: string) => {
+      if (this.snap.incoming?.id !== d.id || this.snap.incoming.nodeId !== nodeId) return;
+      stopRingtone();
+      this.set({ incoming: null });
+    });
+
+    onAnyNode("call.ended", (d: { id: string }, nodeId: string) => {
+      if (this.snap.incoming?.nodeId === nodeId) this.missed(d.id);
+      if (this.snap.outgoing?.id === d.id && this.connectingId !== d.id) {
+        playActionSound("missed");
+        void this.teardown("No answer");
+        return;
       }
       if (this.connectingId === d.id || this.snap.outgoing?.id === d.id || this.snap.active?.id === d.id) {
         void this.teardown("Call ended");
@@ -177,15 +187,20 @@ class CallEngine {
     this.set({ notice: null });
   }
 
+  private missed(id: string) {
+    const incoming = this.snap.incoming;
+    if (incoming?.id !== id) return;
+    stopRingtone();
+    const muted = incoming.nodeId && notificationMode(incoming.nodeId, "dm", incoming.from_id) === "mute";
+    this.set({ incoming: null, ...(!muted && { notice: "Missed call from " + incoming.from }) });
+    if (!muted) playActionSound("missed");
+  }
+
   private showIncoming(call: IncomingCall, nodeId: string) {
     if (this.snap.active || this.snap.incoming || this.snap.outgoing || this.dialing) return false;
     this.set({ incoming: { ...call, nodeId } });
     if (notificationMode(nodeId, "dm", call.from_id) !== "mute") startRingtone("incoming");
-    window.setTimeout(() => {
-      if (this.snap.incoming?.id !== call.id) return;
-      stopRingtone();
-      this.set({ incoming: null });
-    }, 45_000);
+    window.setTimeout(() => this.missed(call.id), 45_000);
     return true;
   }
 
@@ -213,7 +228,7 @@ class CallEngine {
       window.setTimeout(() => {
         if (this.snap.outgoing?.id !== r.id || this.connectingId === r.id) return;
         this.set({ notice: "No answer" });
-        void this.cancelOutgoing();
+        void this.cancelOutgoing(true);
       }, 45_000);
     } catch (e) {
       voice.setDirectCall(false);
@@ -223,11 +238,12 @@ class CallEngine {
     }
   }
 
-  async cancelOutgoing() {
+  async cancelOutgoing(timeout = false) {
     const out = this.snap.outgoing;
     if (!out) return;
     this.connectingId = undefined;
     stopRingtone();
+    playActionSound(timeout ? "missed" : "cancel");
     voice.setDirectCall(false);
     this.set({ outgoing: null });
     await this.callApi(out.nodeId, `/calls/${out.id}/end`, "POST").catch(() => {});
@@ -249,6 +265,7 @@ class CallEngine {
         await voice.leave();
       }
       await this.callApi(inc.nodeId, `/calls/${inc.id}/respond`, "POST", { accept });
+      playActionSound(accept ? "accept" : "decline");
       if (accept) {
         await this.connect(inc.id, inc.from_id, inc.from, inc.from_avatar_updated_at, inc.video, inc.nodeId);
       }
@@ -384,7 +401,6 @@ class CallEngine {
         this.set({ active: { ...this.snap.active, cameraBusy: false } });
       }
       if (this.room !== room) return;
-      playVoiceJoinSound();
       this.refresh();
     } catch (e) {
       if (this.connectingId !== id) return;
@@ -477,6 +493,10 @@ class CallEngine {
   toggleMute() { return voice.toggleMute(); }
   toggleDeafen() { return voice.toggleDeafen(); }
 
+  get sharePaused() { return !!this.streams?.paused; }
+  get changingSource() { return !!this.streams?.switching; }
+  setSharePaused(paused: boolean) { this.streams?.setPaused(paused); }
+
   getShareOptions(): StreamShareOptions | null {
     return this.streams?.getShareOptions() ?? null;
   }
@@ -492,7 +512,7 @@ class CallEngine {
       await streams.updateShareOptions(patch);
       const saved = streams.getShareOptions();
       if (saved) {
-        try { localStorage.setItem("tiscord.stream.prefs.v1", JSON.stringify(saved)); } catch { /* ignore */ }
+        try { localStorage.setItem("tiscord.stream.prefs", JSON.stringify({ resolution: saved.resolution, fps: saved.fps, audio: saved.audio })); } catch { /* ignore */ }
       }
     } catch (e) {
       this.set({ notice: classifyScreenShareError(e).message });
@@ -614,7 +634,7 @@ class CallEngine {
     const report = (notice: string) => {
       if (this.streams === streams) this.set({ notice });
     };
-    await streams.toggleShare(opts, report).catch((e) => {
+    await (opts && this.snap.active.sharing ? streams.changeSource(opts, report) : streams.toggleShare(opts, report)).catch((e) => {
       const info = classifyScreenShareError(e);
       report(info.message);
     });
@@ -652,7 +672,7 @@ class CallEngine {
     this.set({ active: null, outgoing: null, notice: notice ?? this.snap.notice });
     voice.setDirectCall(false);
     if (hadActive) {
-      playVoiceLeaveSound();
+      playActionSound("end");
     }
     await room?.disconnect().catch(() => {});
   }

@@ -17,6 +17,9 @@ pub struct Choice {
 struct Pending {
     id: String,
     displays: Vec<Display>,
+    previews: super::preview::Layer,
+    changing: bool,
+    allow_windows: bool,
     response: oneshot::Sender<Option<Choice>>,
 }
 
@@ -72,7 +75,12 @@ fn label(id: &str) -> String {
 }
 
 #[tauri::command]
-pub async fn screen_pick(window: WebviewWindow, session: String) -> Result<Option<Choice>, String> {
+pub async fn screen_pick(
+    window: WebviewWindow,
+    session: String,
+    changing: Option<bool>,
+    allow_windows: Option<bool>,
+) -> Result<Option<Choice>, String> {
     if window.label() != "main"
         || session.len() != 36
         || !session.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
@@ -81,7 +89,11 @@ pub async fn screen_pick(window: WebviewWindow, session: String) -> Result<Optio
     }
     let app = window.app_handle().clone();
     let state = app.state::<Picker>();
-    let displays = screen_displays(app.clone())?;
+    let mut displays = screen_displays(app.clone())?;
+    let allow_windows = allow_windows.unwrap_or(false);
+    if allow_windows {
+        displays.extend(super::screen_windows());
+    }
     if displays.is_empty() {
         return Err("No desktop display available".into());
     }
@@ -94,13 +106,16 @@ pub async fn screen_pick(window: WebviewWindow, session: String) -> Result<Optio
         *slot = Some(Pending {
             id: session.clone(),
             displays,
+            previews: Default::default(),
+            changing: changing.unwrap_or(false),
+            allow_windows,
             response: tx,
         });
     }
     let built =
         WebviewWindowBuilder::new(&app, label(&session), WebviewUrl::App("share.html".into()))
             .title("Share your screen · Tiscord")
-            .inner_size(530., 560.)
+            .inner_size(580., 765.)
             .min_inner_size(435., 460.)
             .center()
             .focused(true)
@@ -134,12 +149,37 @@ pub async fn screen_pick(window: WebviewWindow, session: String) -> Result<Optio
 pub fn screen_choices(
     window: WebviewWindow,
     state: State<'_, Picker>,
-) -> Result<Vec<Display>, String> {
-    let slot = state.pending.lock().unwrap_or_else(|e| e.into_inner());
-    slot.as_ref()
+    refresh: Option<bool>,
+) -> Result<(Vec<Display>, bool, bool), String> {
+    let mut slot = state.pending.lock().unwrap_or_else(|e| e.into_inner());
+    let p = slot
+        .as_mut()
         .filter(|p| label(&p.id) == window.label())
-        .map(|p| p.displays.clone())
-        .ok_or("Picker closed".into())
+        .ok_or("Picker closed")?;
+    if refresh == Some(true) {
+        p.previews = Default::default();
+        p.displays = screen_displays(window.app_handle().clone())?;
+        if p.allow_windows {
+            p.displays.extend(super::screen_windows());
+        }
+    }
+    Ok((p.displays.clone(), p.changing, p.allow_windows))
+}
+
+#[tauri::command]
+pub fn screen_previews(
+    window: WebviewWindow,
+    state: State<'_, Picker>,
+    tiles: Vec<super::preview::Tile>,
+) -> Vec<String> {
+    let mut slot = state.pending.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(p) = slot
+        .as_mut()
+        .filter(|p| p.allow_windows && label(&p.id) == window.label())
+    else {
+        return Vec::new();
+    };
+    p.previews.update(&window, &p.displays, tiles)
 }
 
 #[tauri::command]
@@ -153,6 +193,9 @@ pub fn screen_choose(
         .as_ref()
         .filter(|p| label(&p.id) == window.label())
         .ok_or("Only the active picker may approve sharing")?;
+    if !p.allow_windows && choice.as_ref().is_some_and(|c| c.display.is_empty()) {
+        return Err("Remote control requires an entire display.".into());
+    }
     if let Some(c) = &choice
         && !c.display.is_empty()
     {

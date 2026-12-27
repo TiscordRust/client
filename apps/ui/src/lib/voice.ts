@@ -1100,13 +1100,17 @@ class VoiceEngine {
       if (this.streams === streams) this.set({ error });
     };
     try {
-      await streams.toggleShare(opts, report);
+      await (opts && this.snap.sharing ? streams.changeSource(opts, report) : streams.toggleShare(opts, report));
     } catch (e) {
       const info = classifyScreenShareError(e);
       if (!info.cancelled) report(info.message);
     }
     this.refresh();
   }
+
+  get sharePaused() { return !!this.streams?.paused; }
+  get changingSource() { return !!this.streams?.switching; }
+  setSharePaused(paused: boolean) { this.streams?.setPaused(paused); }
 
   getShareOptions(): StreamShareOptions | null {
     return this.streams?.getShareOptions() ?? null;
@@ -1123,7 +1127,7 @@ class VoiceEngine {
       await streams.updateShareOptions(patch);
       const saved = streams.getShareOptions();
       if (saved) {
-        try { localStorage.setItem("tiscord.stream.prefs.v1", JSON.stringify(saved)); } catch { /* ignore */ }
+        try { localStorage.setItem("tiscord.stream.prefs", JSON.stringify({ resolution: saved.resolution, fps: saved.fps, audio: saved.audio })); } catch { /* ignore */ }
       }
     } catch (e) {
       this.set({ error: classifyScreenShareError(e).message });

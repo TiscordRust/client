@@ -50,6 +50,7 @@ export interface Settings {
   hidePreviews: boolean;
   desktopNotifications: boolean;
   gameDetectionEnabled: boolean;
+  shareActivityDetails: boolean;
   manualGameId: string | null;
   autoCheckUpdates: boolean;
   updateIncludePrerelease: boolean;
@@ -84,6 +85,7 @@ const DEFAULTS: Settings = {
   hidePreviews: false,
   desktopNotifications: typeof window !== "undefined" && "__TAURI__" in window,
   gameDetectionEnabled: true,
+  shareActivityDetails: false,
   manualGameId: null,
   autoCheckUpdates: true,
   updateIncludePrerelease: false,

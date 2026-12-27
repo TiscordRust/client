@@ -156,6 +156,7 @@ export async function videoConfig(
   fps: number,
   bitrate: number,
   size?: { width?: number; height?: number },
+  compatibleWith?: Codec,
 ) {
   if (typeof VideoEncoder === "undefined") throw Error("RustDesk requires WebCodecs video encoding.");
   const settings = video.getSettings();
@@ -166,6 +167,7 @@ export async function videoConfig(
   const avcProfile: Codec = width * height > 1920 * 1080 ? AVC_HIGH : AVC;
   const candidates: Codec[] = avcProfile === AVC_HIGH ? [AVC_HIGH, AVC, "vp8"] : [AVC, "vp8"];
   for (const codec of candidates) {
+    if (compatibleWith && isAvc(codec) !== isAvc(compatibleWith)) continue;
     const config: VideoEncoderConfig = {
       codec, width, height, framerate: fps, bitrate,
       latencyMode: "realtime", ...(isAvc(codec) ? { avc: { format: "annexb" as const } } : {}),
@@ -184,8 +186,11 @@ export class ScreenEncoder {
   private worker?: Worker;
   private workerUrl?: string;
   private tickFn: () => void;
+  private paused = false;
+  private slate?: HTMLCanvasElement;
+  private lastKey = -Infinity;
 
-  constructor(track: MediaStreamTrack, codec: Codec, config: VideoEncoderConfig, fail: () => void) {
+  constructor(track: MediaStreamTrack, codec: Codec, private config: VideoEncoderConfig, fail: () => void) {
     const el = this.video;
     el.muted = el.playsInline = true;
     el.srcObject = new MediaStream([track]);
@@ -198,18 +203,59 @@ export class ScreenEncoder {
     });
     encoder.configure(config);
     void el.play().catch(() => { if (el.srcObject) fail(); });
-    let lastKey = -Infinity;
     this.tickFn = () => {
-      if (!this.viewers.size || encoder.encodeQueueSize > 1 || el.readyState < 2) return;
+      if (!this.viewers.size || encoder.encodeQueueSize > 1 || (!this.paused && el.readyState < 2)) return;
       const now = performance.now();
-      const keyFrame = now - lastKey >= 1000 || [...this.viewers.values()].some(leg => leg.awaitingKey);
+      const keyFrame = now - this.lastKey >= 1000 || [...this.viewers.values()].some(leg => leg.awaitingKey);
+      // The relay needs periodic frames even on long pauses and for new viewers.
+      if (this.paused && !keyFrame) return;
       try {
-        const frame = new VideoFrame(el, { timestamp: Math.round(now * 1000) });
+        const frame = new VideoFrame(this.paused ? this.pauseSlate() : el, { timestamp: Math.round(now * 1000) });
         try { encoder.encode(frame, { keyFrame }); } finally { frame.close(); }
-        if (keyFrame) lastKey = now;
+        if (keyFrame) this.lastKey = now;
       } catch { fail(); }
     };
     this.startLoop(config.framerate ?? 30);
+  }
+
+  private pauseSlate() {
+    if (this.slate) return this.slate;
+    const canvas = document.createElement("canvas");
+    canvas.width = this.config.width;
+    canvas.height = this.config.height;
+    const ctx = canvas.getContext("2d", { alpha: false })!;
+    ctx.fillStyle = "#14151c";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    const scale = Math.min(canvas.width / 540, canvas.height / 360);
+    ctx.scale(scale, scale);
+    ctx.fillStyle = "#97a2ff";
+    ctx.fillRect(-15, -36, 10, 34);
+    ctx.fillRect(5, -36, 10, 34);
+    ctx.fillStyle = "#f4f4fa";
+    ctx.font = "600 19px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("Screen sharing paused", 0, 36);
+    return this.slate = canvas;
+  }
+
+  setPaused(paused: boolean) {
+    if (this.paused === paused || this.encoder.state === "closed") return;
+    this.paused = paused;
+    this.lastKey = -Infinity;
+    // Drop queued frames so a stale desktop frame can't follow the pause card.
+    this.encoder.reset();
+    this.encoder.configure(this.config);
+    this.tickFn();
+  }
+
+  takeViewers(previous: ScreenEncoder) {
+    for (const [peer, leg] of previous.viewers) {
+      leg.requestKey();
+      this.viewers.set(peer, leg);
+    }
+    previous.viewers.clear();
+    previous.stop();
   }
 
   private startLoop(fps: number) {
@@ -248,6 +294,8 @@ export class ScreenEncoder {
 
   reconfigure(config: VideoEncoderConfig) {
     if (this.encoder.state === "closed") return;
+    this.config = config;
+    this.slate = undefined;
     this.stopLoop();
     this.encoder.configure(config);
     for (const leg of this.viewers.values()) leg.requestKey();

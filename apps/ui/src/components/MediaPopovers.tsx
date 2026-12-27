@@ -1,4 +1,4 @@
-import { Eye, Monitor, MonitorOff, RefreshCw, Video, VideoOff } from "lucide-react";
+import { Eye, Pause, Play, Monitor, MonitorOff, RefreshCw, Video, VideoOff } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AnchoredPopup } from "./AnchoredPopup";
 import { Button, Segmented, Select } from "./ui";
@@ -17,6 +17,7 @@ export function StreamControlsPopover({
   anchor,
   options,
   viewerCount,
+  paused, switching, onPause,
   onClose,
   onChange,
   onChangeSource,
@@ -25,6 +26,9 @@ export function StreamControlsPopover({
   anchor: HTMLElement;
   options: StreamShareOptions | null;
   viewerCount?: number;
+  paused: boolean;
+  switching: boolean;
+  onPause: (paused: boolean) => void;
   onClose: () => void;
   onChange: (patch: Partial<Pick<StreamShareOptions, "resolution" | "fps">>) => void | Promise<void>;
   onChangeSource?: () => void;
@@ -43,7 +47,7 @@ export function StreamControlsPopover({
       <div className="media-pop-head">
         <div className="media-pop-title">
           <Monitor size={15} strokeWidth={2} />
-          <span>Live Stream</span>
+          <span>{switching ? "Switching…" : paused ? "Stream paused" : "Live stream"}</span>
         </div>
         {typeof viewerCount === "number" && (
           <span className="media-pop-badge">
@@ -86,18 +90,25 @@ export function StreamControlsPopover({
       </div>
 
       <div className="media-pop-actions">
+        <Button size="sm" variant="primary" block disabled={switching}
+          icon={paused ? <Play size={14} /> : <Pause size={14} />}
+          onClick={() => { onPause(!paused); onClose(); }}>
+          {paused ? "Resume stream" : "Pause stream"}
+        </Button>
         {onChangeSource && (
           <Button
             size="sm"
             variant="secondary"
             block
+            disabled={switching}
             icon={<RefreshCw size={13} strokeWidth={2} />}
             onClick={() => {
+              onPause(true);
               onClose();
               onChangeSource();
             }}
           >
-            Change Source
+            Change app or screen
           </Button>
         )}
         <Button

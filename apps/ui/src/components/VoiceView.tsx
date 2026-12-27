@@ -8,6 +8,7 @@ import {
   MessageSquare,
   MicOff,
   Monitor,
+  Pause,
   AudioLines,
   Music,
   PhoneOff,
@@ -27,10 +28,9 @@ import { ScreenShareView } from "./ScreenShareView";
 import { StreamControlsPopover } from "./MediaPopovers";
 
 import { type Channel, type Member, type VoiceMember } from "../lib/api";
-import { on } from "../lib/events";
+import { onAnyNode } from "../lib/events";
 import { hasPerm, PERM } from "../lib/permissions";
 import {
-  captureVideoThumbnail,
   fetchVoiceChannelStatus,
   isSafeThumbnailDataUrl,
   updateVoiceChannelStatus,
@@ -75,7 +75,7 @@ function PeerTile({
   onModerate: (userId: string, body: VoiceModPayload) => void;
   onOpenProfile: (userId: string, username: string, anchor: { x: number; y: number }) => void;
 }) {
-  useVoice();
+  const v = useVoice();
   const localMuted = voice.isUserMuted(peer.identity);
   const vol = useUserVolume(peer.identity);
   const serverMuted = Boolean(vstate?.server_muted ?? member?.server_muted);
@@ -230,6 +230,7 @@ function PeerTile({
           <span className="nav-label">{member?.nickname || peer.name}</span>
           {peer.cameraOn && <Video size={14} aria-label="Camera on" />}
           {peer.sharing && <LiveBadge name={peer.name} watching={peer.watching}
+            target={{ nodeId: v.nodeId, channelId: currentChannelId, userId: peer.identity, encrypted: v.e2eeActive }}
             onWatch={peer.isLocal ? undefined : enabled => voice.watch(enabled ? peer.identity : null)} />}
           {peer.sharing && peer.viewers.length > 0 && (
             <span
@@ -375,10 +376,8 @@ export function VoiceView({
   // V07: Load and subscribe to voice channel status + pre-Watch stream thumbnails.
   useEffect(() => {
     const channelId = v.channel?.id;
-    if (!channelId) {
-      setChannelStatus(null);
-      return;
-    }
+    setChannelStatus(null);
+    if (!channelId) return;
     let alive = true;
     void fetchVoiceChannelStatus(channelId, v.nodeId).then((snap) => {
       if (alive && snap) {
@@ -386,9 +385,10 @@ export function VoiceView({
         setStatusDraft(snap.status ?? "");
       }
     });
-    const unsub = on("voice.channel_status", (d) => {
+    const unsub = onAnyNode("voice.channel_status", (d, id) => {
       const snap = d as VoiceChannelStatusSnapshot;
-      if (snap?.channel_id === channelId) {
+      if (id === v.nodeId && snap?.channel_id === channelId) {
+        alive = false; // A push supersedes the initial request.
         setChannelStatus(snap);
       }
     });
@@ -398,27 +398,6 @@ export function VoiceView({
     };
   }, [v.channel?.id, v.nodeId]);
 
-  // V07: Periodically publish a compact pre-Watch JPEG thumbnail while sharing screen.
-  // Never upload plaintext thumbnails in PQ-E2EE voice channels, and only capture the local peer's own screen.
-  useEffect(() => {
-    const channelId = v.channel?.id;
-    if (!channelId || !v.sharing || v.e2eeActive) return;
-    const publishThumb = () => {
-      const vid = bodyRef.current?.querySelector<HTMLVideoElement>('.stage[data-local-share="true"] .stage-video');
-      if (!vid) return;
-      const thumb = captureVideoThumbnail(vid);
-      if (thumb) {
-        void updateVoiceChannelStatus(channelId, { thumbnail: thumb }, v.nodeId).catch(() => {});
-      }
-    };
-    const timer = window.setInterval(publishThumb, 12_000);
-    const initial = window.setTimeout(publishThumb, 2000);
-    return () => {
-      window.clearInterval(timer);
-      window.clearTimeout(initial);
-      void updateVoiceChannelStatus(channelId, { clear_thumbnail: true }, v.nodeId).catch(() => {});
-    };
-  }, [v.channel?.id, v.nodeId, v.sharing, v.e2eeActive]);
   const [expanded, setExpanded] = useState<string | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const selected = v.peers.find(p => p.identity === expanded);
@@ -578,12 +557,14 @@ export function VoiceView({
               else onOpenStreamPicker();
             }}
           >
-            {v.sharing ? "Streaming" : "Stream"}
+            {voice.sharePaused ? "Paused" : v.sharing ? "Streaming" : "Stream"}
           </Button>
           {v.sharing && streamMenuAnchor && (
             <StreamControlsPopover
               anchor={streamMenuAnchor}
               options={voice.getShareOptions()}
+              paused={voice.sharePaused} switching={voice.changingSource}
+              onPause={paused => voice.setSharePaused(paused)}
               viewerCount={v.peers.find((p) => p.isLocal)?.viewers.length ?? 0}
               onClose={() => setStreamMenuAnchor(null)}
               onChange={(patch) => voice.updateShareOptions(patch)}
@@ -626,14 +607,21 @@ export function VoiceView({
         </div>}
         {!selected && focused?.screen && (
           <div className="stage" data-local-share={focused.isLocal ? "true" : "false"}>
-            <ScreenShareView key={focused.identity} track={focused.screen}>
+            {focused.isLocal && voice.sharePaused ? (
+              <div className="stage-paused">
+                <Pause size={28} />
+                <strong>{voice.changingSource ? "Switching source…" : "Screen sharing paused"}</strong>
+                <Button size="sm" disabled={voice.changingSource} onClick={() => voice.setSharePaused(false)}>Resume stream</Button>
+              </div>
+            ) : <ScreenShareView key={focused.identity} track={focused.screen}>
               <div className="stage-label">
                 <Monitor size={14} strokeWidth={1.8} />
                 <span>{focused.name}'s screen</span>
                 <StreamViewersBadge viewers={focused.viewers} />
+                {focused.isLocal && <Button size="sm" variant="secondary" onClick={() => voice.setSharePaused(true)}>Pause</Button>}
                 {focused.watching && <Button size="sm" variant="secondary" onClick={() => voice.watch(null)}>Stop watching</Button>}
               </div>
-            </ScreenShareView>
+            </ScreenShareView>}
           </div>
         )}
         {!selected && screens.length > 1 && (
@@ -654,7 +642,7 @@ export function VoiceView({
               peer={p}
               member={members.find((m) => m.id === p.identity)}
               vstate={presence.find((x) => x.user_id === p.identity)}
-              thumbnail={channelStatus?.thumbnails?.[p.identity]?.data_url}
+              thumbnail={v.e2eeActive ? undefined : channelStatus?.thumbnails?.[p.identity]?.data_url}
               voiceChannels={voiceChannels}
               currentChannelId={v.channel!.id}
               myPerms={myPerms}

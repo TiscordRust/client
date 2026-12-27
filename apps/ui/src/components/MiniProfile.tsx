@@ -539,12 +539,13 @@ export function MiniProfile({
           <div className="mp-activity">
             <div className="mp-act-head">
               <Gamepad2 size={12} strokeWidth={2} />
-              <span>Playing a Game</span>
+              <span>{profile.activity.game_id === "vscode" ? "Using an app" : "Playing a Game"}</span>
             </div>
             <div className="mp-act-row">
               <img className="mp-game-ico" src={gameIconUrl(profile.activity.game_id)} alt="" />
               <div className="mp-act-meta">
                 <b>{profile.activity.name}</b>
+                {profile.activity.detail && <small>{profile.activity.game_id === "vscode" ? "Editing " : ""}{profile.activity.detail}</small>}
                 <small>{elapsed} elapsed</small>
               </div>
             </div>

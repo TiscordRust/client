@@ -1,6 +1,6 @@
 import { Room, RoomEvent, Track, type LocalParticipant, type Participant, type RemoteParticipant } from "livekit-client";
 import { tauri } from "./session";
-import { notifyDesktop, playStreamSound, playStreamViewerSound } from "./sound";
+import { notifyDesktop, playActionSound, playStreamSound, playStreamViewerSound } from "./sound";
 import { NativeScreen, NativeSystemAudio } from "./nativeScreen";
 import {
   ephemeral, frameCipher, isAvc, RelayLeg, screenDecoder, ScreenEncoder, videoConfig,
@@ -130,6 +130,7 @@ export async function captureBrowser(opts: StreamShareOptions) {
   };
   const useWindowsNativeAudio = Boolean(
     audio &&
+    displaySurface !== "window" &&
     suppressEcho &&
     tauri()?.core &&
     typeof navigator !== "undefined" &&
@@ -150,7 +151,7 @@ export async function captureBrowser(opts: StreamShareOptions) {
     ...(suppressEcho ? { selfBrowserSurface: "exclude" } : {}),
     ...(audio && !useWindowsNativeAudio
       ? {
-          systemAudio: "include",
+          systemAudio: displaySurface === "window" ? "exclude" : "include",
           ...(suppressEcho ? { suppressLocalAudioPlayback: true } : {}),
         }
       : {}),
@@ -187,6 +188,12 @@ export async function captureBrowser(opts: StreamShareOptions) {
   const [video] = stream.getVideoTracks();
   if (!video) { stream.getTracks().forEach(track => track.stop()); throw Error("No display selected."); }
 
+  const actual = video.getSettings?.().displaySurface;
+  if (displaySurface && actual && displaySurface !== actual && !(displaySurface === "window" && actual === "browser")) {
+    stream.getTracks().forEach(track => track.stop());
+    throw Error(displaySurface === "window" ? "Select an application window in the system picker." : "Select an entire screen in the system picker.");
+  }
+
   let nativeAudio: NativeSystemAudio | undefined;
   let audioTrack: MediaStreamTrack | undefined = audio && !useWindowsNativeAudio ? stream.getAudioTracks()[0] : undefined;
   if (useWindowsNativeAudio) {
@@ -215,8 +222,8 @@ type Signal = { type: "hello" } | ({ type: "live"; existing?: boolean } & Live) 
   { type: "end"; id: string } | { type: "leave"; id: string; pair: string } |
   { type: "viewers"; id: string; peers: string[] } |
   { type: "watch" | "offer"; id: string; pair: string; pub: string };
-type Capture = { video: MediaStreamTrack; audio?: MediaStreamTrack; width?: number; height?: number; stop: () => void };
-type Host = Live & { encoder: ScreenEncoder; capture: Capture; opts: StreamShareOptions };
+type Capture = { video: MediaStreamTrack; audio?: MediaStreamTrack; width?: number; height?: number; session?: string; stop: () => void };
+type Host = Live & { encoder: ScreenEncoder; capture: Capture; opts: StreamShareOptions; paused: boolean };
 type Selection = Live & {
   peer: string;
   pair: string;
@@ -378,32 +385,70 @@ export class Streams {
     this.epoch(lp.identity);
     const opts = options ?? { resolution: "1080p", fps: 30, audio: true };
     if (opts.display && (this.room.isE2EEEnabled || lp.isE2EEEnabled)) throw Error("Use the system picker in encrypted rooms.");
-    const id = crypto.randomUUID();
+    await this.publishSource(opts, report);
+  }
+
+  get paused() { return !!this.host?.paused; }
+  get switching() { return !!this.host && !!this.pending; }
+
+  setPaused(paused: boolean) {
+    const host = this.host;
+    if (!host || this.pending || host.paused === paused) return;
+    host.paused = paused;
+    host.capture.video.enabled = !paused;
+    if (host.capture.audio) host.capture.audio.enabled = !paused;
+    host.encoder.setPaused(paused);
+    if (!this.deafened()) playActionSound(paused ? "pause" : "resume");
+    this.sync();
+  }
+
+  async changeSource(opts: StreamShareOptions, report: (message: string) => void) {
+    const host = this.host;
+    if (!host || !this.ready || this.pending || !this.canPublish()) return;
+    this.setPaused(true);
+    if (opts.display && (this.room.isE2EEEnabled || this.room.localParticipant.isE2EEEnabled)) {
+      throw Error("Use the system picker in encrypted rooms.");
+    }
+    await this.publishSource(opts, report, host);
+  }
+
+  private async publishSource(opts: StreamShareOptions, report: (message: string) => void, previous?: Host) {
+    const lp = this.room.localParticipant;
+    const id = previous?.id ?? crypto.randomUUID();
     const pending: { stop?: () => void } = this.pending = {};
+    if (previous) this.sync();
+    let capture: Capture | undefined;
+    const current = () => !!capture && this.host?.capture === capture;
     const failure = (message: string) => {
-      if (this.host?.id !== id && this.pending !== pending) return;
-      void this.stopShare();
+      if (current()) void this.stopShare();
+      else if (this.pending === pending) {
+        this.pending = undefined;
+        pending.stop?.();
+        this.sync();
+      } else return;
       report(message);
     };
-    let capture: Capture | undefined;
     try {
       if (opts.display !== undefined) {
         const native = new NativeScreen(failure);
         pending.stop = () => native.stop();
-        capture = await native.capture(opts);
+        capture = await native.capture(opts, previous?.capture.session);
       } else {
         capture = await captureBrowser(opts);
       }
       if (!capture || this.pending !== pending) { capture?.stop(); return; }
       pending.stop = capture.stop;
+      if (previous && capture.audio) capture.audio.enabled = false;
       capture.video.addEventListener("ended", () => {
-        if (this.host?.id === id || this.pending === pending) void this.stopShare();
+        if (current()) void this.stopShare();
+        else if (this.pending === pending) failure("The selected source closed.");
       }, { once: true });
       const { codec, config } = await videoConfig(
         capture.video,
         opts.fps,
         { "720p": 2_500_000, "1080p": 5_000_000, source: 8_000_000, "4k": 18_000_000 }[opts.resolution],
         { width: capture.width, height: capture.height },
+        previous?.codec,
       );
       if (this.pending !== pending) return;
       if (capture.audio) {
@@ -411,14 +456,28 @@ export class Streams {
         if (this.pending !== pending) { await lp.unpublishTrack(capture.audio); return; }
       }
       const encoder = new ScreenEncoder(capture.video, codec, config, () => failure("RustDesk encoding failed."));
-      this.host = { id, codec, encoder, capture, opts };
+      if (previous) {
+        // The stream id, watcher list, transport and decoder family survive the swap.
+        // Keep the host object because existing relay callbacks reference it.
+        const old = previous.capture;
+        encoder.takeViewers(previous.encoder);
+        Object.assign(previous, { capture, opts, encoder, codec, paused: false });
+        this.pending = undefined;
+        old.stop();
+        if (old.audio) void lp.unpublishTrack(old.audio).catch(() => {});
+        if (capture.audio) capture.audio.enabled = true;
+        if (!this.deafened()) playActionSound("resume");
+        this.sync();
+        return;
+      }
+      this.host = { id, codec, encoder, capture, opts, paused: false };
       this.pending = undefined;
       await this.send({ type: "live", id, codec });
       if (this.host?.id !== id) return;
       if (!this.deafened()) playStreamSound();
       this.sync();
     } catch (error) {
-      if (this.host?.id === id) await this.stopShare();
+      if (current()) await this.stopShare();
       else if (this.pending === pending) {
         this.pending = undefined;
         pending.stop?.();
@@ -427,6 +486,7 @@ export class Streams {
       throw error;
     } finally {
       if (this.pending === pending) this.pending = undefined;
+      if (previous && this.host === previous && previous.paused) this.sync();
     }
   }
 
@@ -436,14 +496,15 @@ export class Streams {
 
   async updateShareOptions(patch: Partial<Pick<StreamShareOptions, "resolution" | "fps">>) {
     const host = this.host;
-    if (!host) return;
+    if (!host || this.pending) return;
     const next: StreamShareOptions = { ...host.opts, ...patch };
     const bitrate = { "720p": 2_500_000, "1080p": 5_000_000, source: 8_000_000, "4k": 18_000_000 }[next.resolution];
-    const { config } = await videoConfig(host.capture.video, next.fps, bitrate, {
+    const capture = host.capture;
+    const { config } = await videoConfig(capture.video, next.fps, bitrate, {
       width: host.capture.width,
       height: host.capture.height,
-    });
-    if (this.host !== host) return;
+    }, host.codec);
+    if (this.host !== host || host.capture !== capture || this.pending) return;
     host.opts = next;
     host.encoder.reconfigure(config);
     if (!host.opts.display && typeof host.capture.video.applyConstraints === "function") {

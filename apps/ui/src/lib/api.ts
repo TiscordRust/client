@@ -292,6 +292,7 @@ export interface GameInfo {
 
 export interface GameActivity {
   game_id: string;
+  detail?: string;
   name: string;
   started_at: number;
 }

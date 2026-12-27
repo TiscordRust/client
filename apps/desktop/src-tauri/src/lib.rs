@@ -30,9 +30,9 @@ use tiscord_remote::{DisplayRect, EnigoBackend, Grant, InputEvent, Mode, RemoteG
 
 enum Cmd {
     Grant(Grant, Sender<Result<(), String>>),
-    SetDisplay(Option<DisplayRect>),
+    SetDisplay(String, DisplayRect, AppHandle),
     Revoke,
-    Input(String, InputEvent),
+    Input(String, InputEvent, Option<[f64; 2]>),
 }
 
 /// Input injection runs on one dedicated thread: OS input handles are often not `Send`.
@@ -44,7 +44,32 @@ fn spawn_agent() -> Agent {
     let (tx, rx) = channel::<Cmd>();
     std::thread::spawn(move || {
         let mut gate: Option<RemoteGate<EnigoBackend>> = None;
-        for cmd in rx {
+        let mut output: Option<(String, DisplayRect, AppHandle)> = None;
+        let mut previous = None;
+        loop {
+            let cmd = if cfg!(windows) && output.is_some() {
+                match rx.recv_timeout(std::time::Duration::from_millis(32)) {
+                    Ok(cmd) => Some(cmd),
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
+                }
+            } else if let Ok(cmd) = rx.recv() {
+                Some(cmd)
+            } else {
+                break;
+            };
+            if let (Some(g), Some((session, rect, app))) = (&gate, &output) {
+                let host = g.poll_host();
+                if previous != host {
+                    previous = host;
+                    let position = host.and_then(|pos| rect.relative(pos));
+                    let _ = app.emit("remote-host-pointer", (session, host.is_some(), position));
+                }
+                if host.is_some() && matches!(cmd, Some(Cmd::Input(..))) {
+                    continue;
+                }
+            }
+            let Some(cmd) = cmd else { continue };
             match cmd {
                 Cmd::Grant(g, reply) => {
                     if gate.is_none() {
@@ -57,20 +82,37 @@ fn spawn_agent() -> Agent {
                         }
                     }
                     gate.as_ref().unwrap().grant(g);
+                    output = None;
+                    previous = None;
                     let _ = reply.send(Ok(()));
                 }
-                Cmd::SetDisplay(rect) => {
-                    if let Some(g) = &gate {
-                        g.set_display(rect);
+                Cmd::SetDisplay(session, rect, app) => {
+                    if let Some(g) = &gate
+                        && g.current().is_some_and(|grant| grant.session_id == session)
+                    {
+                        g.set_display(Some(rect));
+                        output = Some((session, rect, app));
                     }
                 }
                 Cmd::Revoke => {
+                    output = None;
+                    previous = None;
                     if let Some(g) = &gate {
                         g.revoke();
                     }
                 }
-                Cmd::Input(session_id, ev) => {
+                Cmd::Input(session_id, ev, position) => {
                     if let Some(g) = &gate {
+                        if output.as_ref().is_none_or(|(id, _, _)| id != &session_id) {
+                            continue;
+                        }
+                        // Apply the target pixel and click/scroll in one queue item.
+                        if let Some([x, y]) = position
+                            && g.apply_for(&session_id, InputEvent::MouseMove { x, y })
+                                .is_err()
+                        {
+                            continue;
+                        }
                         let _ = g.apply_for(&session_id, ev);
                     }
                 }
@@ -143,66 +185,52 @@ fn remote_revoke(agent: State<'_, Agent>) {
 }
 
 #[tauri::command]
-fn remote_input(agent: State<'_, Agent>, session_id: String, event: InputEvent) {
-    let _ = agent.tx.send(Cmd::Input(session_id, event));
+fn remote_input(
+    agent: State<'_, Agent>,
+    session_id: String,
+    event: InputEvent,
+    position: Option<[f64; 2]>,
+) {
+    let _ = agent.tx.send(Cmd::Input(session_id, event, position));
 }
 
-/// Match a shared screen against the host's monitors (preferring exact `display_id`, falling back
-/// to pixel dimensions) so multi-monitor setups map remote mouse coordinates accurately.
+/// Bind the selected capture output by name even when multiple monitors have
+/// identical resolutions, or the stream has been downscaled for transport.
 #[tauri::command]
 fn remote_set_display(
     app: AppHandle,
     agent: State<'_, Agent>,
-    display_id: Option<String>,
-    width: Option<u32>,
-    height: Option<u32>,
-) {
-    let matched = app.available_monitors().ok().and_then(|monitors| {
-        if let Some(ref wanted) = display_id
-            && !wanted.is_empty()
-            && let Some(m) = monitors
-                .iter()
-                .find(|m| m.name().is_some_and(|n| n == wanted))
-        {
-            let s = m.size();
-            let pos = m.position();
-            return Some(DisplayRect {
+    session_id: String,
+    display: Option<String>,
+    width: u32,
+    height: u32,
+) -> Result<(), String> {
+    let monitors = app.available_monitors().map_err(|e| e.to_string())?;
+    let mut matched = monitors.iter().filter(|m| match display.as_ref() {
+        Some(id) => m.name() == Some(id),
+        None => monitors.len() == 1 || (m.size().width == width && m.size().height == height),
+    });
+    let monitor = matched.next().ok_or(
+        "Could not identify the shared monitor. Share a full display at its original resolution.",
+    )?;
+    if matched.next().is_some() {
+        return Err("Cannot distinguish identical displays. Use view only.".into());
+    }
+    let pos = monitor.position();
+    let size = monitor.size();
+    agent
+        .tx
+        .send(Cmd::SetDisplay(
+            session_id,
+            DisplayRect {
                 x: pos.x,
                 y: pos.y,
-                width: s.width as i32,
-                height: s.height as i32,
-            });
-        }
-        let (w, h) = (width?, height?);
-        let primary = app.primary_monitor().ok().flatten();
-        if let Some(ref p) = primary {
-            let ps = p.size();
-            if ps.width == w && ps.height == h {
-                let pos = p.position();
-                return Some(DisplayRect {
-                    x: pos.x,
-                    y: pos.y,
-                    width: ps.width as i32,
-                    height: ps.height as i32,
-                });
-            }
-        }
-        monitors.into_iter().find_map(|m| {
-            let s = m.size();
-            if s.width == w && s.height == h {
-                let pos = m.position();
-                Some(DisplayRect {
-                    x: pos.x,
-                    y: pos.y,
-                    width: s.width as i32,
-                    height: s.height as i32,
-                })
-            } else {
-                None
-            }
-        })
-    });
-    let _ = agent.tx.send(Cmd::SetDisplay(matched));
+                width: size.width as i32,
+                height: size.height as i32,
+            },
+            app,
+        ))
+        .map_err(|e| e.to_string())
 }
 
 /// Push-to-talk: monitor `code` (a DOM `KeyboardEvent.code`, e.g. "KeyV" or "ControlLeft") globally
@@ -225,6 +253,11 @@ fn ptt_set(
 #[tauri::command]
 fn list_running_processes() -> Vec<String> {
     games::list_running_processes()
+}
+
+#[tauri::command]
+fn scan_activity() -> games::ActivityScan {
+    games::scan_activity()
 }
 
 #[tauri::command]
@@ -366,7 +399,7 @@ fn screen_capture_capabilities() -> ScreenCaptureCapabilities {
         let wasapi_probe_ok = screen::dxgi::probe_wasapi_loopback().is_ok();
         let mut limitations = vec![
             "Native display capture prefers DXGI Desktop Duplication with automatic GDI fallback on UAC/RDP/mode switches.",
-            "Window-only capture uses Chromium/WebView2 getDisplayMedia (Windows.Graphics.Capture) when selecting an individual window.",
+            "Window capture uses Windows Graphics Capture and optional application audio.",
         ];
         if wasapi_probe_ok {
             limitations.push(
@@ -383,7 +416,7 @@ fn screen_capture_capabilities() -> ScreenCaptureCapabilities {
             portal_available: false,
             pipewire_available: false,
             window_capture_supported: true,
-            app_audio_capture_supported: false,
+            app_audio_capture_supported: wasapi_probe_ok,
             limitations,
         }
     }
@@ -1035,6 +1068,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             screen::picker::screen_pick,
             screen::picker::screen_choices,
+            screen::picker::screen_previews,
             screen::picker::screen_choose,
             screen::picker::screen_cancel_pick,
             screen::screen_displays,
@@ -1053,6 +1087,7 @@ pub fn run() {
             system_idle_ms,
             startup_tray,
             list_running_processes,
+            scan_activity,
             crypto_native_status,
             crypto_keychain_get,
             crypto_keychain_set,

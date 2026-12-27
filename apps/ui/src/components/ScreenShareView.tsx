@@ -1,6 +1,6 @@
 import { ExternalLink, Maximize, Minimize, PictureInPicture2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { Track } from "livekit-client";
+import { TrackEvent, type Track } from "livekit-client";
 import { TrackView } from "./TrackView";
 import { streamWatch } from "../lib/streamWatch";
 import { toast } from "../lib/toast";
@@ -11,6 +11,14 @@ export function ScreenShareView({ track, children }: { track: Track | MediaStrea
   const [idle, setIdle] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   const expanded = mode !== "inline";
+  const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    if (!("isMuted" in track)) { setPaused(false); return; }
+    const sync = () => setPaused(track.isMuted);
+    sync();
+    track.on(TrackEvent.Muted, sync).on(TrackEvent.Unmuted, sync);
+    return () => { track.off(TrackEvent.Muted, sync).off(TrackEvent.Unmuted, sync); };
+  }, [track]);
 
   function reveal() {
     setIdle(false);
@@ -111,6 +119,7 @@ export function ScreenShareView({ track, children }: { track: Track | MediaStrea
       onFocus={expanded ? reveal : undefined}
       onDoubleClick={e => { if (e.target instanceof HTMLVideoElement) void toggle(); }}>
       <TrackView track={track} className="stage-video" />
+      {paused && <div className="stage-paused remote-pause">Screen sharing paused</div>}
       {children}
       <div style={{ position: "absolute", right: 12, bottom: 12, display: "flex", gap: 6, zIndex: 4 }}>
         <button type="button" className="share-fullscreen" style={{ position: "static" }} title="Picture-in-Picture" aria-label="Picture-in-Picture"

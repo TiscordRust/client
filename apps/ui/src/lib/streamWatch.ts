@@ -57,7 +57,7 @@ export function captureVideoThumbnail(
   quality = 0.6,
 ): string | null {
   if (typeof document === "undefined" || !video.videoWidth || !video.videoHeight) return null;
-  const scale = Math.min(1, maxWidth / video.videoWidth);
+  const scale = Math.min(1, maxWidth / video.videoWidth, 240 / video.videoHeight);
   const w = Math.max(1, Math.round(video.videoWidth * scale));
   const h = Math.max(1, Math.round(video.videoHeight * scale));
   const canvas = document.createElement("canvas");

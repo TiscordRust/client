@@ -1,11 +1,13 @@
 import { Volume2, Ban, Check, Copy, MessageSquare, MonitorUp, MoreHorizontal, Phone, Star, User as UserIcon, UserMinus, UserPlus, Users, Video, X } from "lucide-react";
 import { useState } from "react";
+import { activityLabel } from "../lib/activity";
 
 import { api, type FriendVoice, type Friend, type FriendsResponse, gameIconUrl, type User } from "../lib/api";
 import { callEngine } from "../lib/call";
 import { copyInternalLink, profileLink } from "../lib/internalLinks";
 import { remote } from "../lib/remote";
 import { toast } from "../lib/toast";
+import { LiveBadge } from "./LiveBadge";
 import { Avatar } from "./Avatar";
 import { openContextMenu } from "./ContextMenu";
 import { Button, DropdownMenu, Input } from "./ui";
@@ -17,13 +19,15 @@ export function FriendsPanel({
   reload,
   onOpenDm,
   onJoinVoice,
+  nodeId,
   onOpenProfile,
   unreadDms,
 }: {
   data: FriendsResponse;
   reload: () => void;
   onOpenDm: (u: User) => void;
-  onJoinVoice: (room: FriendVoice) => void;
+  nodeId?: string | null;
+  onJoinVoice: (room: FriendVoice, watch?: string) => void;
   onOpenProfile: (f: Friend, anchor: { x: number; y: number }) => void;
   unreadDms: Record<string, number>;
 }) {
@@ -149,26 +153,29 @@ export function FriendsPanel({
           <Avatar name={f.username} userId={f.id} avatarUpdatedAt={f.avatar_updated_at} size={38} online={f.online} presenceStatus={f.presence_status} />
           <div className="f-info">
             <div className="f-name">
-              <b>{f.username}</b>
-              {mutual && <span className="pill pill-accent">Close Friend</span>}
+              <b title={f.username} dir="auto">{f.username}</b>
+              {f.close && (
+                <span className="friend-star" title={mutual ? "Close Friend" : "Waiting for Close Friend confirmation"}>
+                  <Star size={14} fill={mutual ? "currentColor" : "none"} aria-label={mutual ? "Close Friend" : "Close Friend pending"} />
+                </span>
+              )}
               {unread > 0 && <span className="badge">{unread > 99 ? "99+" : unread}</span>}
             </div>
             {f.online && f.voice && (
               <small className="game-line friend-voice">
                 <Volume2 size={14} />
-                <span>{f.voice.guild_name} / <b>{f.voice.channel_name}</b></span>
-                {f.voice.sharing && <span className="pill">LIVE</span>}
+                <span title={`${f.voice.guild_name} / ${f.voice.channel_name}`}><span className="friend-guild">{f.voice.guild_name} / </span><b>{f.voice.channel_name}</b></span>
               </small>
             )}
             {f.online && f.activity ? (
               <small className="game-line">
                 <img className="game-mini-ico" src={gameIconUrl(f.activity.game_id)} alt="" />
-                <span>Playing <b>{f.activity.name}</b></span>
+                <span title={activityLabel(f.activity)}>{activityLabel(f.activity, true)}</span>
               </small>
             ) : !(f.online && f.voice) && (
               <small>
                 {f.close && !f.close_back
-                  ? "Close Friend request sent"
+                  ? "Waiting for them to mark you as Close Friend"
                   : f.status_text
                     ? f.status_text
                     : f.online
@@ -178,48 +185,46 @@ export function FriendsPanel({
             )}
           </div>
         </button>
+        {f.online && f.voice?.sharing && <LiveBadge name={f.username} join={f.voice.channel_name}
+          target={{ nodeId: nodeId ?? null, channelId: f.voice.channel_id, userId: f.id }}
+          onWatch={() => onJoinVoice(f.voice!, f.id)} />}
         <div className="f-actions">
           {f.online && f.voice && (
-            <Button size="sm" variant="primary" icon={<Volume2 size={15} />}
+            <Button size="sm" variant="primary" icon={<Volume2 size={16} />} className="friend-join"
+              aria-label={`Join ${f.voice.channel_name}`}
               title={`Join ${f.voice.guild_name} / ${f.voice.channel_name}`}
               onClick={() => onJoinVoice(f.voice!)}>Join</Button>
           )}
           <Button
             size="sm"
-            variant="secondary"
-            icon={<MessageSquare size={15} strokeWidth={1.8} />}
+            variant="ghost"
+            title="Send message"
+            aria-label={`Message ${f.username}`}
+            icon={<MessageSquare size={17} strokeWidth={1.8} />}
             onClick={() => onOpenDm({ id: f.id, username: f.username, avatar_updated_at: f.avatar_updated_at })}
-          >
-            Message
-          </Button>
+          />
           {f.online && (
             <Button
               size="sm"
-              variant="secondary"
-              icon={<Phone size={15} strokeWidth={1.8} />}
+              variant="ghost"
+              className="friend-call"
+              icon={<Phone size={17} strokeWidth={1.8} />}
               title={`Call ${f.username}`}
               aria-label={`Call ${f.username}`}
-              onClick={() => callEngine.start(f.id, f.username, f.avatar_updated_at, false)}
+              onClick={() => void callEngine.start(f.id, f.username, f.avatar_updated_at, false)}
             />
           )}
           {mutual && f.online && (
             <Button
               size="sm"
-              variant="primary"
-              icon={<MonitorUp size={15} strokeWidth={1.8} />}
-              onClick={() => remote.request(f.id, f.username)}
-            >
-              Remote
-            </Button>
+              variant="ghost"
+              className="friend-remote"
+              title="Ask to Remote Desktop"
+              aria-label={`Ask ${f.username} for remote desktop access`}
+              icon={<MonitorUp size={17} strokeWidth={1.8} />}
+              onClick={() => void remote.request(f.id, f.username)}
+            />
           )}
-          <Button
-            size="sm"
-            variant={f.close ? "primary" : "ghost"}
-            icon={<Star size={15} strokeWidth={1.8} fill={f.close ? "currentColor" : "none"} />}
-            title={f.close ? (f.close_back ? "Remove Close Friend" : "Cancel Close Friend Request") : f.close_back ? "Accept Close Friend Request" : "Send Close Friend Request"}
-            aria-label={f.close ? (f.close_back ? "Remove Close Friend" : "Cancel Close Friend Request") : f.close_back ? "Accept Close Friend Request" : "Send Close Friend Request"}
-            onClick={() => act(api(`/friends/${f.id}/close`, "PUT", { close: !f.close }))}
-          />
           <DropdownMenu
             trigger={
               <Button size="sm" variant="ghost" icon={<MoreHorizontal size={16} strokeWidth={1.8} />} aria-label={`More options for ${f.username}`} />
@@ -316,7 +321,7 @@ export function FriendsPanel({
                       <div>
                         <b>{f.username}</b>
                         {f.voice && <small>{f.voice.guild_name}</small>}
-                        {f.activity && <small>Playing {f.activity.name}</small>}
+                        {f.activity && <small title={activityLabel(f.activity)}>{activityLabel(f.activity, true)}</small>}
                       </div>
                       {f.activity && <img src={gameIconUrl(f.activity.game_id)} alt="" />}
                       {f.voice && <span><Volume2 size={15} /><b>{f.voice.channel_name}</b> Join</span>}
