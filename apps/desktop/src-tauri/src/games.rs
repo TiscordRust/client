@@ -167,33 +167,6 @@ fn window_detail(exe: &str, title: &str) -> Option<&'static str> {
         })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn labels_are_specific_and_do_not_contain_private_text() {
-        assert_eq!(
-            window_detail("code.exe", "● secret.TSX - client - Visual Studio Code"),
-            Some("TypeScript")
-        );
-        assert_eq!(
-            window_detail("code.exe", "main.rs — project — Code"),
-            Some("Rust")
-        );
-        assert_eq!(
-            window_detail("code.exe", "Welcome - private.ts - Code"),
-            None
-        );
-        assert_eq!(window_detail("cs2.exe", "Counter-Strike 2"), None);
-        assert_eq!(window_detail("cs2.exe", "Game - Lobby"), Some("In lobby"));
-        assert_eq!(
-            window_detail("cs2.exe", "Game | Matchmaking"),
-            Some("Matchmaking")
-        );
-    }
-}
-
 #[cfg(target_os = "linux")]
 pub fn list_running_processes() -> Vec<String> {
     let mut out = HashSet::new();
@@ -235,4 +208,31 @@ pub fn list_running_processes() -> Vec<String> {
 #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
 pub fn list_running_processes() -> Vec<String> {
     Vec::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_are_specific_and_do_not_contain_private_text() {
+        assert_eq!(
+            window_detail("code.exe", "● secret.TSX - client - Visual Studio Code"),
+            Some("TypeScript")
+        );
+        assert_eq!(
+            window_detail("code.exe", "main.rs — project — Code"),
+            Some("Rust")
+        );
+        assert_eq!(
+            window_detail("code.exe", "Welcome - private.ts - Code"),
+            None
+        );
+        assert_eq!(window_detail("cs2.exe", "Counter-Strike 2"), None);
+        assert_eq!(window_detail("cs2.exe", "Game - Lobby"), Some("In lobby"));
+        assert_eq!(
+            window_detail("cs2.exe", "Game | Matchmaking"),
+            Some("Matchmaking")
+        );
+    }
 }
