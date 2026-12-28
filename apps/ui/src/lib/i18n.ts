@@ -186,7 +186,9 @@ export function setLocale(locale: Locale) {
   currentLocale = locale;
   try { localStorage.setItem(STORAGE_KEY, locale); } catch { /* session only */ }
   applyLocaleToDocument(locale);
-  listeners.forEach((fn) => fn());
+  for (const fn of [...listeners]) {
+    if (listeners.has(fn)) fn();
+  }
 }
 
 export function useLocale(): Locale {

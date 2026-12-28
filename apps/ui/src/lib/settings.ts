@@ -148,7 +148,9 @@ export function updateSettings(patch: Partial<Settings>) {
     clearTimeout(pendingSave);
     pendingSave = setTimeout(save, 180);
   } else save();
-  listeners.forEach(l => l(previous));
+  for (const l of [...listeners]) {
+    if (listeners.has(l)) l(previous);
+  }
 }
 export const subscribeSettings = (l: Listener) => (listeners.add(l), () => listeners.delete(l));
 export const useHotkeys = () => useSyncExternalStore(subscribeSettings, () => current.hotkeys);

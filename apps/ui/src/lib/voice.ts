@@ -321,7 +321,9 @@ class VoiceEngine {
   getSnapshot = () => this.snap;
   private set(patch: Partial<VoiceSnapshot>) {
     this.snap = { ...this.snap, ...patch };
-    this.listeners.forEach((l) => l());
+    for (const l of [...this.listeners]) {
+      if (this.listeners.has(l)) l();
+    }
   }
 
   private savePrefs() {
@@ -1063,7 +1065,9 @@ class VoiceEngine {
     if (clamped === 100) this.userVolume.delete(identity);
     else this.userVolume.set(identity, clamped);
     this.applyPeerOutputs(identity);
-    this.listeners.forEach(l => l());
+    for (const l of [...this.listeners]) {
+      if (this.listeners.has(l)) l();
+    }
     clearTimeout(this.volumeTimer);
     this.volumeTimer = setTimeout(() => { this.volumeTimer = undefined; this.savePrefs(); }, 180);
   }

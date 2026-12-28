@@ -98,7 +98,9 @@ class RemoteEngine {
   getSnapshot = () => this.snap;
   private set(p: Partial<RemoteSnapshot>) {
     this.snap = { ...this.snap, ...p };
-    this.listeners.forEach((l) => l());
+    for (const l of [...this.listeners]) {
+      if (this.listeners.has(l)) l();
+    }
   }
   dismissNotice() {
     this.set({ notice: null });

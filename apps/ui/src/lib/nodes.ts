@@ -399,8 +399,12 @@ class NodeManager {
   }
 
   private emit() {
-    this.listeners.forEach((l) => l());
-    this.statusListeners.forEach((l) => l());
+    for (const l of [...this.listeners]) {
+      if (this.listeners.has(l)) l();
+    }
+    for (const l of [...this.statusListeners]) {
+      if (this.statusListeners.has(l)) l();
+    }
   }
 
   subscribe = (l: () => void) => (this.listeners.add(l), () => this.listeners.delete(l));
@@ -916,22 +920,50 @@ class NodeManager {
   }
 
   private dispatchEvent(type: string, data: unknown, nodeId: string) {
-    this.anyHandlers.get(type)?.forEach((h) => h(data, nodeId));
+    const anySet = this.anyHandlers.get(type);
+    if (anySet) {
+      for (const h of [...anySet]) {
+        if (anySet.has(h)) h(data, nodeId);
+      }
+    }
     if (nodeId === this.getActiveNodeId()) {
-      this.activeHandlers.get(type)?.forEach((h) => h(data));
+      const activeSet = this.activeHandlers.get(type);
+      if (activeSet) {
+        for (const h of [...activeSet]) {
+          if (activeSet.has(h)) h(data);
+        }
+      }
     }
   }
 
   onAny(type: string, handler: AnyEventHandler): () => void {
-    if (!this.anyHandlers.has(type)) this.anyHandlers.set(type, new Set());
-    this.anyHandlers.get(type)!.add(handler);
-    return () => this.anyHandlers.get(type)?.delete(handler);
+    let set = this.anyHandlers.get(type);
+    if (!set) {
+      set = new Set();
+      this.anyHandlers.set(type, set);
+    }
+    set.add(handler);
+    return () => {
+      set.delete(handler);
+      if (set.size === 0 && this.anyHandlers.get(type) === set) {
+        this.anyHandlers.delete(type);
+      }
+    };
   }
 
   onActive(type: string, handler: ActiveEventHandler): () => void {
-    if (!this.activeHandlers.has(type)) this.activeHandlers.set(type, new Set());
-    this.activeHandlers.get(type)!.add(handler);
-    return () => this.activeHandlers.get(type)?.delete(handler);
+    let set = this.activeHandlers.get(type);
+    if (!set) {
+      set = new Set();
+      this.activeHandlers.set(type, set);
+    }
+    set.add(handler);
+    return () => {
+      set.delete(handler);
+      if (set.size === 0 && this.activeHandlers.get(type) === set) {
+        this.activeHandlers.delete(type);
+      }
+    };
   }
 
   sendTo(nodeId: string | null | undefined, type: string, data?: unknown) {

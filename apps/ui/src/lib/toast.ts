@@ -5,7 +5,11 @@ export interface Toast { id: number; text: string; kind: "info" | "error"; actio
 let toasts: Toast[] = [];
 let nextId = 1;
 const listeners = new Set<() => void>();
-const emit = () => listeners.forEach((l) => l());
+const emit = () => {
+  for (const l of [...listeners]) {
+    if (listeners.has(l)) l();
+  }
+};
 
 export function toast(text: string, kind: Toast["kind"] = "info", action?: ToastAction) {
   const t: Toast = { id: nextId++, text, kind, action };

@@ -4,6 +4,13 @@ All notable changes to Tiscord are documented in this file.
 
 ## [Unreleased]
 
+## [0.5.7] - 2026-12-29 (Stable)
+
+### Fixed
+- Fixed a synchronous infinite loop and memory spike in Edge/WebView2 when `music.link_changed` fired on linked servers, caused by unsubscribing and re-subscribing the event handler inside `Set.prototype.forEach`.
+- Snapshotted listener sets before iteration across `NodeManager`, `MusicClient`, `E2eeManager`, voice/call engines, and UI stores so re-entrant subscribe/unsubscribe operations can never loop or invoke removed listeners.
+- Cleaned up empty WebSocket handler buckets in `NodeManager`, cleared `<audio>` sources with `removeAttribute("src")` + `load()` instead of `src = ""`, reset track duration/autoplay flags on guild or link changes, and guarded against missing `stream_url` values.
+
 ## [0.5.6] - 2026-12-28 (Stable)
 
 ### Added

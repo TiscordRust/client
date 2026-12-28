@@ -20,7 +20,11 @@ const current = (nodeId: string) => {
   const entry = prefs.get(nodeId);
   return entry?.userId === nodeManager.getNode(nodeId)?.user?.id ? entry : undefined;
 };
-const publish = () => listeners.forEach(listener => listener());
+const publish = () => {
+  for (const listener of [...listeners]) {
+    if (listeners.has(listener)) listener();
+  }
+};
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => { listeners.delete(listener); };

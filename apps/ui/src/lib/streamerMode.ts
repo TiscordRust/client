@@ -53,7 +53,9 @@ const listeners = new Set<() => void>();
 export const streamerMode = new StreamerModeController();
 
 function emit() {
-  listeners.forEach((fn) => fn());
+  for (const fn of [...listeners]) {
+    if (listeners.has(fn)) fn();
+  }
 }
 
 export function setStreamerModeEnabled(enabled: boolean): void {

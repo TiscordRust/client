@@ -321,7 +321,9 @@ class MusicClient {
   }
 
   private emit() {
-    for (const fn of this.listeners) fn();
+    for (const fn of [...this.listeners]) {
+      if (this.listeners.has(fn)) fn();
+    }
   }
 
   subscribe = (fn: () => void): (() => void) => {
@@ -507,6 +509,16 @@ class MusicClient {
     this.emit();
   }
 
+  private clearPlayback() {
+    this.clearVolumeFadeTimer();
+    this.activeTrackId = null;
+    if (this.audio) {
+      this.audio.pause();
+      this.audio.removeAttribute("src");
+      this.audio.load();
+    }
+  }
+
   attachGuild(guildId: string | null) {
     if (this.snap.guildId === guildId) return;
     this.generation++;
@@ -518,18 +530,15 @@ class MusicClient {
       window.clearInterval(this.tickTimer);
       this.tickTimer = null;
     }
-    this.clearVolumeFadeTimer();
-    this.activeTrackId = null;
-    if (this.audio) {
-      this.audio.pause();
-      this.audio.src = "";
-    }
+    this.clearPlayback();
     this.snap = {
       ...this.snap,
       guildId,
       state: null,
       myRole: "member",
+      autoplayBlocked: false,
       currentPosMs: 0,
+      audioDurationMs: 0,
       error: null,
       loading: Boolean(guildId),
     };
@@ -543,9 +552,21 @@ class MusicClient {
     });
 
     const offLink = on("music.link_changed", (data: { guild_id: string }) => {
-      if (data.guild_id !== guildId || this.snap.guildId !== guildId) return;
-      this.attachGuild(null);
-      this.attachGuild(guildId);
+      if (data?.guild_id !== guildId || this.snap.guildId !== guildId) return;
+      this.generation++;
+      this.clearPlayback();
+      this.snap = {
+        ...this.snap,
+        state: null,
+        myRole: "member",
+        autoplayBlocked: false,
+        currentPosMs: 0,
+        audioDurationMs: 0,
+        error: null,
+        loading: true,
+      };
+      this.emit();
+      void this.refresh();
     });
     this.unsubWs = () => { offState(); offLink(); };
     this.tickTimer = window.setInterval(() => {
@@ -616,11 +637,14 @@ class MusicClient {
     const audio = this.ensureAudio();
     if (!audio) return;
 
-    if (!track || !st?.playback.is_playing || !this.snap.listening || track.status === "error") {
+    if (!track || !st?.playback.is_playing || !this.snap.listening || track.status === "error" || !track.stream_url) {
       if (!audio.paused) audio.pause();
-      if (!track || track.status === "error") {
-        this.activeTrackId = null;
-        audio.removeAttribute("src");
+      if (!track || track.status === "error" || !track.stream_url) {
+        if (this.activeTrackId !== null || audio.hasAttribute("src")) {
+          this.activeTrackId = null;
+          audio.removeAttribute("src");
+          audio.load();
+        }
       }
       return;
     }

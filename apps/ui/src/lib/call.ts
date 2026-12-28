@@ -183,7 +183,9 @@ class CallEngine {
   getSnapshot = () => this.snap;
   private set(patch: Partial<CallSnapshot>) {
     this.snap = { ...this.snap, ...patch };
-    this.listeners.forEach((l) => l());
+    for (const l of [...this.listeners]) {
+      if (this.listeners.has(l)) l();
+    }
   }
   dismissNotice() {
     this.set({ notice: null });

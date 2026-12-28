@@ -23,7 +23,9 @@ const listeners = new Set<() => void>();
 let fallbackBuilder: (() => CtxItem[]) | null = null;
 
 function notify() {
-  listeners.forEach((l) => l());
+  for (const l of [...listeners]) {
+    if (listeners.has(l)) l();
+  }
 }
 
 export function openContextMenu(e: { preventDefault(): void; stopPropagation(): void; clientX: number; clientY: number }, items: CtxItem[]) {

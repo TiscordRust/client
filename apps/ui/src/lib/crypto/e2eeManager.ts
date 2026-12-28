@@ -236,7 +236,9 @@ class E2eeManager {
       ...(patch ?? {}),
       version: this.snap.version + 1,
     };
-    this.listeners.forEach((l) => l());
+    for (const l of [...this.listeners]) {
+      if (this.listeners.has(l)) l();
+    }
   }
 
   private loadCaches() {
@@ -952,7 +954,11 @@ class E2eeManager {
     this.groups.set(key, st);
     if (old?.currentEpoch !== st.currentEpoch || old.pendingAdmission !== st.pendingAdmission || old.verificationCode !== st.verificationCode) {
       this.emit();
-      if (!st.pendingAdmission) this.epochListeners.forEach(fn => fn(st.nodeId, st.groupId, st));
+      if (!st.pendingAdmission) {
+        for (const fn of [...this.epochListeners]) {
+          if (this.epochListeners.has(fn)) fn(st.nodeId, st.groupId, st);
+        }
+      }
     }
   }
 
