@@ -4,6 +4,21 @@ All notable changes to Tiscord are documented in this file.
 
 ## [Unreleased]
 
+## [0.5.8] - 2026-12-29 (Stable)
+
+### Added
+- Active DJ control lock UI in the Music Player and mini-dock (with release/admin takeover controls) to prevent concurrent DJ edit conflicts.
+- `Eye` / `EyeOff` icons for the Hide/Unhide member menu action.
+
+### Changed
+- Updated default music search source priority and labels to `YT Music → YouTube → SoundCloud`.
+- Removed redundant volume percentage presets from user right-click context menus while keeping local mute and the volume slider.
+- Refined MiniProfile audio card and moderation row spacing and enforced LTR slider direction in RTL locales.
+- Made macOS desktop builds optional and non-blocking in the GitHub release workflow.
+
+### Fixed
+- Fixed music playback jumping forward/backward on clicks or state refreshes by anchoring playback to relative `position_ms` and committing seeks only on slider release (with LTR seek track).
+
 ## [0.5.7] - 2026-12-29 (Stable)
 
 ### Fixed
