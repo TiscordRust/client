@@ -5425,3 +5425,10 @@ html, body {
   font-weight: 550;
   text-align: center;
 }
+
+/* Keep variable-height messages mounted for find, replies and unread jumps. */
+.timeline-row {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 64px;
+}
+.timeline-row:focus-within, .timeline-row:hover { content-visibility: visible; }

@@ -1436,7 +1436,7 @@ function Conversation({
           const isMentioned = !mine && mentionsUser(m.content, selfName);
           const avVer = m.authorId in avatarVersions ? avatarVersions[m.authorId] : m.authorAvatarUpdatedAt;
           return (
-            <div key={m.id}>
+            <div key={m.id} className={messages.length > 120 ? "timeline-row" : undefined}>
               {newDay && <div className="day"><span>{day}</span></div>}
               {unreadAnchor.firstUnreadId === m.id && (
                 <div className="unread-divider" role="separator" aria-label="New messages">

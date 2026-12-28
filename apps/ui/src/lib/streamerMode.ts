@@ -2,7 +2,6 @@
 // during screen sharing, restoring exact prior preferences when screen sharing ends.
 
 import { useSyncExternalStore } from "react";
-import { getSettings } from "./settings";
 
 export interface StreamerPreviousPrefs {
   soundsEnabled: boolean;
@@ -13,6 +12,12 @@ export interface StreamerPreviousPrefs {
 export class StreamerModeController {
   private active = false;
   private saved: StreamerPreviousPrefs | null = null;
+
+  // Runtime privacy overlays never overwrite persistent user preferences.
+  setActive(enabled: boolean) {
+    this.active = enabled;
+    this.saved = null;
+  }
 
   isActive(): boolean {
     return this.active;
@@ -52,20 +57,9 @@ function emit() {
 }
 
 export function setStreamerModeEnabled(enabled: boolean): void {
-  if (enabled) {
-    if (streamerMode.isActive()) return;
-    const s = getSettings();
-    streamerMode.enter({
-      soundsEnabled: s.soundsEnabled,
-      desktopNotifications: s.desktopNotifications,
-      hidePreviews: s.hidePreviews,
-    });
-    emit();
-  } else {
-    const prev = streamerMode.exit();
-    if (!prev) return;
-    emit();
-  }
+  if (enabled === streamerMode.isActive()) return;
+  streamerMode.setActive(enabled);
+  emit();
 }
 
 export function useStreamerMode(): boolean {
