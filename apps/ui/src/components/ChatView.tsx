@@ -54,10 +54,16 @@ import {
   type Reaction,
   type ReplyRef,
   type ThreadInfo,
-  uploadFile,
+  uploadFileWithProgress,
   type User,
 } from "../lib/api";
 import { getFocusableElements, handleTrapKeyDown } from "../lib/a11y";
+import {
+  enqueueOptimisticSend,
+  markOptimisticFailed,
+  type OptimisticMessage,
+} from "../lib/optimisticMessages";
+import { resolveUnreadBoundary } from "../lib/unreadBoundary";
 import {
   type DecryptedAttachmentMeta,
   type GroupKeyState,
@@ -613,7 +619,8 @@ interface TimelineProps {
     attachmentIds?: string[],
     replyToId?: string,
     encryptedAttachments?: DecryptedAttachmentMeta[],
-  ) => Promise<unknown>;
+    nonce?: string,
+  ) => Promise<TimelineMsg>;
   onEdit: (id: string, content: string, encrypted: boolean) => Promise<unknown>;
   onDelete: (id: string) => Promise<unknown>;
   onReact: (id: string, emoji: string) => Promise<{ added: boolean; count: number }>;
@@ -692,6 +699,23 @@ function Conversation({
   const notificationMessage = useContext(NotificationMessage);
   const jumped = useRef<typeof notificationMessage>(null);
   const [messages, setMessages] = useState<TimelineMsg[]>([]);
+  const [optimistic, setOptimistic] = useState<OptimisticMessage[]>([]);
+  const optimisticMeta = useRef(new Map<string, { replyId?: string; replyTo?: ReplyRef; createdAt: number }>());
+  const [uploadedCount, setUploadedCount] = useState(0);
+  const [uploadProgress, setUploadProgress] = useState<Record<string, number>>({});
+  const activeUploadCancel = useRef<(() => void) | null>(null);
+  const readKey = `tiscord.lastread.${selfId}.${threadKey}`;
+  const [lastRead, setLastRead] = useState<{ id: string | null; at: number | null }>(() => {
+    try {
+      const raw = sessionStorage.getItem(readKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { id?: string | null; at?: number | null };
+        return { id: parsed.id ?? null, at: parsed.at ?? null };
+      }
+    } catch { /* ignore storage errors */ }
+    return { id: null, at: null };
+  });
+  const [unreadDismissed, setUnreadDismissed] = useState(false);
   const [draft, setDraft] = useState(() => drafts.get(draftId) ?? "");
   const draftSize = messageSize(normalizeLinksInText(draft.trim()), encryptUploads);
   useLayoutEffect(() => {
@@ -803,6 +827,8 @@ function Conversation({
     });
     return () => {
       live = false;
+      activeUploadCancel.current?.();
+      activeUploadCancel.current = null;
       off();
     };
   }, [threadKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -825,6 +851,36 @@ function Conversation({
     }).catch(() => { /* Keep the current messages available while offline. */ });
     return () => { live = false; };
   }, [loading, reloadKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const unreadAnchor = useMemo(
+    () => (unreadDismissed || detachedSlice
+      ? { firstUnreadId: null, firstUnreadIndex: -1, needsHistoryFetch: false }
+      : resolveUnreadBoundary(
+          messages.map((m) => ({ id: m.id, created_at: m.createdAt })),
+          lastRead.id,
+          lastRead.at,
+        )),
+    [detachedSlice, lastRead.at, lastRead.id, messages, unreadDismissed],
+  );
+
+  const markReadLatest = useCallback(() => {
+    const latest = messages[messages.length - 1];
+    if (!latest) return;
+    setUnreadDismissed(true);
+    setLastRead({ id: latest.id, at: latest.createdAt });
+    try {
+      sessionStorage.setItem(readKey, JSON.stringify({ id: latest.id, at: latest.createdAt }));
+    } catch { /* ignore storage errors */ }
+  }, [messages, readKey]);
+
+  useEffect(() => {
+    const latest = messages[messages.length - 1];
+    if (!latest || loading) return;
+    if (detachedSlice || !stick.current || document.visibilityState === "hidden") return;
+    try {
+      sessionStorage.setItem(readKey, JSON.stringify({ id: latest.id, at: latest.createdAt }));
+    } catch { /* storage unavailable */ }
+  }, [detachedSlice, loading, messages, readKey]);
 
   // Ctrl+F / Cmd+F opens in-thread search; Escape closes picker or search.
   useEffect(() => {
@@ -915,7 +971,7 @@ function Conversation({
       return;
     }
     if (stick.current) bottom.current?.scrollIntoView({ block: "end" });
-  }, [messages]);
+  }, [messages, optimistic]);
 
   const loadOlder = useCallback(async () => {
     if (loadingOlder || !hasMore || messages.length === 0) return;
@@ -1079,6 +1135,33 @@ function Conversation({
     composerRef.current?.focus();
   }
 
+  async function sendTextOptimistically(nonce: string, content: string, replyId?: string) {
+    try {
+      const sent = await onSend(content, undefined, replyId, undefined, nonce);
+      if (!detachedRef.current) {
+        setMessages(prev => prev.some(m => m.id === sent.id) ? prev : [...prev, sent]);
+      }
+      dismissOptimistic(nonce);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Failed to send message";
+      setOptimistic((prev) => markOptimisticFailed(prev, nonce, msg));
+    }
+  }
+
+  function retryOptimistic(item: OptimisticMessage) {
+    if (!item.clientNonce || sendBlockedReason) return;
+    const nonce = item.clientNonce;
+    const meta = optimisticMeta.current.get(nonce);
+    setOptimistic((prev) => prev.map((o) => (o.clientNonce === nonce ? { ...o, status: "pending", error: undefined } : o)));
+    void sendTextOptimistically(nonce, item.content, meta?.replyId);
+  }
+
+  function dismissOptimistic(nonce?: string) {
+    if (!nonce) return;
+    optimisticMeta.current.delete(nonce);
+    setOptimistic((prev) => prev.filter((o) => o.clientNonce !== nonce));
+  }
+
   async function submit() {
     if (sendBlockedReason) {
       toast(sendBlockedReason, "error");
@@ -1095,24 +1178,55 @@ function Conversation({
       return;
     }
     const replyId = replyingTo?.id;
+    const replyRef: ReplyRef | undefined = replyingTo
+      ? { id: replyingTo.id, author: replyingTo.author, content: replyingTo.content }
+      : undefined;
     if ((!content && staged.length === 0) || sending) return;
+
+    // Fast-path: text-only messages use optimistic rendering with retry on failure.
+    if (staged.length === 0 && content) {
+      const nonce = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      optimisticMeta.current.set(nonce, { replyId, replyTo: replyRef, createdAt: Math.floor(Date.now() / 1000) });
+      setOptimistic((prev) => enqueueOptimisticSend(prev, nonce, content));
+      if (drafts.get(draftId) === draft) drafts.delete(draftId);
+      setDraft("");
+      setReplyingTo(null);
+      if (composerRef.current) composerRef.current.style.height = "";
+      void sendTextOptimistically(nonce, content, replyId);
+      return;
+    }
+
     setSending(true);
+    const batch = new AbortController();
+    activeUploadCancel.current = () => batch.abort();
+    setUploadProgress({});
     try {
       const attachmentIds: string[] = [];
       const encryptedMetas: DecryptedAttachmentMeta[] = [];
       for (const item of staged) {
+        setUploadProgress({ [item.id]: 0 });
+        let fileToUpload = item.file;
+        let encMeta: Omit<DecryptedAttachmentMeta, "id"> | null = null;
         if (encryptUploads) {
           const enc = await e2eeManager.encryptFileForUpload(item.file, item.spoiler);
           if (enc.encryptedFile.size > maxFileSize) {
             throw new Error(`"${item.file.name}" exceeds the ${maxUploadMb ?? 50} MiB limit after encryption`);
           }
-          const uploaded = await uploadFile(uploadScope, uploadScopeId, enc.encryptedFile, item.spoiler);
-          attachmentIds.push(uploaded.id);
-          encryptedMetas.push({ id: uploaded.id, ...enc.meta });
-        } else {
-          const uploaded = await uploadFile(uploadScope, uploadScopeId, item.file, item.spoiler);
-          attachmentIds.push(uploaded.id);
+          fileToUpload = enc.encryptedFile;
+          encMeta = enc.meta;
         }
+        batch.signal.throwIfAborted();
+        const task = uploadFileWithProgress(uploadScope, uploadScopeId, fileToUpload, item.spoiler, (pct) => {
+          setUploadProgress((prev) => ({ ...prev, [item.id]: pct }));
+        });
+        batch.signal.addEventListener("abort", task.cancel, { once: true });
+        const uploaded = await task.promise;
+        batch.signal.removeEventListener("abort", task.cancel);
+        batch.signal.throwIfAborted();
+        setUploadProgress({});
+        attachmentIds.push(uploaded.id);
+        if (encMeta) encryptedMetas.push({ id: uploaded.id, ...encMeta });
+        setUploadedCount(attachmentIds.length);
       }
       await onSend(
         content,
@@ -1131,8 +1245,15 @@ function Conversation({
       setReplyingTo(current => current?.id === replyId ? null : current);
       if (composerRef.current?.value === draft) composerRef.current.style.height = "";
     } catch (e) {
-      toast((e as Error).message, "error");
+      if (e instanceof DOMException && e.name === "AbortError") {
+        toast("Upload cancelled");
+      } else {
+        toast((e as Error).message, "error");
+      }
     } finally {
+      activeUploadCancel.current = null;
+      setUploadProgress({});
+      setUploadedCount(0);
       setSending(false);
     }
   }
@@ -1262,6 +1383,25 @@ function Conversation({
           if (el.scrollTop < 60 && hasMore && !loadingOlder) void loadOlder();
         }}
       >
+        {unreadAnchor.firstUnreadId && (
+          <div className="unread-jump-bar" role="status">
+            <span>New unread messages</span>
+            <div className="unread-jump-actions">
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => {
+                  if (unreadAnchor.firstUnreadId) jumpToMessage(unreadAnchor.firstUnreadId);
+                }}
+              >
+                Jump to unread
+              </Button>
+              <Button size="sm" variant="ghost" onClick={markReadLatest}>
+                Mark as read
+              </Button>
+            </div>
+          </div>
+        )}
         {hasMore && (
           <div className="load-older">
             <Button size="sm" loading={loadingOlder} onClick={() => void loadOlder()}>
@@ -1298,6 +1438,11 @@ function Conversation({
           return (
             <div key={m.id}>
               {newDay && <div className="day"><span>{day}</span></div>}
+              {unreadAnchor.firstUnreadId === m.id && (
+                <div className="unread-divider" role="separator" aria-label="New messages">
+                  <span>NEW</span>
+                </div>
+              )}
               <div
                 data-msg-id={m.id}
                 className={
@@ -1630,6 +1775,44 @@ function Conversation({
             </div>
           );
         })}
+        {optimistic.map((o) => {
+          const meta = o.clientNonce ? optimisticMeta.current.get(o.clientNonce) : undefined;
+          const isFailed = o.status === "failed";
+          return (
+            <div
+              key={o.id}
+              data-optimistic-id={o.id}
+              className={"msg msg-optimistic" + (isFailed ? " msg-optimistic-failed" : "")}
+            >
+              <Avatar name={selfName} userId={selfId} avatarUpdatedAt={avatarVersions[selfId] ?? null} size={38} />
+              <div className="body">
+                {meta?.replyTo && (
+                  <div className="reply-ref">
+                    <CornerUpLeft size={12} strokeWidth={2} />
+                    <b>{meta.replyTo.author}</b>
+                    <span dir="auto">{meta.replyTo.content}</span>
+                  </div>
+                )}
+                <div className="meta">
+                  <span className="author">{selfName}</span>
+                  <time>{isFailed ? "Failed to send" : "Sending…"}</time>
+                </div>
+                <div className="text" dir="auto">{o.content}</div>
+                {isFailed && (
+                  <div className="msg-optimistic-actions">
+                    <small className="msg-optimistic-err">{o.error || "Could not deliver message"}</small>
+                    <Button size="sm" variant="secondary" onClick={() => retryOptimistic(o)}>
+                      Try again
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => dismissOptimistic(o.clientNonce)}>
+                      Dismiss
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
         <div ref={bottom} />
       </div>
 
@@ -1701,9 +1884,26 @@ function Conversation({
               <div className="att-preview-caption">
                 <b title={item.file.name}>{item.file.name}</b>
                 <small>
-                  {sending ? "Uploading…" : formatBytes(item.file.size)}
+                  {sending
+                    ? (item.id in uploadProgress ? `Uploading ${uploadProgress[item.id]}%` : pendingFiles.indexOf(item) < uploadedCount ? "Uploaded" : "Queued…")
+                    : formatBytes(item.file.size)}
                   {item.spoiler ? " · Spoiler" : ""}
                 </small>
+                {sending && item.id in uploadProgress && (
+                  <div className="att-progress-row">
+                    <div className="att-progress-track" role="progressbar" aria-valuenow={uploadProgress[item.id]} aria-valuemin={0} aria-valuemax={100}>
+                      <div className="att-progress-fill" style={{ width: `${uploadProgress[item.id]}%` }} />
+                    </div>
+                    <button
+                      type="button"
+                      className="att-cancel-upload"
+                      aria-label="Cancel upload"
+                      onClick={() => activeUploadCancel.current?.()}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           ))}
@@ -2144,7 +2344,7 @@ export function ChatView({
         const rows = await api<Message[]>(`/channels/${channel.id}/messages?q=${encodeURIComponent(query)}&limit=25`);
         return Promise.all(rows.map((m) => decodeChannelMsg(m, effectiveNodeId, guildId ?? channel.guild_id, enc)));
       }}
-      onSend={async (content, attachment_ids, reply_to_id, encryptedAttachments) => {
+      onSend={async (content, attachment_ids, reply_to_id, encryptedAttachments, nonce) => {
         const wrapped = await e2eeManager.encryptPayloadForGroup(
           effectiveNodeId,
           channel.id,
@@ -2157,7 +2357,7 @@ export function ChatView({
           },
           guildId ?? channel.guild_id,
         );
-        return api(`/channels/${channel.id}/messages`, "POST", {
+        const sent = await api<Message>(`/channels/${channel.id}/messages`, "POST", {
           content: wrapped.content,
           attachment_id: attachment_ids?.[0],
           attachment_ids,
@@ -2165,7 +2365,8 @@ export function ChatView({
           encryption_version: wrapped.encryption_version,
           e2ee_epoch: wrapped.e2ee_epoch,
           sender_device_id: wrapped.sender_device_id,
-        });
+        }, nonce);
+        return { ...fromChannelMsg(sent), content, encrypted: !!wrapped.encryption_version };
       }}
       onEdit={async (id, content) => {
         const prev = e2eeManager.getCachedDecrypted(effectiveNodeId, channel.id, id);
@@ -2291,14 +2492,14 @@ export function DmView({
         const rows = await api<DmMessage[]>(`/dms/${peer.id}/messages?q=${encodeURIComponent(query)}&limit=25`);
         return Promise.all(rows.map((m) => decodeDmMsg(m, nodeId, groupId)));
       }}
-      onSend={async (content, attachment_ids, reply_to_id, encryptedAttachments) => {
+      onSend={async (content, attachment_ids, reply_to_id, encryptedAttachments, nonce) => {
         const wrapped = await e2eeManager.encryptPayloadForGroup(nodeId, groupId, "dm", {
           v: 1,
           text: content,
           attachment: encryptedAttachments?.[0] ?? null,
           attachments: encryptedAttachments,
         });
-        return api(`/dms/${peer.id}/messages`, "POST", {
+        const sent = await api<DmMessage>(`/dms/${peer.id}/messages`, "POST", {
           content: wrapped.content,
           attachment_id: attachment_ids?.[0],
           attachment_ids,
@@ -2306,7 +2507,8 @@ export function DmView({
           encryption_version: wrapped.encryption_version,
           e2ee_epoch: wrapped.e2ee_epoch,
           sender_device_id: wrapped.sender_device_id,
-        });
+        }, nonce);
+        return { ...fromDmMsg(sent), content, encrypted: !!wrapped.encryption_version };
       }}
       onEdit={async (id, content, wasEncrypted) => {
         if (wasEncrypted) {
@@ -2479,14 +2681,14 @@ export function GroupDmView({
         const rows = await api<GroupMessage[]>(`/groups/${group.id}/messages?q=${encodeURIComponent(query)}&limit=25`);
         return Promise.all(rows.map((m) => decodeGroupMsg(m, nodeId, e2eeGroupId, enc)));
       }}
-      onSend={async (content, attachment_ids, reply_to_id, encryptedAttachments) => {
+      onSend={async (content, attachment_ids, reply_to_id, encryptedAttachments, nonce) => {
         const wrapped = await e2eeManager.encryptPayloadForGroup(nodeId, e2eeGroupId, "dm", {
           v: 1,
           text: content,
           attachment: encryptedAttachments?.[0] ?? null,
           attachments: encryptedAttachments,
         });
-        return api(`/groups/${group.id}/messages`, "POST", {
+        const sent = await api<GroupMessage>(`/groups/${group.id}/messages`, "POST", {
           content: wrapped.content,
           attachment_id: attachment_ids?.[0],
           attachment_ids,
@@ -2494,7 +2696,8 @@ export function GroupDmView({
           encryption_version: wrapped.encryption_version,
           e2ee_epoch: wrapped.e2ee_epoch,
           sender_device_id: wrapped.sender_device_id,
-        });
+        }, nonce);
+        return { ...fromGroupMsg(sent), content, encrypted: !!wrapped.encryption_version };
       }}
       onEdit={async (id, content) => {
         const prev = e2eeManager.getCachedDecrypted(nodeId, e2eeGroupId, id);
