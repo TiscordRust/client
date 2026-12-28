@@ -9,6 +9,11 @@ on:
         description: "Existing client tag, for example client-v0.3.8"
         required: true
         type: string
+      include_macos:
+        description: "Attempt optional macOS builds (never blocks publishing)"
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: write
@@ -55,12 +60,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: macos-latest
-            args: "--target aarch64-apple-darwin"
-            rust_target: aarch64-apple-darwin
-          - platform: macos-latest
-            args: "--target x86_64-apple-darwin"
-            rust_target: x86_64-apple-darwin
           - platform: ubuntu-22.04
             args: ""
             rust_target: ""
@@ -175,6 +174,109 @@ jobs:
           TAG: ${{ needs.prepare.outputs.tag }}
           PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
         run: |
+          ARGS=(--draft=false)
+          if [ "$PRERELEASE" = "true" ]; then ARGS+=(--prerelease); fi
+          gh release edit "$TAG" --repo "${{ github.repository }}" "${ARGS[@]}"
+
+  build-macos:
+    needs: [prepare]
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.include_macos != false }}
+    runs-on: macos-latest
+    continue-on-error: true
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/ui/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop
+
+      - name: Sync app version with git tag
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const v = process.env.VERSION;
+            const p = "apps/desktop/src-tauri/tauri.conf.json";
+            const cfg = JSON.parse(fs.readFileSync(p, "utf8"));
+            cfg.version = v;
+            fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + "\n");
+            console.log("Set tauri.conf.json version to", v);
+          '
+
+      - name: Install desktop CLI dependencies
+        working-directory: apps/desktop
+        run: npm ci
+
+      - name: Build & upload Tauri bundles (Apple Silicon)
+        continue-on-error: true
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY || '-' }}
+        with:
+          projectPath: apps/desktop
+          tagName: ${{ needs.prepare.outputs.tag }}
+          releaseName: "Tiscord ${{ needs.prepare.outputs.tag }}"
+          releaseDraft: true
+          prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
+          uploadUpdaterJson: true
+          args: --target aarch64-apple-darwin
+
+      - name: Build & upload Tauri bundles (Intel)
+        continue-on-error: true
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY || '-' }}
+        with:
+          projectPath: apps/desktop
+          tagName: ${{ needs.prepare.outputs.tag }}
+          releaseName: "Tiscord ${{ needs.prepare.outputs.tag }}"
+          releaseDraft: true
+          prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
+          uploadUpdaterJson: true
+          args: --target x86_64-apple-darwin
+
+  refresh-checksums:
+    needs: [prepare, publish, build-macos]
+    if: ${{ always() && needs.publish.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.include_macos != false) && needs.build-macos.result != 'skipped' && needs.build-macos.result != 'cancelled' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Refresh SHA256SUMS after optional macOS build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: |
+          mkdir -p release-assets
+          gh release download "$TAG" --repo "${{ github.repository }}" --dir release-assets
+          (
+            cd release-assets
+            rm -f SHA256SUMS
+            LC_ALL=C sha256sum -- * > ../SHA256SUMS
+            mv ../SHA256SUMS SHA256SUMS
+            sha256sum -c SHA256SUMS
+          )
+          gh release upload "$TAG" release-assets/SHA256SUMS --repo "${{ github.repository }}" --clobber
           ARGS=(--draft=false)
           if [ "$PRERELEASE" = "true" ]; then ARGS+=(--prerelease); fi
           gh release edit "$TAG" --repo "${{ github.repository }}" "${ARGS[@]}"
