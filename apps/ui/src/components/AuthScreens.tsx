@@ -3,24 +3,45 @@ import { useState } from "react";
 
 import { api, type AuthResult } from "../lib/api";
 import { e2eeManager } from "../lib/crypto/e2eeManager";
+import { type Locale, setLocale, t, useLocale } from "../lib/i18n";
 import { nodeManager } from "../lib/nodes";
 import { getServer, normalizeServer, setServer } from "../lib/session";
 import { TiscordLogo } from "./TiscordLogo";
 import { Button, Input, Segmented, Spinner } from "./ui";
 
+function LocaleSwitch() {
+  const locale = useLocale();
+  const next: Locale = locale === "en" ? "fa" : "en";
+  return (
+    <div className="auth-locale-row">
+      <button
+        type="button"
+        className="link-btn auth-locale-btn"
+        aria-label={t("settings.language", undefined, locale)}
+        onClick={() => setLocale(next)}
+      >
+        {next === "fa" ? "فارسی" : "English"}
+      </button>
+    </div>
+  );
+}
+
 function Brand() {
+  const locale = useLocale();
   return (
     <div className="brand">
+      <LocaleSwitch />
       <div className="brand-mark" aria-hidden="true">
         <TiscordLogo size={54} badge />
       </div>
       <h1>Tiscord</h1>
-      <p>Fast, lightweight voice &amp; chat with Close Friend remote desktop.</p>
+      <p>{t("app.tagline", undefined, locale)}</p>
     </div>
   );
 }
 
 export function ConnectScreen({ onDone }: { onDone: () => void }) {
+  const locale = useLocale();
   const [url, setUrl] = useState(getServer() || "localhost:8080");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -49,7 +70,7 @@ export function ConnectScreen({ onDone }: { onDone: () => void }) {
         <Brand />
         <form className="auth-form" onSubmit={(e) => { e.preventDefault(); void connect(); }}>
           <div className="field">
-            <label htmlFor="server">Server address</label>
+            <label htmlFor="server">{t("auth.serverAddress", undefined, locale)}</label>
             <Input
               id="server"
               size="lg"
@@ -62,10 +83,10 @@ export function ConnectScreen({ onDone }: { onDone: () => void }) {
           </div>
           {error && <p className="err-msg" role="alert">{error}</p>}
           <Button type="submit" variant="primary" size="lg" loading={busy} block>
-            Continue
+            {t("auth.continue", undefined, locale)}
           </Button>
         </form>
-        <p className="auth-foot">Tiscord remembers this server so you only set it up once.</p>
+        <p className="auth-foot">{t("auth.serverRemember", undefined, locale)}</p>
       </div>
     </div>
   );
@@ -80,6 +101,7 @@ export function AuthScreen({
   onChangeServer: () => void;
   canChangeServer: boolean;
 }) {
+  const locale = useLocale();
   const [mode, setMode] = useState("login");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -149,24 +171,24 @@ export function AuthScreen({
     <div className="auth-page">
       <div className="auth-card">
         <Brand />
-        {mode === "reset" ? <h3>Reset password</h3> : <Segmented
+        {mode === "reset" ? <h3>{t("auth.resetPassword", undefined, locale)}</h3> : <Segmented
           block
           aria-label="Log in or create account"
           items={[
-            { value: "login", label: "Log in" },
-            { value: "register", label: "Create account" },
+            { value: "login", label: t("auth.loginTab", undefined, locale) },
+            { value: "register", label: t("auth.register", undefined, locale) },
           ]}
           value={mode}
           onValueChange={switchMode}
         />}
         <form className="auth-form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
           <div className="field">
-            <label htmlFor="u-input">Username</label>
+            <label htmlFor="u-input">{t("auth.username", undefined, locale)}</label>
             <Input
               id="u-input"
               size="lg"
               icon={<UserIcon size={16} strokeWidth={1.8} />}
-              placeholder="Enter username"
+              placeholder={t("auth.usernamePlaceholder", undefined, locale)}
               value={username}
               onValueChange={setUsername}
               autoComplete="username"
@@ -174,31 +196,31 @@ export function AuthScreen({
             />
           </div>
           {mode === "reset" && <div className="field">
-            <label htmlFor="recovery-code">One-time recovery code</label>
+            <label htmlFor="recovery-code">{t("auth.recoveryCode", undefined, locale)}</label>
             <Input id="recovery-code" type="password" autoComplete="off" value={code} onValueChange={setCode} required />
             <p className="set-hint">Use the code you saved from Settings → Password on this server. Key-only accounts can restore a backup from Log in.</p>
           </div>}
           <div className="field">
-            <label htmlFor="p-input">{mode === "reset" ? "New password" : "Password"}</label>
+            <label htmlFor="p-input">{mode === "reset" ? t("auth.newPassword", undefined, locale) : t("auth.password", undefined, locale)}</label>
             <Input
               id="p-input"
               size="lg"
               icon={<Lock size={16} strokeWidth={1.8} />}
               type="password"
-              placeholder={mode !== "login" ? "At least 8 characters" : "Enter password"}
+              placeholder={mode !== "login" ? t("auth.passwordNewPlaceholder", undefined, locale) : t("auth.passwordPlaceholder", undefined, locale)}
               value={password}
               onValueChange={setPassword}
               autoComplete={mode === "login" ? "current-password" : "new-password"}
             />
           </div>
-          {mode === "reset" && <Input type="password" required autoComplete="new-password" placeholder="Confirm new password" aria-label="Confirm new password" value={confirmation} onValueChange={setConfirmation} />}
+          {mode === "reset" && <Input type="password" required autoComplete="new-password" placeholder={t("auth.confirmPassword", undefined, locale)} aria-label={t("auth.confirmPassword", undefined, locale)} value={confirmation} onValueChange={setConfirmation} />}
           {resetDone && <p role="status">Password reset. Log in with your new password and create a fresh recovery code.</p>}
           {error && <p className="err-msg" role="alert">{error}</p>}
           <Button type="submit" variant="primary" size="lg" loading={busy} block>
-            {mode === "reset" ? "Reset password" : mode === "login" ? "Log in" : "Create account"}
+            {mode === "reset" ? t("auth.resetPassword", undefined, locale) : mode === "login" ? t("auth.loginTab", undefined, locale) : t("auth.register", undefined, locale)}
           </Button>
           {mode !== "register" && <button className="link-btn" type="button" disabled={busy} onClick={() => switchMode(mode === "login" ? "reset" : "login")}>
-            {mode === "login" ? "Forgot password?" : "Back to log in"}
+            {mode === "login" ? t("auth.forgotPassword", undefined, locale) : t("auth.backToLogin", undefined, locale)}
           </button>}
           {mode !== "reset" && <>
             <Button
@@ -210,10 +232,10 @@ export function AuthScreen({
               onClick={() => void submitKeyAuth()}
               block
             >
-              {backup ? "Restore and sign in" : "Continue with Unified Cryptographic Key"}
+              {backup ? t("auth.restoreAndSignIn", undefined, locale) : t("auth.continueWithKey", undefined, locale)}
             </Button>
             <details>
-              <summary>Recover a key-only account</summary>
+              <summary>{t("auth.recoverKeyAccount", undefined, locale)}</summary>
               <label>Encrypted backup <input type="file" accept=".json" onChange={e => setBackup(e.target.files?.[0] ?? null)} /></label>
               <input type="password" autoComplete="off" placeholder="Recovery key" value={recovery} onChange={e => setRecovery(e.target.value)} />
               <p className="set-hint">Select your backup, enter the recovery key, then choose Restore and sign in.</p>
@@ -222,8 +244,8 @@ export function AuthScreen({
         </form>
         {canChangeServer && (
           <p className="auth-foot">
-            Server: <b>{getServer().replace(/^https?:\/\//, "")}</b> ·{" "}
-            <button type="button" className="link-btn" onClick={onChangeServer}>Change</button>
+            {t("auth.server", undefined, locale)}: <b>{getServer().replace(/^https?:\/\//, "")}</b> ·{" "}
+            <button type="button" className="link-btn" onClick={onChangeServer}>{t("auth.change", undefined, locale)}</button>
           </p>
         )}
       </div>
@@ -231,12 +253,13 @@ export function AuthScreen({
   );
 }
 
-export function Splash({ text = "Connecting…" }: { text?: string }) {
+export function Splash({ text }: { text?: string }) {
+  const locale = useLocale();
   return (
     <div className="auth-page">
       <div className="splash-box">
         <Spinner size={24} />
-        <p>{text}</p>
+        <p>{text ?? t("app.connecting", undefined, locale)}</p>
       </div>
     </div>
   );
@@ -251,14 +274,16 @@ export function Offline({
   onChangeServer: () => void;
   canChangeServer: boolean;
 }) {
+  const locale = useLocale();
   return (
     <div className="auth-page">
       <div className="auth-card">
-        <h2>Can't reach server</h2>
-        <p className="auth-foot">Make sure Tiscord server is running and your connection is active.</p>
+        <LocaleSwitch />
+        <h2>{t("auth.cantReachServer", undefined, locale)}</h2>
+        <p className="auth-foot">{t("auth.offlineHint", undefined, locale)}</p>
         <div className="auth-form">
-          <Button variant="primary" size="lg" onClick={onRetry} block>Try again</Button>
-          {canChangeServer && <Button size="lg" onClick={onChangeServer} block>Change server</Button>}
+          <Button variant="primary" size="lg" onClick={onRetry} block>{t("chat.retry", undefined, locale)}</Button>
+          {canChangeServer && <Button size="lg" onClick={onChangeServer} block>{t("auth.changeServer", undefined, locale)}</Button>}
         </div>
       </div>
     </div>

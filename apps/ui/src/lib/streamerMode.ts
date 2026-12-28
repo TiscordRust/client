@@ -1,6 +1,8 @@
 // B04: Streamer Mode controller — automatically hides invite codes & sensitive info and mutes alerts
 // during screen sharing, restoring exact prior preferences when screen sharing ends.
 
+import { useSyncExternalStore } from "react";
+
 export interface StreamerPreviousPrefs {
   soundsEnabled: boolean;
   desktopNotifications: boolean;
@@ -10,6 +12,12 @@ export interface StreamerPreviousPrefs {
 export class StreamerModeController {
   private active = false;
   private saved: StreamerPreviousPrefs | null = null;
+
+  // Runtime privacy overlays never overwrite persistent user preferences.
+  setActive(enabled: boolean) {
+    this.active = enabled;
+    this.saved = null;
+  }
 
   isActive(): boolean {
     return this.active;
@@ -37,6 +45,30 @@ export class StreamerModeController {
 
   maskSensitive(text: string): string {
     if (!this.active) return text;
-    return text.replace(/tiscord:\/\/join\?[^\s]+/gi, "[invite hidden in Streamer Mode]");
+    return text.replace(/(?:tiscord:\/\/join\?|https?:\/\/[^\s]*?[?&]invite=)[^\s]+/gi, "[invite hidden in Streamer Mode]");
   }
+}
+
+const listeners = new Set<() => void>();
+export const streamerMode = new StreamerModeController();
+
+function emit() {
+  listeners.forEach((fn) => fn());
+}
+
+export function setStreamerModeEnabled(enabled: boolean): void {
+  if (enabled === streamerMode.isActive()) return;
+  streamerMode.setActive(enabled);
+  emit();
+}
+
+export function useStreamerMode(): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    () => streamerMode.isActive(),
+    () => false,
+  );
 }

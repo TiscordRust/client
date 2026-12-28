@@ -2,7 +2,7 @@ FROM node:26-bookworm-slim AS build
 WORKDIR /ui
 COPY package.json package-lock.json ./
 RUN npm ci
-COPY index.html tsconfig.json vite.config.ts ./
+COPY index.html share.html tsconfig.json vite.config.ts ./
 COPY public ./public
 COPY src ./src
 COPY sonora-wasm/sonora.wasm ./sonora-wasm/sonora.wasm

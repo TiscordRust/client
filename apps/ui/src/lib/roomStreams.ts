@@ -1,18 +1,19 @@
 import { Room, RoomEvent, Track, type Participant } from "livekit-client";
 import { NativeScreen } from "./nativeScreen";
 import { captureBrowser, screenSize, type StreamShareOptions } from "./streams";
-import { notifyDesktop, playStreamSound, playStreamViewerSound } from "./sound";
+import { notifyDesktop, playActionSound, playStreamSound, playStreamViewerSound } from "./sound";
 
 const topic = "tiscord.watch.v1";
 const video = Track.Source.ScreenShare;
 const audio = Track.Source.ScreenShareAudio;
-type Capture = Awaited<ReturnType<typeof captureBrowser>>;
-type Share = { opts: StreamShareOptions; capture?: Capture; stop?: () => void; published?: boolean };
+type Capture = Awaited<ReturnType<typeof captureBrowser>> & { session?: string };
+type Share = { paused?: boolean; opts: StreamShareOptions; capture?: Capture; stop?: () => void; published?: boolean };
 
 // All media uses the already authenticated room. Data messages are advisory
 // viewer indicators only. A packet never causes a subscription or a capture.
 export class RoomStreams {
   private host?: Share;
+  private pending?: Share;
   private selected?: string;
   private retries: number[] = [];
   private waiting?: number;
@@ -159,6 +160,8 @@ export class RoomStreams {
     const host = this.host;
     if (!host) return;
     this.host = undefined;
+    this.pending?.stop?.();
+    this.pending = undefined;
     host.stop?.();
     this.forget(this.room.localParticipant.identity);
     if (host.published && this.ready && !this.deafened()) playStreamSound("end");
@@ -166,6 +169,92 @@ export class RoomStreams {
     if (host.capture) {
       await Promise.all([host.capture.video, host.capture.audio].map(track =>
         track && this.room.localParticipant.unpublishTrack(track).catch(() => {})));
+    }
+  }
+
+  get paused() { return !!this.host?.paused; }
+  get switching() { return !!this.pending; }
+
+  setPaused(paused: boolean) {
+    const host = this.host;
+    if (!host?.published || !host.capture || this.pending || this.paused === paused) return;
+    host.paused = paused;
+    host.capture.video.enabled = !paused;
+    if (host.capture.audio) host.capture.audio.enabled = !paused;
+    const pub = this.room.localParticipant.getTrackPublication(video);
+    // Mute the screen publication only. The shared audio track is silenced above.
+    if (pub) void (paused ? pub.mute() : pub.unmute()).catch(() => {
+      if (this.host === host) this.report("Could not update the screen share status.");
+    });
+    if (!this.deafened()) playActionSound(paused ? "pause" : "resume");
+    this.refresh();
+  }
+
+  async changeSource(opts: StreamShareOptions, report: (message: string) => void) {
+    const old = this.host;
+    const lp = this.room.localParticipant;
+    const pub = lp.getTrackPublication(video);
+    if (!old?.published || !old.capture || !pub?.track || this.pending || !this.ready || !this.allowed()) return;
+    this.setPaused(true);
+    if (this.room.isE2EEEnabled && !lp.isE2EEEnabled) throw Error("Encrypted media is not ready.");
+    const next: Share = { opts, paused: true };
+    this.pending = next;
+    this.refresh();
+    const fail = (message: string) => {
+      if (this.host === next) void this.stopShare();
+      else if (this.pending === next) {
+        this.pending = undefined;
+        next.stop?.();
+        this.refresh();
+      } else return;
+      report(message);
+    };
+    try {
+      const native = opts.display ? new NativeScreen(fail) : undefined;
+      next.stop = () => native?.stop();
+      const capture = native ? await native.capture(opts, old.capture.session) : await captureBrowser(opts);
+      if (!capture || this.pending !== next) { capture?.stop(); return; }
+      next.stop = capture.stop;
+      next.capture = capture;
+      capture.video.addEventListener("ended", () => fail("Screen sharing ended."), { once: true });
+      if (capture.video.readyState === "ended") throw Error("The new source closed.");
+      capture.video.enabled = false;
+      if (capture.audio) capture.audio.enabled = false;
+      // Preserve the video publication and watch subscriptions across the swap.
+      await pub.track.replaceTrack(capture.video, true);
+      if (this.pending !== next) {
+        await lp.unpublishTrack(capture.video).catch(() => {});
+        return;
+      }
+      this.host = next;
+      next.published = true;
+      old.stop?.();
+      if (old.capture.audio) await lp.unpublishTrack(old.capture.audio).catch(() => {});
+      if (this.host !== next) return;
+      if (capture.audio && capture.audio.readyState !== "ended") {
+        try {
+          await lp.publishTrack(capture.audio, { name: pub.trackName, source: audio });
+          if (this.host !== next) { await lp.unpublishTrack(capture.audio); return; }
+          capture.audio.addEventListener("ended", () => {
+            if (this.host !== next) return;
+            next.opts = { ...next.opts, audio: false };
+            report("Screen audio stopped. Choose another source to reconnect it.");
+            this.refresh();
+          }, { once: true });
+        } catch { capture.audio.stop(); }
+      }
+      if (opts.audio && (!capture.audio || capture.audio.readyState === "ended")) {
+        next.opts = { ...opts, audio: false };
+        report("Sharing video only. Audio is unavailable for this source.");
+      }
+      this.pending = undefined;
+      if (this.host === next) this.setPaused(false);
+    } finally {
+      if (this.pending === next) {
+        this.pending = undefined;
+        if (this.host !== next) next.stop?.();
+        this.refresh();
+      }
     }
   }
 

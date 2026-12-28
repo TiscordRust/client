@@ -54,7 +54,7 @@ class SharedAudio {
   }
 
   enqueuePcm(bufferData: ArrayBuffer, byteOffset: number, byteLength: number) {
-    if (byteLength <= 0 || byteLength % 4 !== 0 || byteOffset + byteLength > bufferData.byteLength) return;
+    if (this.track.enabled === false || byteLength <= 0 || byteLength % 4 !== 0 || byteOffset + byteLength > bufferData.byteLength) return;
     const { context } = this;
     // Avoid building an unbounded audio delay or leaking unstarted nodes when rendering stalls.
     if (this.next < context.currentTime + 0.5) {
@@ -141,20 +141,61 @@ export class NativeScreen {
   private track?: MediaStreamTrack;
   private audio?: SharedAudio;
   private stopped = false;
+  private lastFrame?: ImageBitmap;
+  private hostPointer?: { point: [number, number] | null };
+  private redraw = false;
   constructor(private onFailure: (message: string) => void) {}
+
+  showHostPointer(paused: boolean, point: [number, number] | null) {
+    this.hostPointer = paused ? { point } : undefined;
+    this.redraw = true;
+  }
+
+  // The cyan controller cursor is local. Only draw the amber host cursor
+  // while native input is paused, restoring clean pixels even on a still desktop.
+  private drawRemoteFrame(context: CanvasRenderingContext2D) {
+    if (!this.lastFrame) return;
+    context.drawImage(this.lastFrame, 0, 0);
+    this.redraw = false;
+    if (!this.hostPointer) return;
+    const { width, height } = context.canvas;
+    const { point } = this.hostPointer;
+    context.save();
+    const scale = Math.max(1, width / 1440);
+    context.scale(scale, scale);
+    context.fillStyle = "#18191fee";
+    context.beginPath();
+    context.roundRect(width / scale / 2 - 95, 12, 190, 32, 16);
+    context.fill();
+    context.fillStyle = "#ffca62";
+    context.font = "600 14px sans-serif";
+    context.textAlign = "center";
+    context.fillText("Host has control", width / scale / 2, 33);
+    if (point) {
+      context.translate(point[0] * width / scale, point[1] * height / scale);
+      const arrow = new Path2D("M0 0 L21 14 L12 15 L16 24 L11 26 L7 17 L0 23 Z");
+      context.lineWidth = 2;
+      context.strokeStyle = "#241903";
+      context.fill(arrow);
+      context.stroke(arrow);
+    }
+    context.restore();
+  }
 
   private readonly onExit = () => this.stop();
 
   stop() {
     if (this.stopped) return;
     this.stopped = true;
+    this.lastFrame?.close();
+    this.lastFrame = undefined;
     window.removeEventListener("pagehide", this.onExit);
     this.track?.stop();
     this.audio?.stop();
     void this.bridge?.invoke("screen_stop", { session: this.session }).catch(() => {});
   }
 
-  async capture(options: StreamShareOptions) {
+  async capture(options: StreamShareOptions, replaces?: string, remoteControl = false) {
     if (!this.bridge || !options.display) throw new Error("Choose an available display.");
     const { display, resolution, fps, audio } = options;
     const session = this.session = options.captureSession ?? this.session;
@@ -167,6 +208,10 @@ export class NativeScreen {
       const packet = Array.isArray(data) ? Uint8Array.from(data).buffer : data;
       if (this.stopped) return false;
       if (packet.byteLength === 0) {
+        if (this.redraw && this.lastFrame) {
+          this.drawRemoteFrame(context);
+          return true;
+        }
         // Empty frames are common on static desktops. Yield even if IPC
         // resolves synchronously to avoid starving teardown and audio tasks.
         await new Promise(resolve => setTimeout(resolve, 8));
@@ -181,10 +226,16 @@ export class NativeScreen {
           canvas.width = bitmap.width;
           canvas.height = bitmap.height;
         }
-        context.drawImage(bitmap, 0, 0);
+        if (remoteControl) {
+          this.lastFrame?.close();
+          this.lastFrame = bitmap;
+          this.drawRemoteFrame(context);
+        } else {
+          context.drawImage(bitmap, 0, 0);
+        }
         return true;
       } finally {
-        bitmap.close();
+        if (bitmap !== this.lastFrame) bitmap.close();
       }
     };
     window.addEventListener("pagehide", this.onExit);
@@ -195,7 +246,7 @@ export class NativeScreen {
         if (!this.audio.track || this.audio.track.readyState === "ended") throw Error("System audio could not start.");
         if (this.stopped) return;
       }
-      await this.bridge.invoke("screen_start", { session, display, resolution, fps, audio });
+      await this.bridge.invoke("screen_start", { session, display, resolution, fps, audio, ...(replaces ? { replaces } : {}) });
       const deadline = performance.now() + 15000;
       // Do not announce a LIVE stream before capture succeeds.
       while (!this.stopped && !await frame()) {
@@ -224,7 +275,7 @@ export class NativeScreen {
         this.stop();
         this.onFailure(error instanceof Error ? error.message : String(error));
       });
-      return { video: track, audio: this.audio?.track, width: canvas.width, height: canvas.height, stop: () => this.stop() };
+      return { session, video: track, audio: this.audio?.track, width: canvas.width, height: canvas.height, stop: () => this.stop() };
     } catch (error) {
       if (this.stopped) return;
       this.stop();

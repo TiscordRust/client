@@ -25,6 +25,7 @@ use windows::{
             ActivateAudioInterfaceAsync, IActivateAudioInterfaceCompletionHandler,
             IActivateAudioInterfaceCompletionHandler_Vtbl, IAudioCaptureClient, IAudioClient,
             PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
+            PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
             VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, WAVE_FORMAT_PCM, WAVEFORMATEX,
         },
         System::{
@@ -218,6 +219,10 @@ impl ProcessLoopback {
     }
 
     pub fn start_excluding(target_pid: u32) -> Result<Self, String> {
+        Self::for_process(target_pid, false)
+    }
+
+    pub(super) fn for_process(target_pid: u32, include: bool) -> Result<Self, String> {
         let stop = Arc::new(AtomicBool::new(false));
         let buffer: Arc<Mutex<Vec<f32>>> = Arc::new(Mutex::new(Vec::with_capacity(8192)));
         let (init_tx, init_rx) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
@@ -226,7 +231,7 @@ impl ProcessLoopback {
         let buf_bg = buffer.clone();
         let worker = thread::Builder::new()
             .name("wasapi-loopback".into())
-            .spawn(move || capture_loop(target_pid, stop_bg, buf_bg, init_tx))
+            .spawn(move || capture_loop(target_pid, include, stop_bg, buf_bg, init_tx))
             .map_err(|e| format!("Failed to spawn WASAPI audio thread: {e}"))?;
 
         match init_rx.recv_timeout(Duration::from_secs(5)) {
@@ -303,13 +308,20 @@ pub fn pack_av_packet(audio: &[u8], jpeg: &[u8]) -> Vec<u8> {
     packet
 }
 
-unsafe fn activate_process_loopback_client(target_pid: u32) -> Result<IAudioClient, String> {
+unsafe fn activate_process_loopback_client(
+    target_pid: u32,
+    include: bool,
+) -> Result<IAudioClient, String> {
     let mut params = AUDIOCLIENT_ACTIVATION_PARAMS {
         ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
         Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
             ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
                 TargetProcessId: target_pid,
-                ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE,
+                ProcessLoopbackMode: if include {
+                    PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE
+                } else {
+                    PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE
+                },
             },
         },
     };
@@ -369,6 +381,7 @@ unsafe fn activate_process_loopback_client(target_pid: u32) -> Result<IAudioClie
 
 fn capture_loop(
     target_pid: u32,
+    include: bool,
     stop: Arc<AtomicBool>,
     buffer: Arc<Mutex<Vec<f32>>>,
     init_tx: std::sync::mpsc::SyncSender<Result<(), String>>,
@@ -377,7 +390,7 @@ fn capture_loop(
 
     let setup = unsafe {
         (|| -> Result<(IAudioClient, IAudioCaptureClient), String> {
-            let client = activate_process_loopback_client(target_pid)?;
+            let client = activate_process_loopback_client(target_pid, include)?;
             let block_align = TARGET_CHANNELS * 2; // 16-bit PCM
             let wfx = WAVEFORMATEX {
                 wFormatTag: WAVE_FORMAT_PCM as u16,
@@ -480,7 +493,7 @@ mod tests {
         let pid = unsafe { GetCurrentProcessId() };
         for _ in 0..10 {
             let client =
-                unsafe { activate_process_loopback_client(pid) }.expect("activate loopback");
+                unsafe { activate_process_loopback_client(pid, false) }.expect("activate loopback");
             drop(client);
         }
     }

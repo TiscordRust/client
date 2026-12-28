@@ -1,12 +1,14 @@
-import { ArrowUpRight, Hash, MessageSquare, Server, UserRound, UserPlus, Volume2 } from "lucide-react";
+import { ArrowUpRight, HeadphoneOff, MicOff, Monitor, Star, Hash, MessageSquare, Server, UserRound, UserPlus, Volume2 } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { nodeApi, type Guild, type VoiceMember, type VoicePolicy, type Channel, type Message, type User } from "../lib/api";
+import { nodeApi, type Guild, type Member, type VoiceMember, type VoicePolicy, type Channel, type Message, type User } from "../lib/api";
 import { Avatar } from "./Avatar";
 import { nodeManager } from "../lib/nodes";
 import { onAnyNode } from "../lib/events";
 import { linkKind, serverLink, type InternalLink } from "../lib/internalLinks";
 
-export const LinkDirectory = createContext<{ guilds: Guild[]; channels: Channel[]; profiles?: ReadonlyMap<string, User> }>({ guilds: [], channels: [] });
+export const LinkDirectory = createContext<{ guilds: Guild[]; channels: Channel[];
+  directory?: { guild: string; node: string; byChannel: ReadonlyMap<string, VoiceMember[]>; members: ReadonlyMap<string, Member> };
+  profiles?: ReadonlyMap<string, User> }>({ guilds: [], channels: [] });
 
 // Share concurrent requests only. A later preview must recheck access after role changes.
 const pending = new Map<string, Promise<unknown>>();
@@ -26,7 +28,7 @@ export function lookupProfile(nodeId: string, userId: string) {
   });
 }
 
-type VoicePreview = { guild: string; name: string; participants: string[] | null };
+type VoicePreview = { guild: string; name: string; participants: string[] | null; user_limit?: number; members?: VoiceMember[] | null };
 
 // Older nodes expose these checks separately. A channel visible in the sidebar
 // is not sufficient evidence that the viewer can connect to it.
@@ -60,13 +62,13 @@ async function voiceCard(node: string, path: string, channel: string, guild: str
   if (room.has_password !== false) return { guild, name: room.name, participants: null };
   const members = await lookup<VoiceMember[]>(node, base + "/voice");
   const participants = members.filter(m => m.guild_id === guild && m.channel_id === channel).map(m => m.username);
-  return { guild, name: room.name, participants };
+  return { guild, name: room.name, participants, members, user_limit: room.user_limit };
 }
 
 type Detail = { person?: User; channel?: Channel; excerpt?: string; invite?: { name: string; members: number } };
 
 export function InternalLinkCard({ url, link, localOnly }: { url: string; link: InternalLink; localOnly: boolean }) {
-  const { guilds, channels, profiles } = useContext(LinkDirectory);
+  const { guilds, channels, profiles, directory } = useContext(LinkDirectory);
   const node = nodeManager.findNodeByUrl(link.nodeUrl);
   const guild = node && guilds.find(g => (g._nodeId ?? nodeManager.getActiveNodeId()) === node.id &&
     (link.invite ? g.invite_code === link.invite : g.id === link.guild));
@@ -156,20 +158,39 @@ export function InternalLinkCard({ url, link, localOnly }: { url: string; link: 
   const server = voice && nodeId && guilds.find(g => g.id === voice.guild &&
     (g._nodeId ?? nodeManager.getActiveNodeId()) === nodeId);
   if (voice && server && channel && nodeId) {
+    const count = voice.participants?.length;
+    const capacity = voice.user_limit ?? local?.user_limit ?? 0;
+    const current = directory?.guild === server.id && directory.node === nodeId ? directory : undefined;
+    const roster = voice.members ?? current?.byChannel.get(channel);
     return (
-      <a ref={ref} className="link-card internal-card" href={serverLink(server.id, nodeId, channel)}
+      <a ref={ref} className="link-card internal-card voice-invite" href={serverLink(server.id, nodeId, channel)}
         aria-label={"Join " + voice.name + " in " + server.name}>
-        <span className="internal-icon"><Volume2 size={20} /></span>
-        <span className="link-card-body">
-          <span className="link-site">Voice · {server.name}</span>
-          <span className="link-title" dir="auto">{voice.name}</span>
-          <span className="link-desc" dir="auto">
-            {voice.participants === null ? "Password required" : voice.participants.length
-              ? voice.participants.length + " in voice · " + voice.participants.join(", ")
-              : "No one in voice yet"}
+        <span className="voice-invite-head">
+          <Volume2 size={17} />
+          <span className="voice-invite-title">
+            <small dir="auto">{server.name}</small>
+            <strong dir="auto">{voice.name}</strong>
           </span>
+          {count !== undefined && <span className="chan-limit-tag">{capacity > 0 ? count + "/" + capacity : count + " in voice"}</span>}
+          <span className="voice-invite-join">Join</span>
         </span>
-        <span className="voice-invite-join">Join</span>
+        {voice.participants?.length ? voice.participants.slice(0, 6).map((name, i) => {
+          const peer = roster?.find(p => p.username === name && p.channel_id === channel && p.guild_id === server.id);
+          const member = peer && current?.members.get(peer.user_id);
+          return (
+            <span className="voice-invite-member" key={peer?.user_id || i}>
+              <Avatar size={23} name={name} nodeId={nodeId} userId={peer?.user_id}
+                guildAvatarKey={member?.guild_avatar_key ?? null}
+                avatarUpdatedAt={member ? member.avatar_updated_at : peer?.user_id ? "unknown" : null} />
+              <span dir="auto" style={{ color: member?.roles?.[0]?.color }}>{member?.nickname || name}</span>
+              {peer?.priority && <Star size={12} className="v-badge-prio" aria-label="Priority speaker" fill="currentColor" />}
+              {peer?.sharing && <Monitor size={14} aria-label="Sharing screen" />}
+              {(peer?.self_muted || peer?.server_muted) && <MicOff size={13} aria-label="Muted" />}
+              {(peer?.self_deafened || peer?.server_deafened) && <HeadphoneOff size={13} aria-label="Deafened" />}
+            </span>
+          );
+        }) : <span className="voice-invite-status">{voice.participants === null ? "Password required" : "No one in voice yet"}</span>}
+        {count !== undefined && count > 6 && <span className="voice-invite-status">+{count - 6} more</span>}
       </a>
     );
   }

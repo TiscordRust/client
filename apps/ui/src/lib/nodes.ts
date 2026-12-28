@@ -235,6 +235,7 @@ type ActiveEventHandler = (data: any) => void;
 
 interface LiveSocket {
   ws: WebSocket | null;
+  ready: boolean;
   timer: number | undefined;
   backoffMs: number;
   wantOpen: boolean;
@@ -594,11 +595,14 @@ class NodeManager {
   setNodeAuth(nodeId: string, token: string | null, user: User | null) {
     const node = this.getNode(nodeId);
     if (!node) return;
+    // Key login may finish device registration after the socket has already
+    // authenticated. Reapplying that session must not reset its ready state.
+    if (node.token !== token || node.user?.id !== user?.id) this.disconnectSocket(nodeId);
     this.updateNode(nodeId, {
       token,
       user,
       ...(node.user?.id !== user?.id ? { cachedGuilds: [] } : {}),
-      status: token ? "connecting" : "auth_required",
+      status: token ? (this.socketReady(nodeId) ? "online" : "connecting") : "auth_required",
       lastError: null,
     });
     if (token) {
@@ -676,7 +680,7 @@ class NodeManager {
         this.setNodeAuth(node.id, r.token, r.user);
         return node.id;
       } catch (e) {
-        if (this.getNode(node.id)?.token === node.token) {
+        if (this.getNode(node.id)?.token === node.token && !this.socketReady(node.id)) {
           this.updateNode(node.id, { status: "offline", lastError: "Node unreachable" }, false);
         }
         throw e;
@@ -703,7 +707,7 @@ class NodeManager {
   }
 
   /** Node-scoped HTTP request with automatic failover across fallbackUrls when network fails. */
-  async request<T = unknown>(nodeId: string, path: string, method = "GET", body?: unknown): Promise<T> {
+  async request<T = unknown>(nodeId: string, path: string, method = "GET", body?: unknown, nonce?: string): Promise<T> {
     const node = this.getNode(nodeId);
     if (!node) throw Object.assign(new Error("Node not found"), { status: 0 });
     const endpoints = [node.activeUrl, node.url, ...node.fallbackUrls].filter(
@@ -712,7 +716,7 @@ class NodeManager {
     const needsIdempotency =
       method === "POST" &&
       (/\/(channels|dms|threads|groups)\/[^/]+\/messages$/.test(path) || path === "/saved-messages");
-    const idempotencyKey = needsIdempotency ? makeLocalId() : null;
+    const idempotencyKey = needsIdempotency ? nonce ?? makeLocalId() : null;
 
     let lastNetErr = false;
     let mismatch = false;
@@ -764,17 +768,14 @@ class NodeManager {
       }
       return data as T;
     }
-    if (mismatch) {
-      this.updateNode(nodeId, { status: "offline", lastError: "Node identity mismatch" }, false);
-      throw new Error("Node identity mismatch");
+    const optional = /\/(voice-preview|invite-preview|voice-policy|voice-status|profile)(\?|$)/.test(path);
+    if ((mismatch || (lastNetErr && !optional)) && this.getNode(nodeId)?.token === node.token) {
+      this.updateNode(nodeId, {
+        status: this.socketReady(nodeId) ? "online" : "offline",
+        lastError: mismatch ? "Node identity mismatch" : "Can't reach node",
+      }, false);
     }
-    if (lastNetErr) {
-      const wsOpen = this.sockets.get(nodeId)?.ws?.readyState === WebSocket.OPEN;
-      const isOptionalPreview = /\/(voice-preview|invite-preview|voice-policy|profile)(\?|$)/.test(path);
-      if (!wsOpen && !isOptionalPreview) {
-        this.updateNode(nodeId, { status: "offline", lastError: "Can't reach node" }, false);
-      }
-    }
+    if (mismatch) throw new Error("Node identity mismatch");
     const err = new Error("Can't reach the server") as Error & { status: number };
     err.status = 0;
     throw err;
@@ -782,12 +783,17 @@ class NodeManager {
 
   // ---- Per-Node WebSockets ----
 
+  private socketReady(nodeId: string) {
+    const entry = this.sockets.get(nodeId);
+    return !!entry?.ready && entry.ws?.readyState === WebSocket.OPEN;
+  }
+
   connectSocket(nodeId: string) {
     const node = this.getNode(nodeId);
     if (!node || !node.token) return;
     let entry = this.sockets.get(nodeId);
     if (!entry) {
-      entry = { ws: null, timer: undefined, backoffMs: 2000, wantOpen: true, useMsgPack: false };
+      entry = { ws: null, ready: false, timer: undefined, backoffMs: 2000, wantOpen: true, useMsgPack: false };
       this.sockets.set(nodeId, entry);
     }
     entry.wantOpen = true;
@@ -822,8 +828,10 @@ class NodeManager {
     const node = this.getNode(nodeId);
     const entry = this.sockets.get(nodeId);
     if (!node || !node.token || !entry || !entry.wantOpen) return;
+    if (entry.ws && entry.ws.readyState <= WebSocket.OPEN) return;
 
     window.clearTimeout(entry.timer);
+    entry.ready = false;
     this.updateNode(nodeId, { status: "connecting" }, false);
     const base = node.activeUrl || node.url;
     const useMsgPack =
@@ -843,6 +851,10 @@ class NodeManager {
     const sock = new WebSocket(wsEndpoint);
     if (useMsgPack) sock.binaryType = "arraybuffer";
     entry.ws = sock;
+    // A transport that opens without completing auth must eventually retry.
+    entry.timer = window.setTimeout(() => {
+      if (entry.ws === sock && !entry.ready) sock.close();
+    }, 20_000);
 
     sock.onopen = () => {
       const cur = this.getNode(nodeId);
@@ -855,6 +867,7 @@ class NodeManager {
     };
 
     sock.onmessage = (e) => {
+      if (entry.ws !== sock || sock.readyState !== WebSocket.OPEN) return;
       try {
         const parsed =
           e.data instanceof ArrayBuffer
@@ -862,6 +875,8 @@ class NodeManager {
             : (JSON.parse(e.data as string) as { t: string; d: unknown });
         const { t, d } = parsed;
         if (t === "ready") {
+          window.clearTimeout(entry.timer);
+          entry.ready = true;
           entry.backoffMs = 2000;
           this.updateNode(nodeId, { status: "online", lastError: null }, false);
           this.dispatchEvent("open", d, nodeId);
@@ -875,6 +890,8 @@ class NodeManager {
 
     sock.onclose = (ev) => {
       if (entry.ws !== sock) return;
+      window.clearTimeout(entry.timer);
+      entry.ready = false;
       entry.ws = null;
       if (ev.code === 4001) {
         entry.wantOpen = false;
@@ -889,7 +906,9 @@ class NodeManager {
         const delay = entry.backoffMs;
         entry.backoffMs = Math.min(20_000, Math.round(entry.backoffMs * 1.6));
         entry.timer = window.setTimeout(() => {
-          void this.refreshNodeInfo(nodeId).finally(() => this.openSocket(nodeId));
+          void this.refreshNodeInfo(nodeId).finally(() => {
+            if (this.sockets.get(nodeId) === entry && !entry.ws) this.openSocket(nodeId);
+          });
         }, delay);
       }
     };

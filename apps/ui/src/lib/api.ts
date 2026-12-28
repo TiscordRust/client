@@ -1,5 +1,6 @@
 import { nodeManager } from "./nodes";
 import { getServer, getToken } from "./session";
+import { uploadWithProgress, type UploadTaskResult } from "./uploadProgress";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -13,9 +14,9 @@ export const setUnauthorizedHandler = (fn: () => void) => {
   nodeManager.setUnauthorizedHandler(fn);
 };
 
-export async function nodeApi<T = unknown>(nodeId: string, path: string, method = "GET", body?: unknown): Promise<T> {
+export async function nodeApi<T = unknown>(nodeId: string, path: string, method = "GET", body?: unknown, nonce?: string): Promise<T> {
   try {
-    return await nodeManager.request<T>(nodeId, path, method, body);
+    return await nodeManager.request<T>(nodeId, path, method, body, nonce);
   } catch (e) {
     const status = (e as { status?: number })?.status ?? 0;
     const message = e instanceof Error ? e.message : "Request failed";
@@ -23,21 +24,21 @@ export async function nodeApi<T = unknown>(nodeId: string, path: string, method 
   }
 }
 
-export async function api<T = unknown>(path: string, method = "GET", body?: unknown): Promise<T> {
+export async function api<T = unknown>(path: string, method = "GET", body?: unknown, nonce?: string): Promise<T> {
   const activeId = nodeManager.getActiveNodeId();
   if (activeId) {
-    return nodeApi<T>(activeId, path, method, body);
+    return nodeApi<T>(activeId, path, method, body, nonce);
   }
   const token = getToken();
   const needsIdempotency =
     method === "POST" &&
     (/\/(channels|dms|threads|groups)\/[^/]+\/messages$/.test(path) || path === "/saved-messages");
-  const idempKey =
+  const idempKey = nonce ?? (
     needsIdempotency && typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
       ? crypto.randomUUID()
       : needsIdempotency
         ? `idemp-${Date.now()}-${Math.random().toString(36).slice(2)}`
-        : null;
+        : null);
   let res: Response;
   try {
     res = await fetch(getServer() + "/api" + path, {
@@ -84,6 +85,28 @@ export async function uploadFile(
   if (res.status === 401 && token) onUnauthorized();
   if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error || res.statusText);
   return data as Attachment;
+}
+
+export function uploadFileWithProgress(
+  scope: "channel" | "dm" | "saved" | "group",
+  scopeId: string,
+  file: File,
+  spoiler = false,
+  onProgress: (percent: number) => void = () => {},
+): UploadTaskResult<Attachment> {
+  const token = getToken();
+  const form = new FormData();
+  form.append("scope", scope);
+  form.append("scope_id", scopeId);
+  if (spoiler) form.append("spoiler", "true");
+  form.append("file", file, file.name);
+  const headers: Record<string, string> = token ? { authorization: "Bearer " + token } : {};
+  const task = uploadWithProgress<Attachment>(getServer() + "/api/uploads", form, headers, onProgress);
+  const promise = task.promise.catch((err: unknown) => {
+    if (err instanceof Error && /\(401\)/.test(err.message) && token) onUnauthorized();
+    throw err;
+  });
+  return { promise, cancel: task.cancel };
 }
 
 export async function fetchAttachmentBlob(id: string): Promise<Blob> {
@@ -292,6 +315,7 @@ export interface GameInfo {
 
 export interface GameActivity {
   game_id: string;
+  detail?: string;
   name: string;
   started_at: number;
 }

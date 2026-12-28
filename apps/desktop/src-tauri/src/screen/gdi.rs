@@ -179,6 +179,7 @@ impl Drop for GdiCapturer {
 /// during UAC/RDP/mode switches, periodically re-acquires DXGI, and optionally attaches
 /// self-process-excluded WASAPI Process Loopback audio.
 enum VideoCapturer {
+    Window(super::window::WindowCapture),
     Dxgi {
         dxgi: super::dxgi::DxgiCapturer,
         display: Display,
@@ -200,6 +201,21 @@ pub struct Capturer {
 
 impl Capturer {
     pub fn new(display: &Display, format: Format) -> Result<Self, String> {
+        if display.id.starts_with("window:") {
+            // Never substitute a full monitor for a window, even on capture failure.
+            let window = super::window::WindowCapture::new(display, format)?;
+            let audio = if format.audio {
+                Some(super::wasapi::ProcessLoopback::for_process(
+                    window.pid, true,
+                )?)
+            } else {
+                None
+            };
+            return Ok(Self {
+                video: VideoCapturer::Window(window),
+                audio,
+            });
+        }
         let video = match super::dxgi::DxgiCapturer::new(display, format) {
             Ok(dxgi) => VideoCapturer::Dxgi {
                 dxgi,
@@ -224,6 +240,7 @@ impl Capturer {
 
     pub fn frame(&mut self) -> Result<Vec<u8>, String> {
         let jpeg = match &mut self.video {
+            VideoCapturer::Window(window) => window.frame()?,
             VideoCapturer::Dxgi {
                 dxgi,
                 display,

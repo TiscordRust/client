@@ -114,7 +114,7 @@ async function accounts() {
     users.push(await api("/auth/register", null, { username, password: randomBytes(16).toString("hex") }));
   }
   const [host, ...others] = users;
-  const guild = await api("/guilds", host, { name: "Test" });
+  const guild = await api("/guilds", host, { name: "Test", e2ee_admission_mode: "admin_approve" });
   const channels = await api("/guilds/" + guild.id + "/channels", host);
   const channel = channels.find(ch => ch.kind === "voice");
   const path = "/channels/" + channel.id + "/voice-token";

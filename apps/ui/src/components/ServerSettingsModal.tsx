@@ -1,3 +1,4 @@
+import { useStreamerMode } from "../lib/streamerMode";
 import { useSort } from "../lib/sort";
 import { inviteLink } from "../lib/nodes";
 import { copyInvite } from "./InviteDialog";
@@ -182,6 +183,7 @@ export function ServerSettingsModal({
   onOpenE2ee?: () => void;
   onClose: () => void;
 }) {
+  const hideCodes = useStreamerMode();
   const canServer = hasPerm(myPerms, PERM.MANAGE_SERVER);
   const canRoles = hasPerm(myPerms, PERM.MANAGE_ROLES);
   const canInvites = canServer || hasPerm(myPerms, PERM.CREATE_INVITES);
@@ -1470,7 +1472,7 @@ export function ServerSettingsModal({
               {loadingSub ? (
                 <div className="search-empty"><Spinner size={18} /></div>
               ) : invites.length === 0 ? (
-                <p className="side-empty">No custom invites created yet. Your default permanent invite code is <code>{guild.invite_code}</code>.</p>
+                <p className="side-empty">No custom invites created yet. Your default permanent invite code is <code>{hideCodes ? "••••" : guild.invite_code}</code>.</p>
               ) : (
                 <div className="srv-table">
                   {invites.map((inv) => {
@@ -1479,7 +1481,7 @@ export function ServerSettingsModal({
                     return (
                       <div className="srv-list-row" key={inv.code}>
                         <div className="srv-list-meta">
-                          <code>{inv.code}</code>
+                          <code>{hideCodes ? "••••" : inv.code}</code>
                           <small>
                             By {inv.creator_name} · {inv.uses}/{inv.max_uses === 0 ? "∞" : inv.max_uses} uses ·{" "}
                             {expired ? "Expired" : maxed ? "Limit reached" : inv.expires_at ? `Expires ${fmtDate(inv.expires_at)}` : "Never expires"}

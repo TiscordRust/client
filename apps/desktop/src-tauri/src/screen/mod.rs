@@ -11,8 +11,11 @@ mod platform;
 #[cfg(target_os = "macos")]
 #[path = "quartz/mod.rs"]
 mod platform;
+pub mod preview;
 #[cfg(target_os = "windows")]
 pub(crate) mod wasapi;
+#[cfg(windows)]
+mod window;
 
 use std::{
     sync::{Arc, Mutex, mpsc},
@@ -97,58 +100,62 @@ impl StateSlot {
 }
 
 #[derive(Default, Clone)]
-pub struct Capture(Arc<Mutex<Option<StateSlot>>>);
+pub struct Capture(Arc<Mutex<Vec<StateSlot>>>);
 
 impl Capture {
     fn active(&self, id: &str) -> bool {
-        matches!(
-            self.0.lock().unwrap_or_else(|e| e.into_inner()).as_ref(),
-            Some(StateSlot::Active(s)) if s.id == id
-        )
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .any(|slot| matches!(slot, StateSlot::Active(s) if s.id == id))
     }
 
     fn reserved(&self, id: &str) -> bool {
         self.0
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .is_some_and(|s| s.id() == id)
+            .iter()
+            .any(|slot| slot.id() == id)
     }
 
-    fn reserve(&self, id: &str) -> Result<(), String> {
-        let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if slot.is_some() {
-            return Err("A display is already being shared or awaiting confirmation".into());
+    // Only the owner of the current capture can stage a replacement. Keep
+    // the original alive until the new selection is confirmed and encoded.
+    fn reserve(&self, id: &str, replaces: Option<&str>) -> Result<(), String> {
+        let mut slots = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        match (slots.as_slice(), replaces) {
+            ([], None) => {}
+            ([StateSlot::Active(old)], Some(previous)) if old.id == previous && id != previous => {}
+            _ => return Err("A display is already being shared or awaiting confirmation".into()),
         }
-        *slot = Some(StateSlot::Pending(id.into()));
+        slots.push(StateSlot::Pending(id.into()));
         Ok(())
     }
 
     fn activate(&self, id: &str) -> Result<mpsc::Receiver<Reply>, String> {
-        let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        match slot.as_ref() {
-            Some(StateSlot::Pending(cur)) if cur == id => {
-                let (requests, rx) = mpsc::sync_channel(1);
-                *slot = Some(StateSlot::Active(Session {
-                    id: id.into(),
-                    requests,
-                }));
-                Ok(rx)
-            }
-            _ => Err("Screen sharing cancelled".into()),
-        }
+        let mut slots = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let slot = slots
+            .iter_mut()
+            .find(|slot| matches!(slot, StateSlot::Pending(cur) if cur == id))
+            .ok_or("Screen sharing cancelled")?;
+        let (requests, rx) = mpsc::sync_channel(1);
+        *slot = StateSlot::Active(Session {
+            id: id.into(),
+            requests,
+        });
+        Ok(rx)
     }
 
     pub fn revoke(&self, id: Option<&str>) {
-        let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if id.is_none() || slot.as_ref().map(|s| s.id()) == id {
-            *slot = None;
-        }
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|s| id.is_some_and(|id| s.id() != id));
     }
 
     fn request(&self, id: &str) -> Result<mpsc::Receiver<Result<Vec<u8>, String>>, String> {
         let slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        let session = match slot.as_ref() {
+        let session = match slot.iter().find(|s| s.id() == id) {
             Some(StateSlot::Active(s)) if s.id == id => s,
             Some(StateSlot::Pending(cur)) if cur == id => {
                 return Err("Screen capture awaiting confirmation".into());
@@ -180,7 +187,23 @@ pub fn screen_displays(app: AppHandle) -> Result<Vec<Display>, String> {
     }
 }
 
+fn screen_windows() -> Vec<Display> {
+    #[cfg(windows)]
+    return window::list();
+    #[cfg(not(windows))]
+    Vec::new()
+}
+
+fn sources(app: AppHandle, is_window: bool) -> Result<Vec<Display>, String> {
+    if is_window {
+        Ok(screen_windows())
+    } else {
+        screen_displays(app)
+    }
+}
+
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // The IPC signature includes Tauri's window and state.
 pub async fn screen_start(
     window: WebviewWindow,
     state: State<'_, Capture>,
@@ -189,12 +212,14 @@ pub async fn screen_start(
     resolution: String,
     fps: u8,
     audio: bool,
+    replaces: Option<String>,
 ) -> Result<(), String> {
     let app = window.app_handle().clone();
     if session.len() != 36 || !session.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
         return Err("Invalid screen session".into());
     }
-    let selected = screen_displays(app.clone())?
+    let is_window = display.starts_with("window:");
+    let selected = sources(app.clone(), is_window)?
         .into_iter()
         .find(|d| d.id == display)
         .ok_or("Display is no longer available")?;
@@ -208,7 +233,7 @@ pub async fn screen_start(
     }
     app.state::<picker::Picker>()
         .take(&session, &selected, format)?;
-    state.reserve(&session)?;
+    state.reserve(&session, replaces.as_deref())?;
     let owner = state.inner().clone();
     let worker_id = session.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
@@ -217,7 +242,7 @@ pub async fn screen_start(
         }
         #[cfg(target_os = "macos")]
         platform::request_permission()?;
-        if !screen_displays(app)?.contains(&selected) {
+        if !sources(app, is_window)?.contains(&selected) {
             return Err("Display configuration changed. Choose a display again.".into());
         }
         let rx = owner.activate(&worker_id)?;
@@ -447,8 +472,8 @@ mod tests {
     #[test]
     fn only_one_session_and_no_stale_requests() {
         let owner = Capture::default();
-        owner.reserve("one").unwrap();
-        assert!(owner.reserve("two").is_err());
+        owner.reserve("one", None).unwrap();
+        assert!(owner.reserve("two", None).is_err());
         // Requests during pending confirmation must fail cleanly without poisoning activation.
         assert!(owner.request("one").is_err());
         assert!(owner.request("two").is_err());
@@ -460,7 +485,7 @@ mod tests {
         assert_eq!(reply.recv().unwrap().unwrap(), vec![3]);
         owner.revoke(Some("one"));
         assert!(first.recv().is_err());
-        owner.reserve("two").unwrap();
+        owner.reserve("two", None).unwrap();
         let second = owner.activate("two").unwrap();
         owner.revoke(Some("one"));
         assert!(owner.request("one").is_err());

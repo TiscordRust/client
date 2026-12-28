@@ -4,13 +4,11 @@ import {
   BellRing,
   Bookmark,
   Bot,
-  Check,
   CheckCheck,
   ChevronDown,
   ChevronRight,
   Clock,
   Copy,
-  Crown,
   FolderPlus,
   Globe,
   Hash,
@@ -23,6 +21,7 @@ import {
   Mic,
   MicOff,
   Monitor,
+  Pause,
   MonitorUp,
   MoreHorizontal,
   AudioLines,
@@ -49,10 +48,10 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { useSort } from "../lib/sort";
-import { useActivity } from "../lib/activity";
+import { activityLabel, useActivity } from "../lib/activity";
 import {
   ackChannel,
   ackDm,
@@ -79,11 +78,9 @@ import {
   type Message,
   nodeApi,
   type PresenceStatus,
-  type ServerTemplate,
   type SoundboardClip,
   type ThreadInfo,
   type User,
-  type UserServerQuota,
   type VoiceMember,
   type VoicePolicy,
 } from "../lib/api";
@@ -92,13 +89,14 @@ import { dmGroupIdFor, e2eeManager } from "../lib/crypto/e2eeManager";
 import { connectionStatus, on, onAnyNode, onStatus } from "../lib/events";
 import { DEEP_LINK_EVENT, openValidatedLink, parseDeepLinkInvite } from "../lib/links";
 import { mentionsUser } from "../lib/markdown";
-import { inviteLink, nodeManager, parseInviteInput, useNodes } from "../lib/nodes";
+import { inviteLink, nodeManager, useNodes } from "../lib/nodes";
 import { loadNotificationPreferences, notificationMode, updateNotificationPreference, type NotificationPreference } from "../lib/notificationPreferences";
 import { parseNotificationLink, pushEnabled, type NotificationLink } from "../lib/pwa";
 import { hasPerm, PERM, PERM_ALL } from "../lib/permissions";
 import { remote } from "../lib/remote";
 import { actionIds, chord, describe, type Action } from "../lib/keybinds";
-import { getSettings, updateSettings, useHotkeys } from "../lib/settings";
+import { getSettings, updateSettings, useHotkeys, subscribeSettings } from "../lib/settings";
+import { streamerMode, setStreamerModeEnabled, useStreamerMode } from "../lib/streamerMode";
 import { isDesktop, tauri } from "../lib/session";
 import { notifyDesktop, playMessageSound, setDndMode, syncUnreadTitleAndBadge } from "../lib/sound";
 import { toast } from "../lib/toast";
@@ -106,13 +104,10 @@ import { useVoice, voice } from "../lib/voice";
 import { Avatar, GuildAvatars } from "./Avatar";
 import { SelfPreview, type PreviewKind } from "./SelfPreview";
 import { CallLayer } from "./CallLayer";
-import { AccessPicker, type Target } from "./ChannelAccess";
-import { CategoryDialog, ChannelSettingsModal } from "./ChannelSettingsModal";
 import { ThreadPanel } from "./ChatPanels";
 import { ChatView, DmView, GroupDmView, type MessageDestination, NotificationMessage, UploadLimit } from "./ChatView";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { type CtxItem, openContextMenu, setContextMenuFallback } from "./ContextMenu";
-import { E2eeSecurityModal } from "./E2eeSecurityModal";
 import { joinRegions } from "../lib/voicePolicy";
 import { InviteDialog, copyInvite } from "./InviteDialog";
 import { LinkDirectory, lookupProfile } from "./InternalLinkCard";
@@ -121,15 +116,29 @@ import { MessageReferences } from "./MessageReferences";
 import { ServerPreview } from "./ServerPreview";
 import { FriendsPanel } from "./FriendsPanel";
 import { MiniProfile, type MiniProfileData } from "./MiniProfile";
-import { NodeManagerModal } from "./NodeManagerModal";
 import { NotificationMenu } from "./NotificationMenu";
 import { RemoteLayer } from "./RemoteLayer";
-import { MemberRolesModal } from "./RolesModal";
-import { ServerSettingsModal, type ServerSettingsTab } from "./ServerSettingsModal";
+import { type ServerSettingsTab } from "./ServerSettingsModal";
 import { BotAppsPanel, type BotAppsTab, MusicMiniDock } from "./BotAppsPanel";
 import { musicClient, useMusicDuckingSync } from "../lib/music";
-import { SettingsModal } from "./SettingsModal";
+import {
+  AddGroupMemberModal,
+  BanMemberModal,
+  ChannelDialog,
+  CreateGroupDmModal,
+  GuildDialog,
+  RenameDialog,
+  type RenameState,
+} from "./ShellDialogs";
 import { TiscordLogo } from "./TiscordLogo";
+
+const CategoryDialog = lazy(() => import("./ChannelSettingsModal").then((m) => ({ default: m.CategoryDialog })));
+const ChannelSettingsModal = lazy(() => import("./ChannelSettingsModal").then((m) => ({ default: m.ChannelSettingsModal })));
+const E2eeSecurityModal = lazy(() => import("./E2eeSecurityModal").then((m) => ({ default: m.E2eeSecurityModal })));
+const NodeManagerModal = lazy(() => import("./NodeManagerModal").then((m) => ({ default: m.NodeManagerModal })));
+const MemberRolesModal = lazy(() => import("./RolesModal").then((m) => ({ default: m.MemberRolesModal })));
+const ServerSettingsModal = lazy(() => import("./ServerSettingsModal").then((m) => ({ default: m.ServerSettingsModal })));
+const SettingsModal = lazy(() => import("./SettingsModal").then((m) => ({ default: m.SettingsModal })));
 import {
   ChannelPasswordModal,
   PokeLayer,
@@ -138,11 +147,13 @@ import {
   StreamPickerModal,
   WhisperModal,
 } from "./VoiceExtras";
+import { useStreamThumbnailPublisher } from "../lib/livePreview";
 import { LiveBadge } from "./LiveBadge";
 import { CameraControlsPopover, StreamControlsPopover } from "./MediaPopovers";
 import { NetworkStatus } from "./NetworkStatus";
+import { QuickSwitcher, type QuickSwitchItem } from "./QuickSwitcher";
 import { type VoiceModPayload, VoiceView } from "./VoiceView";
-import { Button, ConfirmDialog, DropdownMenu, Input, type MenuItem, Modal, Segmented, Select, Spinner, Switch } from "./ui";
+import { Button, ConfirmDialog, DropdownMenu, type MenuItem, Modal, Spinner } from "./ui";
 
 const stopCamera = async () => { if (voice.getSnapshot().cameraOn) await voice.toggleCamera(); };
 const stopShare = async () => { if (voice.getSnapshot().sharing) await voice.toggleShare(); };
@@ -160,14 +171,6 @@ type ConfirmState = {
   confirmLabel: string;
   destructive?: boolean;
   run: () => Promise<void>;
-} | null;
-
-type RenameState = {
-  allowReset?: boolean;
-  maxLength?: number;
-  title: string;
-  initial: string;
-  save: (name: string) => Promise<void>;
 } | null;
 
 export function Shell({
@@ -238,6 +241,17 @@ export function Shell({
     if (window.matchMedia("(max-width: 960px)").matches) setShowMembers(false);
   }, [textId, guildId]);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [quickSwitcherOpen, setQuickSwitcherOpen] = useState(false);
+  useEffect(() => {
+    const onQuickSwitchKey = (e: KeyboardEvent) => {
+      if (!e.repeat && !e.isComposing && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === "KeyK" || e.key.toLowerCase() === "k")) {
+        e.preventDefault();
+        setQuickSwitcherOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onQuickSwitchKey);
+    return () => window.removeEventListener("keydown", onQuickSwitchKey);
+  }, []);
   const [pinsOpen, setPinsOpen] = useState(false);
   const [activeThread, setActiveThread] = useState<ThreadInfo | null>(null);
   const [mobileNav, setMobileNav] = useState(false);
@@ -260,7 +274,7 @@ export function Shell({
 
   const [inviteTarget, setInviteTarget] = useState<{ channel?: Channel } | null>(null);
   const [inviteInput, setInviteInput] = useState("");
-  const [destination, setDestination] = useState<{ guildId: string; channelId: string; asText?: boolean; message?: string } | null>(null);
+  const [destination, setDestination] = useState<{ guildId: string; channelId: string; asText?: boolean; message?: string; watch?: string } | null>(null);
   const [notification, setNotification] = useState<NotificationLink | null>(() => parseNotificationLink(new URL(location.href)));
   const [notificationMessage, setNotificationMessage] = useState<MessageDestination | null>(null);
   const [loadedGuild, setLoadedGuild] = useState<string | null>(null);
@@ -378,6 +392,8 @@ export function Shell({
   useMusicDuckingSync();
 
   const v = useVoice();
+  useStreamThumbnailPublisher(v, voice.sharePaused);
+  useEffect(() => { setStreamPickerOpen(false); setStreamMenuAnchor(null); }, [v.channel?.id, v.nodeId, v.sharing]);
   useEffect(() => {
     if (v.status !== "connected" || !v.canSpeak || v.audioOnly) setStreamPickerOpen(false);
   }, [v.status, v.canSpeak, v.audioOnly]);
@@ -389,6 +405,22 @@ export function Shell({
         (previewKind === "camera" && !v.cameraOn && !v.cameraBusy)) setPreviewKind(null);
   }, [section, guildView, previewKind, v.status, v.sharing, v.cameraOn, v.cameraBusy, v.shareBusy]);
   const callSnap = useCall();
+  const streamerActive = useStreamerMode();
+  const autoStreamerRef = useRef(false);
+  const autoEnabled = useSyncExternalStore(subscribeSettings, () => getSettings().streamerModeAuto);
+  const autoSharing = autoEnabled && Boolean(v.sharing || callSnap.active?.sharing);
+  useEffect(() => {
+    if (!autoSharing || streamerMode.isActive()) return;
+    autoStreamerRef.current = true;
+    setStreamerModeEnabled(true);
+    return () => {
+      if (autoStreamerRef.current) setStreamerModeEnabled(false);
+      autoStreamerRef.current = false;
+    };
+  }, [autoSharing]);
+  useEffect(() => {
+    if (!streamerActive) autoStreamerRef.current = false;
+  }, [streamerActive]);
   const hotkeys = useHotkeys();
   const shortcutHint = (action: Action) => hotkeys[action] ? " (" + describe(hotkeys[action]) + ")" : "";
   // OS-registered actions arrive via global-action even in the foreground.
@@ -400,7 +432,7 @@ export function Shell({
     if (!bridge) return;
     let cancelled = false;
     void bridge.core
-      .invoke<{ registered: string[]; failed: string[] }>("global_hotkeys_sync", { bindings: hotkeys })
+      .invoke<{ registered: string[]; failed: string[] }>("global_hotkeys_sync", { bindings: { ...hotkeys, pushToMute: undefined } })
       .then(({ registered, failed }) => {
         if (cancelled) return;
         registeredActions.current = new Set(registered);
@@ -1309,6 +1341,9 @@ export function Shell({
     [guildId],
   );
 
+  const liveMembers = useMemo(() => new Map(
+    presence.filter(p => p.sharing && p.guild_id === guildId).map(p => [p.user_id, p]),
+  ), [presence, guildId]);
   const byChannel = useMemo(() => {
     const m = new Map<string, VoiceMember[]>();
     for (const p of presence) m.set(p.channel_id, [...(m.get(p.channel_id) ?? []), p]);
@@ -1359,6 +1394,20 @@ export function Shell({
       return next;
     });
     void ackChannel(c.id).catch(() => {});
+  }
+
+  function liveBadge(c: Channel, p: VoiceMember) {
+    const nodeId = guild?._nodeId ?? activeNodeId;
+    const here = v.channel?.id === c.id && v.nodeId === nodeId && v.status !== "idle";
+    const peer = here ? v.peers.find(x => x.identity === p.user_id) : undefined;
+    if (!(peer?.sharing ?? p.sharing)) return null;
+    return <LiveBadge name={p.username} watching={peer?.watching} join={here ? undefined : c.name}
+      target={{ nodeId, channelId: c.id, userId: p.user_id, encrypted: guild?.is_encrypted || (here && v.e2eeActive) }}
+      onWatch={p.user_id === user.id ? undefined : enabled => {
+        if (!here) return openVoice(c, undefined, p.user_id);
+        voice.watch(enabled ? p.user_id : null);
+        if (enabled) { setSection("guild"); setGuildView("voice"); setMobileNav(false); }
+      }} />;
   }
 
   function openVoice(c: Channel, password?: string, watch?: string, backendId?: string) {
@@ -1425,14 +1474,15 @@ export function Shell({
     } else if (c.kind === "text" || destination.asText) {
       openText(c);
       if (destination.message) requestMessageJump(c.id, destination.message);
-    } else if (v.channel?.id === c.id) {
+    } else if (v.channel?.id === c.id && v.nodeId === (guild._nodeId ?? activeNodeId)) {
+      if (destination.watch) voice.watch(destination.watch);
       setGuildView("voice");
     } else {
       setConfirm({
         title: `Join ${c.name}?`,
         description: `Connect to voice in ${guild.name}${v.channel ? " and leave your current voice channel" : ""}?`,
         confirmLabel: "Join Voice",
-        run: async () => openVoice(c),
+        run: async () => openVoice(c, undefined, destination.watch),
       });
     }
   }, [destination, loadedGuild, guildId, channels, guild]);
@@ -1763,7 +1813,12 @@ export function Shell({
     for (const blocked of friends.blocked) people.delete(blocked.id);
     return people;
   }, [homeTab, activeGroup?.members, dmPeer, friends.friends, friends.blocked, guild?._nodeId, activeNodeId, loadedGuild, guildId, members, user]);
-  const linkDirectory = useMemo(() => ({ guilds, channels, profiles }), [guilds, channels, profiles]);
+  const memberDirectory = useMemo(() => new Map(members.map(m => [m.id, m])), [members]);
+  const linkDirectory = useMemo(() => ({
+    guilds, channels, profiles,
+    directory: activeNodeId && loadedGuild && loadedGuild === guildId
+      ? { guild: loadedGuild, node: activeNodeId, byChannel, members: memberDirectory } : undefined,
+  }), [guilds, channels, profiles, activeNodeId, loadedGuild, guildId, byChannel, memberDirectory]);
   const inGuildChat = section === "guild" && loadedGuild === guildId && !!guildId;
   const audienceMembers = useMemo(
     () => inGuildChat && guild && !guild.hide_members && canListMembers
@@ -1898,7 +1953,7 @@ export function Shell({
           api<Guild>(`/guilds/${guild.id}/invite`, "POST")
             .then((g) => {
               setGuilds((prev) => prev.map((x) => (x.id === g.id ? { ...x, ...g } : x)));
-              toast(`New invite code: ${g.invite_code}`);
+              toast(streamerMode.isActive() ? "Invite code updated" : `New invite code: ${g.invite_code}`);
             })
             .catch((e) => toast((e as Error).message, "error"));
         },
@@ -2181,6 +2236,8 @@ export function Shell({
     const mutualClose = Boolean(fr && fr.close && fr.close_back);
     const topRole = m.roles?.[0];
     const localMuted = m.id !== user.id && voice.isUserMuted(m.id);
+    const live = liveMembers.get(m.id);
+    const room = live && voiceChannels.find(c => c.id === live.channel_id);
 
     return (
       <div
@@ -2262,17 +2319,17 @@ export function Shell({
         />
         <div className="mem-stack">
           <div className="mem-info">
-            <b style={topRole ? { color: topRole.color } : undefined}>
-              {topRole?.icon && <span className="role-ico-inline">{topRole.icon}</span>}
+            <b title={m.nickname || m.username} style={topRole ? { color: topRole.color } : undefined}>
               {m.nickname || m.username}
             </b>
             {m.hidden && <span className="bot-tag" title="Hidden from the public member list">Hidden</span>}
+            {live && room && liveBadge(room, live)}
             {m.is_bot && <span className="bot-tag">BOT</span>}
             {m.role !== "member" && (
               <span className={"role-pill " + m.role}>{m.role === "owner" ? "Owner" : "Admin"}</span>
             )}
             {topRole && (
-              <span className="role-pill custom" style={{ borderColor: topRole.color, color: topRole.color }}>
+              <span className="role-pill custom" title={topRole.name} style={{ borderColor: topRole.color, color: topRole.color }}>
                 {topRole.icon ? `${topRole.icon} ` : ""}{topRole.name}
               </span>
             )}
@@ -2282,8 +2339,8 @@ export function Shell({
           </div>
           {m.online && m.activity ? (
             <small className="game-line">
-              <img className="game-mini-ico" src={gameIconUrl(m.activity.game_id)} alt="" />
-              <span>Playing <b>{m.activity.name}</b></span>
+              <img className="game-mini-ico" src={gameIconUrl(m.activity.game_id)} alt={m.activity.detail ? m.activity.name : ""} />
+              <span title={activityLabel(m.activity)}>{m.activity.detail ?? activityLabel(m.activity, true)}</span>
             </small>
           ) : m.status_text ? (
             <small className="mem-status" dir="auto">{m.status_text}</small>
@@ -2861,12 +2918,7 @@ export function Shell({
               </span>
               <span className="vmember-flags">
                 {(peer?.cameraOn ?? p.camera_on) && <span className="v-flag" title="Camera on"><Video size={14} aria-label="Camera on" /></span>}
-                {(peer?.sharing ?? p.sharing) && <LiveBadge name={p.username} watching={peer?.watching} join={here ? undefined : c.name}
-                  onWatch={isSelf ? undefined : enabled => {
-                    if (!here) return openVoice(c, undefined, p.user_id);
-                    voice.watch(enabled ? p.user_id : null);
-                    if (enabled) { setSection("guild"); setGuildView("voice"); setMobileNav(false); }
-                  }} />}
+                {liveBadge(c, p)}
                 {p.priority && <Star size={11} className="v-badge-prio" fill="currentColor" />}
                 {srvMuted ? (
                   <span className="v-flag danger" title="Server Muted"><MicOff size={12} strokeWidth={2} /></span>
@@ -2945,6 +2997,14 @@ export function Shell({
       }
     }}>
       {/* 1. Server Rail */}
+      {streamerActive && (
+        <div className="streamer-banner" role="status">
+          <span>Streamer Mode is enabled — local alerts muted</span>
+          <Button size="sm" variant="secondary" onClick={() => { autoStreamerRef.current = false; setStreamerModeEnabled(false); }}>
+            Disable
+          </Button>
+        </div>
+      )}
       <nav className="rail" aria-label="Navigation">
         <div className={"rail-item" + (section === "home" ? " active" : "")}>
           <button
@@ -3373,7 +3433,7 @@ export function Shell({
                       />
                       <div className="dm-meta">
                         <span className="nav-label">{f.username}</span>
-                        {f.activity && <small className="dm-sub">Playing {f.activity.name}</small>}
+                        {f.activity && <small className="dm-sub" title={activityLabel(f.activity)}>{activityLabel(f.activity, true)}</small>}
                       </div>
                       {f.close && f.close_back && <Star size={12} className="star-mini" fill="currentColor" />}
                       {unread > 0 && <span className="badge">{unread > 99 ? "99+" : unread}</span>}
@@ -3632,7 +3692,7 @@ export function Shell({
                 size="sm"
                 loading={v.shareBusy || streamPickerOpen}
                 variant={v.sharing ? "primary" : "ghost"}
-                icon={<Monitor size={15} strokeWidth={1.8} />}
+                icon={voice.sharePaused ? <Pause size={15} /> : <Monitor size={15} strokeWidth={1.8} />}
                 title={v.sharing ? "Stream settings" : "Share screen (choose quality & audio)"}
                 aria-label={v.sharing ? "Stream settings" : "Share screen"}
                 aria-expanded={v.sharing ? !!streamMenuAnchor : undefined}
@@ -3646,6 +3706,8 @@ export function Shell({
                 <StreamControlsPopover
                   anchor={streamMenuAnchor}
                   options={voice.getShareOptions()}
+                  paused={voice.sharePaused} switching={voice.changingSource}
+                  onPause={paused => voice.setSharePaused(paused)}
                   viewerCount={v.peers.find((p) => p.isLocal)?.viewers.length ?? 0}
                   onClose={() => setStreamMenuAnchor(null)}
                   onChange={(patch) => voice.updateShareOptions(patch)}
@@ -3747,11 +3809,13 @@ export function Shell({
             <div className="user-meta">
               <b>{user.username}</b>
               {conn !== "open" ? (
-                <small><Spinner size={11} /> Reconnecting</small>
+                <small title={conn === "connecting" ? "Reconnecting to server events" : "Disconnected"}>
+                  {conn === "connecting" ? "Reconnecting…" : "Offline"}
+                </small>
               ) : act.current ? (
                 <small className="game-line">
                   <img className="game-mini-ico" src={gameIconUrl(act.current.game_id)} alt="" />
-                  <span>Playing {act.current.name}</span>
+                  <span title={activityLabel(act.current)}>{act.current.detail ?? activityLabel(act.current, true)}</span>
                 </small>
               ) : (
                 <small dir="auto">
@@ -3931,7 +3995,7 @@ export function Shell({
                       </button>
                       <span className="head-meta" dir="auto">
                         {activeDmFriend?.activity
-                          ? `Playing ${activeDmFriend.activity.name}`
+                          ? activityLabel(activeDmFriend.activity)
                           : activeDmFriend?.status_text || (activeDmFriend?.online ? "Online" : "Offline")}
                       </span>
                     </>
@@ -4004,9 +4068,10 @@ export function Shell({
             </header>
             <FriendsPanel
               data={friends}
-              onJoinVoice={room => {
+              nodeId={activeNodeId}
+              onJoinVoice={(room, watch) => {
                 selectGuild(room.guild_id);
-                setDestination({ guildId: room.guild_id, channelId: room.channel_id });
+                setDestination({ guildId: room.guild_id, channelId: room.channel_id, watch });
               }}
               reload={loadFriends}
               onOpenDm={openDm}
@@ -4280,33 +4345,39 @@ export function Shell({
           }).catch(e => toast(e.message, "error"));
         }}
       />
-      <NodeManagerModal
-        open={dialog === "nodes"}
-        onClose={() => setDialog(inviteInput ? "guild" : null)}
-        hasKeyIdentity
-        onKeyAuthNode={async (nid, preferredUsername) => {
-          await e2eeManager.authenticateNodeWithKey(nid, preferredUsername);
-        }}
-        onNodesChanged={() => {
-          void loadGuilds();
-          loadFriends();
-          loadInstancePolicy();
-        }}
-      />
-      <E2eeSecurityModal
-        key={privateChat?.id ?? guild?.id}
-        open={dialog === "security"}
-        onClose={() => setDialog(null)}
-        nodeId={(privateChat ? activeNodeId : guild?._nodeId ?? activeNodeId) ?? ""}
-        guild={privateChat ? null : guild}
-        channel={privateChat ? null : guildView === "voice" && v.channel ? v.channel : textChannel}
-        privateChat={privateChat}
-        voiceEpoch={v.e2eeActive ? v.e2eeEpoch : null}
-        allTextChannelIds={channels.flatMap((c) => c.kind === "voice" ? [c.id, "voice:" + c.id] : [c.id])}
-        canManage={guild?.owner_id === user.id}
-        selfUserId={user.id}
-        voiceEpochCode={v.e2eeActive ? v.e2eeCode : null}
-      />
+      <Suspense fallback={null}>
+        {dialog === "nodes" && (
+          <NodeManagerModal
+            open
+            onClose={() => setDialog(inviteInput ? "guild" : null)}
+            hasKeyIdentity
+            onKeyAuthNode={async (nid, preferredUsername) => {
+              await e2eeManager.authenticateNodeWithKey(nid, preferredUsername);
+            }}
+            onNodesChanged={() => {
+              void loadGuilds();
+              loadFriends();
+              loadInstancePolicy();
+            }}
+          />
+        )}
+        {dialog === "security" && (
+          <E2eeSecurityModal
+            key={privateChat?.id ?? guild?.id}
+            open={dialog === "security"}
+            onClose={() => setDialog(null)}
+            nodeId={(privateChat ? activeNodeId : guild?._nodeId ?? activeNodeId) ?? ""}
+            guild={privateChat ? null : guild}
+            channel={privateChat ? null : guildView === "voice" && v.channel ? v.channel : textChannel}
+            privateChat={privateChat}
+            voiceEpoch={v.e2eeActive ? v.e2eeEpoch : null}
+            allTextChannelIds={channels.flatMap((c) => c.kind === "voice" ? [c.id, "voice:" + c.id] : [c.id])}
+            canManage={guild?.owner_id === user.id}
+            selfUserId={user.id}
+            voiceEpochCode={v.e2eeActive ? v.e2eeCode : null}
+          />
+        )}
+      </Suspense>
       <ChannelDialog
         roles={roles}
         members={canListMembers ? members : []}
@@ -4323,59 +4394,67 @@ export function Shell({
           if (guild) void loadChannels(guild.id);
         }}
       />
-      <CategoryDialog
-        open={editableGuild && dialog === "category"}
-        guild={guild}
-        onDone={() => {
-          if (guild) void loadChannels(guild.id);
-        }}
-        onClose={() => setDialog(null)}
-      />
-      <SettingsModal editProfile={dialog === "editProfile"} open={dialog === "settings" || dialog === "editProfile"}
-        onClose={() => setDialog(null)} user={user} onUserUpdate={onUserUpdate} onLogout={onLogout}
-        onChangeServer={onChangeServer} nodeId={activeNodeId} />
-      <ServerSettingsModal
-        open={editableGuild && !!serverSettingsTab}
-        initialTab={serverSettingsTab ?? "overview"}
-        guild={guild}
-        selfId={user.id}
-        voiceChannels={voiceChannels}
-        members={members}
-        roles={roles}
-        emojis={emojis}
-        stickers={stickers}
-        sounds={sounds}
-        myPerms={myPerms}
-        canActOnMember={canActOn}
-        onSetNickname={editNickname}
-        onAssignRoles={(m) => setAssignRolesFor(m)}
-        onTimeoutMember={(m, secs) => timeoutMember(m.id, m.username, secs)}
-        onKickMember={(m) => {
-          if (!guild) return;
-          setConfirm({
-            title: `Kick ${m.username}?`,
-            description: "They can rejoin later with an invite code.",
-            confirmLabel: "Kick",
-            destructive: true,
-            run: async () => {
-              await api(`/guilds/${guild.id}/members/${m.id}`, "DELETE");
-              if (guild.is_encrypted) {
-                const nid = guild._nodeId ?? activeNodeId;
-                if (nid) void e2eeManager.rotateGuildPcs(nid, guild.id, channels.map((c) => c.id)).catch(() => {});
-              }
-              toast(`Kicked ${m.username}`);
-            },
-          });
-        }}
-        onBanMember={(m) => setBanTarget(m)}
-        onReloadAll={() => {
-          void loadGuilds();
-          loadInstancePolicy();
-          if (guild) void loadChannels(guild.id);
-        }}
-        onOpenE2ee={() => { setServerSettingsTab(null); setDialog("security"); }}
-        onClose={() => setServerSettingsTab(null)}
-      />
+      <Suspense fallback={null}>
+        {editableGuild && dialog === "category" && (
+          <CategoryDialog
+            open
+            guild={guild}
+            onDone={() => {
+              if (guild) void loadChannels(guild.id);
+            }}
+            onClose={() => setDialog(null)}
+          />
+        )}
+        {(dialog === "settings" || dialog === "editProfile") && (
+          <SettingsModal editProfile={dialog === "editProfile"} open
+            onClose={() => setDialog(null)} user={user} onUserUpdate={onUserUpdate} onLogout={onLogout}
+            onChangeServer={onChangeServer} nodeId={activeNodeId} />
+        )}
+        {editableGuild && !!serverSettingsTab && (
+          <ServerSettingsModal
+            open
+            initialTab={serverSettingsTab}
+            guild={guild}
+            selfId={user.id}
+            voiceChannels={voiceChannels}
+            members={members}
+            roles={roles}
+            emojis={emojis}
+            stickers={stickers}
+            sounds={sounds}
+            myPerms={myPerms}
+            canActOnMember={canActOn}
+            onSetNickname={editNickname}
+            onAssignRoles={(m) => setAssignRolesFor(m)}
+            onTimeoutMember={(m, secs) => timeoutMember(m.id, m.username, secs)}
+            onKickMember={(m) => {
+              if (!guild) return;
+              setConfirm({
+                title: `Kick ${m.username}?`,
+                description: "They can rejoin later with an invite code.",
+                confirmLabel: "Kick",
+                destructive: true,
+                run: async () => {
+                  await api(`/guilds/${guild.id}/members/${m.id}`, "DELETE");
+                  if (guild.is_encrypted) {
+                    const nid = guild._nodeId ?? activeNodeId;
+                    if (nid) void e2eeManager.rotateGuildPcs(nid, guild.id, channels.map((c) => c.id)).catch(() => {});
+                  }
+                  toast(`Kicked ${m.username}`);
+                },
+              });
+            }}
+            onBanMember={(m) => setBanTarget(m)}
+            onReloadAll={() => {
+              void loadGuilds();
+              loadInstancePolicy();
+              if (guild) void loadChannels(guild.id);
+            }}
+            onOpenE2ee={() => { setServerSettingsTab(null); setDialog("security"); }}
+            onClose={() => setServerSettingsTab(null)}
+          />
+        )}
+      </Suspense>
       <BanMemberModal
         target={banTarget}
         guild={guild}
@@ -4391,27 +4470,34 @@ export function Shell({
         }}
         onClose={() => setBanTarget(null)}
       />
-      <ChannelSettingsModal
-        channel={editingChannel?.guild_id === guild?.id && canManageChannels ? editingChannel : null}
-        members={canListMembers && activeNode?.capabilities.includes("channel-members-v1") ? members : []}
-        guild={guild}
-        categories={categories}
-        roles={roles}
-        onSaved={() => {
-          if (guild) void loadChannels(guild.id);
-        }}
-        onClose={() => setEditingChannel(null)}
-      />
-      <MemberRolesModal
-        member={editableGuild ? assignRolesFor : null}
-        guild={guild}
-        roles={roles}
-        onDone={() => {
-          if (guild) void loadChannels(guild.id);
-        }}
-        onClose={() => setAssignRolesFor(null)}
-      />
+      <Suspense fallback={null}>
+        {editingChannel && editingChannel.guild_id === guild?.id && canManageChannels && (
+          <ChannelSettingsModal
+            channel={editingChannel}
+            members={canListMembers && activeNode?.capabilities.includes("channel-members-v1") ? members : []}
+            guild={guild}
+            categories={categories}
+            roles={roles}
+            onSaved={() => {
+              if (guild) void loadChannels(guild.id);
+            }}
+            onClose={() => setEditingChannel(null)}
+          />
+        )}
+        {editableGuild && assignRolesFor && (
+          <MemberRolesModal
+            member={assignRolesFor}
+            guild={guild}
+            roles={roles}
+            onDone={() => {
+              if (guild) void loadChannels(guild.id);
+            }}
+            onClose={() => setAssignRolesFor(null)}
+          />
+        )}
+      </Suspense>
       <StreamPickerModal
+        changing={v.sharing}
         open={streamPickerOpen && v.status === "connected" && v.canSpeak}
         allowNative={voice.canShareDesktop()}
         onClose={() => setStreamPickerOpen(false)}
@@ -4424,18 +4510,20 @@ export function Shell({
         canUse={canUseSoundboard}
         onClose={() => setSoundboardOpen(false)}
       />
-      {guild && (
-        <BotAppsPanel
-          open={botAppsTab !== null}
-          initialTab={botAppsTab ?? "player"}
-          guildId={guild.id}
-          guildName={guild.name}
-          isEncrypted={Boolean(guild.is_encrypted)}
-          roles={roles}
-          selfId={user.id}
-          onClose={() => setBotAppsTab(null)}
-        />
-      )}
+      <Suspense fallback={null}>
+        {guild && botAppsTab !== null && (
+          <BotAppsPanel
+            open
+            initialTab={botAppsTab}
+            guildId={guild.id}
+            guildName={guild.name}
+            isEncrypted={Boolean(guild.is_encrypted)}
+            roles={roles}
+            selfId={user.id}
+            onClose={() => setBotAppsTab(null)}
+          />
+        )}
+      </Suspense>
       <WhisperModal
         open={whisperOpen}
         guildId={guildId}
@@ -4479,6 +4567,48 @@ export function Shell({
         onSubmit={(ch, pw) => openVoice(ch, pw, pwChannel?.watch)}
       />
       <PokeSendModal target={pokeTarget} onClose={() => setPokeTarget(null)} />
+      {quickSwitcherOpen && <QuickSwitcher
+        open={quickSwitcherOpen}
+        onClose={() => setQuickSwitcherOpen(false)}
+        items={[
+          ...channels
+            .filter((c) => c.kind === "text" || c.kind === "voice")
+            .map((c): QuickSwitchItem => ({
+              id: c.id,
+              kind: c.kind === "voice" ? "voice" : "text",
+              label: c.name,
+              sublabel: guild?.name ?? "Channel",
+              unread: unreadChannels[c.id] ?? 0,
+              onSelect: () => {
+                if (c.kind === "voice") openVoice(c);
+                else openText(c);
+              },
+            })),
+          ...guilds.map((g): QuickSwitchItem => ({
+            id: g.id,
+            kind: "guild",
+            label: g.name,
+            sublabel: "Server",
+            onSelect: () => selectGuild(g.id, g._nodeId),
+          })),
+          ...friends.friends.map((f): QuickSwitchItem => ({
+            id: f.id,
+            kind: "dm",
+            label: f.username,
+            sublabel: "Direct Message",
+            unread: unreadDms[f.id] ?? 0,
+            onSelect: () => openDm(f),
+          })),
+          ...dmGroups.map((grp): QuickSwitchItem => ({
+            id: grp.id,
+            kind: "group",
+            label: grp.name || grp.members.map((m) => m.username).join(", "),
+            sublabel: `Group DM · ${grp.members.length} members`,
+            unread: unreadGroups[grp.id] ?? 0,
+            onSelect: () => openGroup(grp),
+          })),
+        ]}
+      />}
       <PokeLayer
         onPokeBack={(uid, uname, gid) => setPokeTarget({ id: uid, username: uname, guildId: gid })}
         onOpenDm={(uid, uname, av) => openDm({ id: uid, username: uname, avatar_updated_at: av })}
@@ -4591,708 +4721,5 @@ export function Shell({
       <CallLayer />
       <RemoteLayer />
     </div>
-  );
-}
-
-function CreateGroupDmModal({
-  open,
-  friends,
-  onClose,
-  onCreated,
-}: {
-  open: boolean;
-  friends: FriendsResponse["friends"];
-  onClose: () => void;
-  onCreated: (g: DmGroup) => void;
-}) {
-  const [name, setName] = useState("");
-  const [picked, setPicked] = useState<Set<string>>(new Set());
-  const encrypted = true;
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (open) {
-      setName("");
-      setPicked(new Set());
-    }
-  }, [open]);
-
-  async function submit() {
-    if (picked.size === 0 || busy) return;
-    setBusy(true);
-    try {
-      const grp = await api<DmGroup>("/groups", "POST", {
-        name: name.trim() || undefined,
-        member_ids: [...picked],
-        is_encrypted: encrypted,
-      });
-      toast(`Created group "${grp.name}"`);
-      onCreated(grp);
-    } catch (e) {
-      toast((e as Error).message, "error");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal open={open} onClose={onClose} title="New Group DM" size="sm">
-      <form className="modal-stack" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <div className="field">
-          <label htmlFor="gdm-name-in">Group Name (optional)</label>
-          <Input
-            id="gdm-name-in"
-            placeholder="Defaults to member names…"
-            maxLength={64}
-            value={name}
-            onValueChange={setName}
-            autoFocus
-          />
-        </div>
-        <div className="field">
-          <label>Select Friends ({picked.size} selected)</label>
-          {friends.length === 0 ? (
-            <p className="set-hint">Add friends first to create a group DM.</p>
-          ) : (
-            <div className="gdm-friend-pick">
-              {friends.map((f) => {
-                const on = picked.has(f.id);
-                return (
-                  <button
-                    key={f.id}
-                    type="button"
-                    className={"assign-role-row" + (on ? " active" : "")}
-                    onClick={() =>
-                      setPicked((prev) => {
-                        const next = new Set(prev);
-                        if (next.has(f.id)) next.delete(f.id);
-                        else if (next.size < 24) next.add(f.id);
-                        return next;
-                      })
-                    }
-                  >
-                    <Avatar name={f.username} userId={f.id} avatarUpdatedAt={f.avatar_updated_at} size={24} online={f.online} />
-                    <span className="nav-label">{f.username}</span>
-                    <span className={"role-check" + (on ? " on" : "")}>
-                      {on && <Check size={12} strokeWidth={2.6} />}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-        <div className="ui-dialog-actions">
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" loading={busy} disabled={picked.size === 0}>
-            Create Group ({picked.size + 1})
-          </Button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-function AddGroupMemberModal({
-  open,
-  group,
-  friends,
-  onClose,
-  onUpdated,
-}: {
-  open: boolean;
-  group: DmGroup | null;
-  friends: FriendsResponse["friends"];
-  onClose: () => void;
-  onUpdated: (g: DmGroup) => void;
-}) {
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const existingIds = new Set((group?.members ?? []).map((m) => m.id));
-  const candidates = friends.filter((f) => !existingIds.has(f.id));
-
-  async function add(friendId: string) {
-    if (!group || busyId) return;
-    setBusyId(friendId);
-    try {
-      const updated = await api<DmGroup>(`/groups/${group.id}/members`, "POST", { user_id: friendId });
-      toast("Friend added to group");
-      onUpdated(updated);
-    } catch (e) {
-      toast((e as Error).message, "error");
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  return (
-    <Modal open={open && !!group} onClose={onClose} title={group ? `Add Friend to ${group.name}` : "Add Friend"} size="sm">
-      <div className="modal-stack">
-        {candidates.length === 0 ? (
-          <p className="set-hint">All of your friends are already in this group.</p>
-        ) : (
-          <div className="gdm-friend-pick">
-            {candidates.map((f) => (
-              <div key={f.id} className="assign-role-row" style={{ justifyContent: "space-between" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                  <Avatar name={f.username} userId={f.id} avatarUpdatedAt={f.avatar_updated_at} size={24} online={f.online} />
-                  <span>{f.username}</span>
-                </div>
-                <Button size="sm" variant="primary" loading={busyId === f.id} onClick={() => void add(f.id)}>
-                  Add
-                </Button>
-              </div>
-            ))}
-          </div>
-        )}
-        <div className="ui-dialog-actions">
-          <Button variant="ghost" onClick={onClose}>Close</Button>
-        </div>
-      </div>
-    </Modal>
-  );
-}
-
-function RenameDialog({ state, onClose }: { state: RenameState; onClose: () => void }) {
-  const [name, setName] = useState("");
-  useEffect(() => {
-    if (state) setName(state.initial);
-  }, [state]);
-  async function submit() {
-    if (!state || (!state.allowReset && !name.trim())) return;
-    try {
-      await state.save(name.trim());
-      onClose();
-    } catch (e) {
-      toast((e as Error).message, "error");
-    }
-  }
-  return (
-    <Modal open={!!state} onClose={onClose} title={state?.title ?? "Rename"} size="sm">
-      <form className="modal-stack" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <Input aria-label="New name" placeholder={state?.allowReset ? "Use account name" : "Name"} maxLength={state?.maxLength} value={name} onValueChange={setName} autoFocus />
-        <div className="ui-dialog-actions">
-          {state?.allowReset && <Button variant="ghost" onClick={() => setName("")}>Reset</Button>}
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" disabled={!state?.allowReset && !name.trim()}>Save</Button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-const BAN_DELETE_RANGES = [
-  { value: "0", label: "Don't delete any messages" },
-  { value: "3600", label: "Previous 1 hour" },
-  { value: "86400", label: "Previous 24 hours" },
-  { value: "604800", label: "Previous 7 days" },
-];
-
-function BanMemberModal({
-  target,
-  guild,
-  onDone,
-  onClose,
-}: {
-  target: Member | null;
-  guild: Guild | null;
-  onDone: () => void;
-  onClose: () => void;
-}) {
-  const [reason, setReason] = useState("");
-  const [delSecs, setDelSecs] = useState("0");
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (target) {
-      setReason("");
-      setDelSecs("0");
-    }
-  }, [target]);
-
-  async function submit() {
-    if (!target || !guild || busy) return;
-    setBusy(true);
-    try {
-      const qs = new URLSearchParams({ ban: "true" });
-      if (reason.trim()) qs.set("reason", reason.trim());
-      if (delSecs !== "0") qs.set("delete_message_secs", delSecs);
-      const res = await api<{ deleted_messages?: number }>(`/guilds/${guild.id}/members/${target.id}?${qs.toString()}`, "DELETE");
-      const n = res.deleted_messages ?? 0;
-      toast(n > 0 ? `Banned ${target.username} and removed ${n} message(s)` : `Banned ${target.username}`);
-      onDone();
-    } catch (e) {
-      toast((e as Error).message, "error");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal open={!!target && !!guild} onClose={onClose} title={target ? `Ban ${target.username}` : "Ban Member"} size="sm">
-      <form className="modal-stack" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <p className="set-hint">They will be removed and prevented from rejoining this server until unbanned.</p>
-        <div className="field">
-          <label htmlFor="ban-reason-in">Reason (optional)</label>
-          <Input
-            id="ban-reason-in"
-            placeholder="e.g. Repeated spam or rule violation"
-            maxLength={200}
-            value={reason}
-            onValueChange={setReason}
-            autoFocus
-          />
-        </div>
-        <div className="field">
-          <label>Delete Message History</label>
-          <Select aria-label="Delete message history" value={delSecs} onValueChange={setDelSecs} items={BAN_DELETE_RANGES} />
-        </div>
-        <div className="ui-dialog-actions">
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="danger" loading={busy} icon={<Ban size={14} />}>
-            Ban Member
-          </Button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
-function GuildDialog({
-  inviteInput,
-  open,
-  quota,
-  onOpenNodes,
-  onClose,
-  onDone,
-}: {
-  open: boolean;
-  inviteInput: string;
-  quota: UserServerQuota | null;
-  onOpenNodes: (code?: string) => void;
-  onClose: () => void;
-  onDone: (g: Guild, nodeId?: string, channelId?: string) => void;
-}) {
-  const { nodes, activeNodeId } = useNodes();
-  const authedNodes = useMemo(() => nodes.filter((n) => Boolean(n.token)), [nodes]);
-  const [targetNodeId, setTargetNodeId] = useState<string>(activeNodeId ?? "");
-  const [targetQuota, setTargetQuota] = useState<UserServerQuota | null>(quota);
-
-  const [tab, setTab] = useState("create");
-  const [name, setName] = useState("");
-  const encrypted = true;
-  const [admissionMode, setAdmissionMode] = useState<"auto" | "admin_approve" | "signed_ticket">("auto");
-  const [code, setCode] = useState("");
-  const [tplCode, setTplCode] = useState("");
-  const [tplPreview, setTplPreview] = useState<ServerTemplate | null>(null);
-  const [tplServerName, setTplServerName] = useState("");
-  const [loadingTpl, setLoadingTpl] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  const effectiveNodeId =
-    targetNodeId && authedNodes.some((n) => n.id === targetNodeId)
-      ? targetNodeId
-      : (activeNodeId && authedNodes.some((n) => n.id === activeNodeId) ? activeNodeId : authedNodes[0]?.id ?? "");
-  const effectiveNode = authedNodes.find((n) => n.id === effectiveNodeId) ?? null;
-  const activeQuota = effectiveNodeId === activeNodeId ? (targetQuota ?? quota) : targetQuota;
-  const canCreate = activeQuota ? activeQuota.can_create_servers : true;
-  const hubName = activeQuota?.primary_guild_name || "the main server";
-  const supportsPqE2ee = effectiveNode ? effectiveNode.capabilities.includes("pq-e2ee-v1") : true;
-
-  useEffect(() => {
-    if (!open) return;
-    const defId = activeNodeId || authedNodes[0]?.id || "";
-    setTargetNodeId(defId);
-    setCode(inviteInput);
-    setTargetQuota(quota);
-    setAdmissionMode("auto");
-  }, [open]); // Initialize only when opened. effectiveNodeId handles a removed node.
-
-  useEffect(() => {
-    if (!open || !effectiveNodeId) return;
-    let live = true;
-    nodeApi<InstancePolicyResponse>(effectiveNodeId, "/instance/policy")
-      .then((res) => {
-        if (live) setTargetQuota(res.quota);
-      })
-      .catch(() => {
-        if (live) setTargetQuota(null);
-      });
-    return () => { live = false; };
-  }, [open, effectiveNodeId]);
-
-  useEffect(() => {
-    if (open) {
-      setTab(inviteInput || (activeQuota && !activeQuota.can_create_servers) ? "join" : "create");
-    }
-  }, [open, inviteInput, activeQuota?.can_create_servers]);
-
-  async function run(p: Promise<Guild>, nid?: string) {
-    setBusy(true);
-    try {
-      const g = await p;
-      onDone(g, nid ?? (effectiveNodeId || undefined));
-      setName("");
-      setCode("");
-      setTplCode("");
-      setTplPreview(null);
-      setTplServerName("");
-    } catch (e) {
-      toast((e as Error).message, "error");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function joinWithCode() {
-    const parsed = parseInviteInput(code);
-    if (!parsed.code) return;
-    setBusy(true);
-    try {
-      let joinNodeId = effectiveNodeId;
-      if (parsed.nodeUrl) {
-        const existing = nodeManager.findNodeByUrl(parsed.nodeUrl);
-        if (existing) {
-          if (!existing.token) {
-            toast(`Please sign in to "${nodeManager.nodeDisplayName(existing)}" first`, "error");
-            onOpenNodes(code);
-            return;
-          }
-          joinNodeId = existing.id;
-        } else {
-          const added = await nodeManager.addNode(parsed.nodeUrl, { activate: false });
-          toast(`Sign in to "${nodeManager.nodeDisplayName(added)}" to complete joining "${parsed.code}"`);
-          onOpenNodes(code);
-          return;
-        }
-      }
-      const g = await (joinNodeId
-        ? nodeApi<Guild>(joinNodeId, "/guilds/join", "POST", { code: parsed.code })
-        : api<Guild>("/guilds/join", "POST", { code: parsed.code }));
-      // Preserve optional out-of-band E2EE invite ticket in sessionStorage so E2EE handshake can present proof.
-      if (parsed.ticket) {
-        try {
-          sessionStorage.setItem(`tiscord.e2ee_ticket.${g.id}`, parsed.ticket);
-        } catch { /* ignore */ }
-      }
-      onDone(g, joinNodeId || undefined, parsed.channelId);
-      setCode("");
-    } catch (e) {
-      toast((e as Error).message, "error");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function previewTemplate() {
-    if (!tplCode.trim() || loadingTpl) return;
-    setLoadingTpl(true);
-    setTplPreview(null);
-    try {
-      const t = await (effectiveNodeId
-        ? nodeApi<ServerTemplate>(effectiveNodeId, `/templates/${encodeURIComponent(tplCode.trim())}`)
-        : api<ServerTemplate>(`/templates/${encodeURIComponent(tplCode.trim())}`));
-      setTplPreview(t);
-      if (!tplServerName.trim()) setTplServerName(t.name);
-    } catch (e) {
-      toast((e as Error).message, "error");
-    } finally {
-      setLoadingTpl(false);
-    }
-  }
-
-  const nodeSelector = authedNodes.length > 1 && (
-    <div className="field">
-      <label>Account</label>
-      <Select
-        aria-label="Account"
-        value={effectiveNodeId}
-        onValueChange={setTargetNodeId}
-        items={authedNodes.map((n) => ({
-          value: n.id,
-          label: `${n.user?.username ?? "Account"} · ${nodeManager.nodeDisplayName(n)}`,
-        }))}
-      />
-    </div>
-  );
-
-  const quotaBanner = activeQuota ? (
-    activeQuota.max_owned_servers < 0 ? (
-      <div className="quota-banner">
-        <Crown size={14} strokeWidth={2} />
-        <span>
-          {activeQuota.is_instance_admin ? "Main Server Admin" : `Role in ${hubName}`} · Unlimited servers ({activeQuota.owned_servers_count} owned)
-        </span>
-      </div>
-    ) : activeQuota.can_create_servers ? (
-      <div className="quota-banner">
-        <Shield size={14} strokeWidth={2} />
-        <span>
-          Server Quota: <b>{activeQuota.owned_servers_count} / {activeQuota.max_owned_servers}</b> owned (via {hubName})
-        </span>
-      </div>
-    ) : (
-      <div className="quota-banner blocked">
-        <Lock size={14} strokeWidth={2} />
-        <span>
-          {activeQuota.max_owned_servers === 0
-            ? `Creating servers is restricted by roles in ${hubName}. You can still join servers using an invite code.`
-            : `Server creation limit reached (${activeQuota.owned_servers_count}/${activeQuota.max_owned_servers}). Ask an admin in ${hubName} for a higher role.`}
-        </span>
-      </div>
-    )
-  ) : null;
-
-  return (
-    <Modal open={open} onClose={onClose} title="Add a Server" size="sm">
-      <div className="modal-stack">
-        <Segmented
-          block
-          aria-label="Create, join, or use template"
-          items={[
-            { value: "create", label: "Create" },
-            { value: "join", label: "Join Code" },
-            { value: "template", label: "Use Template" },
-          ]}
-          value={tab}
-          onValueChange={setTab}
-        />
-        {tab === "create" ? (
-          <form
-            className="modal-stack"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (canCreate && name.trim()) {
-                const body = {
-                  name: name.trim(),
-                  is_encrypted: encrypted,
-                  e2ee_admission_mode: encrypted ? admissionMode : undefined,
-                };
-                void run(
-                  effectiveNodeId
-                    ? nodeApi<Guild>(effectiveNodeId, "/guilds", "POST", body)
-                    : api<Guild>("/guilds", "POST", body),
-                  effectiveNodeId || undefined,
-                );
-              }
-            }}
-          >
-            {nodeSelector}
-            {quotaBanner}
-            <div className="field">
-              <label htmlFor="gname">Server name</label>
-              <Input id="gname" placeholder="e.g. Squad IR, EU Gaming, Private" value={name} onValueChange={setName} disabled={!canCreate} autoFocus />
-            </div>
-
-            {encrypted && (
-              <div className="field">
-                <label>New device approval</label>
-                <Select
-                  aria-label="Key admission policy"
-                  value={admissionMode}
-                  onValueChange={(v) => setAdmissionMode(v as "auto" | "admin_approve" | "signed_ticket")}
-                  items={[
-                    { value: "auto", label: "Automatic (default — no approval needed)" },
-                    { value: "admin_approve", label: "Signed owner approval" },
-                    { value: "signed_ticket", label: "Owner approval or single-use device ticket" },
-                  ]}
-                />
-              </div>
-            )}
-
-            <Button type="submit" variant="primary" loading={busy} disabled={!canCreate || !supportsPqE2ee || !name.trim() || effectiveNode?.status === "offline"} block>
-              {effectiveNode?.status === "offline"
-                ? "Selected Node Offline"
-                : canCreate
-                  ? "Create Server"
-                  : "Creation Restricted"}
-            </Button>
-          </form>
-        ) : tab === "join" ? (
-          <form className="modal-stack" onSubmit={(e) => { e.preventDefault(); if (code.trim()) void joinWithCode(); }}>
-            {nodeSelector}
-            <div className="field">
-              <label htmlFor="gcode">Invite link or code</label>
-              <Input
-                id="gcode"
-                placeholder="a1b2c3d4 or a1b2c3d4@de.example.com"
-                value={code}
-                onValueChange={setCode}
-                autoFocus
-              />
-              <small className="set-hint">
-                {parseInviteInput(code).nodeUrl
-                  ? `Join on ${parseInviteInput(code).nodeUrl}. Voice connections require confirmation.`
-                  : "Paste a server, text channel or voice invite link, or enter a code."}
-              </small>
-            </div>
-            <Button type="submit" variant="primary" loading={busy} disabled={!code.trim()} block>Join Server</Button>
-          </form>
-        ) : (
-          <form
-            className="modal-stack"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (tplPreview && tplServerName.trim()) {
-                if (canCreate) {
-                  void run(
-                    effectiveNodeId
-                      ? nodeApi<Guild>(effectiveNodeId, `/templates/${encodeURIComponent(tplPreview.code)}/apply`, "POST", {
-                          name: tplServerName.trim(),
-                        })
-                      : api<Guild>(`/templates/${encodeURIComponent(tplPreview.code)}/apply`, "POST", {
-                          name: tplServerName.trim(),
-                        }),
-                    effectiveNodeId || undefined,
-                  );
-                }
-              } else {
-                void previewTemplate();
-              }
-            }}
-          >
-            {nodeSelector}
-            {quotaBanner}
-            <div className="field">
-              <label htmlFor="tpl-code-in">Template code</label>
-              <div className="srv-upload-row">
-                <Input id="tpl-code-in" placeholder="e.g. tpl_ab12cd34ef" value={tplCode} onValueChange={setTplCode} autoFocus />
-                <Button type="button" size="md" variant="secondary" loading={loadingTpl} disabled={!tplCode.trim()} onClick={() => void previewTemplate()}>
-                  Load
-                </Button>
-              </div>
-            </div>
-            {tplPreview && (
-              <>
-                <div className="tpl-preview-box">
-                  <b>{tplPreview.name}</b>
-                  {tplPreview.description && <small>{tplPreview.description}</small>}
-                  <small>
-                    {tplPreview.summary.categories} categories · {tplPreview.summary.channels} channels · {tplPreview.summary.roles} roles
-                  </small>
-                  {tplPreview.summary.channel_names.length > 0 && (
-                    <div className="tpl-chips">
-                      {tplPreview.summary.channel_names.map((cn, idx) => (
-                        <span key={idx} className="tpl-chip">{cn}</span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                <div className="field">
-                  <label htmlFor="tpl-srv-name">New Server Name</label>
-                  <Input id="tpl-srv-name" placeholder="Name for your new server" maxLength={64} value={tplServerName} onValueChange={setTplServerName} disabled={!canCreate} />
-                </div>
-                <Button type="submit" variant="primary" loading={busy} disabled={!canCreate || !tplServerName.trim()} block>
-                  {canCreate ? "Create Server from Template" : "Creation Restricted"}
-                </Button>
-              </>
-            )}
-          </form>
-        )}
-      </div>
-    </Modal>
-  );
-}
-
-function ChannelDialog({
-  open, roles, members, selfId, supportsPrivate,
-  guild,
-  categories,
-  defaultKind,
-  defaultCategoryId,
-  onClose,
-  onDone,
-}: {
-  open: boolean;
-  roles: GuildRole[];
-  members: Member[];
-  selfId: string;
-  supportsPrivate: boolean;
-  guild: Guild | null;
-  categories: ChannelCategory[];
-  defaultKind: "text" | "voice";
-  defaultCategoryId: string;
-  onClose: () => void;
-  onDone: () => void;
-}) {
-  const [privateChannel, setPrivateChannel] = useState(false);
-  const [access, setAccess] = useState<Target[]>([]);
-  const [name, setName] = useState("");
-  const [kind, setKind] = useState<string>(defaultKind);
-  const [catId, setCatId] = useState<string>(defaultCategoryId);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (open) {
-      setPrivateChannel(false);
-      setAccess([]);
-      setKind(defaultKind);
-      setCatId(defaultCategoryId);
-    }
-  }, [defaultCategoryId, defaultKind, open, guild?.id]);
-
-  async function create() {
-    if (!guild || !name.trim() || busy || (privateChannel && !supportsPrivate)) return;
-    setBusy(true);
-    try {
-      const route = privateChannel ? "private-channels" : "channels";
-      await api(`/guilds/${guild.id}/${route}`, "POST", {
-        role_ids: privateChannel ? access.filter(t => t.type === "role").map(t => t.id) : undefined,
-        user_ids: privateChannel ? access.filter(t => t.type === "member").map(t => t.id) : undefined,
-        name: name.trim(),
-        kind,
-        category_id: catId || undefined,
-      });
-      setName("");
-      onDone();
-    } catch (e) {
-      toast((e as Error).message, "error");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal open={open} onClose={onClose} title="Create Channel" size="md">
-      <form className="modal-stack" onSubmit={(e) => { e.preventDefault(); void create(); }}>
-        <Segmented
-          block
-          aria-label="Channel type"
-          items={[{ value: "text", label: "# Text" }, { value: "voice", label: "Voice" }]}
-          value={kind}
-          onValueChange={setKind}
-        />
-        <div className="field">
-          <label htmlFor="cname">Channel name</label>
-          <Input id="cname" placeholder={kind === "text" ? "general-chat" : "Voice Lounge"} value={name} onValueChange={setName} autoFocus />
-        </div>
-        {categories.length > 0 && (
-          <div className="field">
-            <label>Category</label>
-            <Select
-              aria-label="Channel category"
-              value={catId || "__none__"}
-              onValueChange={(v) => setCatId(v === "__none__" ? "" : v)}
-              items={[
-                { value: "__none__", label: "Uncategorized" },
-                ...categories.map((c) => ({ value: c.id, label: c.name })),
-              ]}
-            />
-          </div>
-        )}
-        {supportsPrivate && <div className="set-toggle access-privacy">
-          <div>
-            <div className="set-title"><Lock size={15}/> Private Channel</div>
-            <div className="set-hint">Only you, administrators and the roles or members you select can see this channel.</div>
-          </div>
-          <Switch aria-label="Private Channel" disabled={busy} checked={privateChannel} onCheckedChange={setPrivateChannel}/>
-        </div>}
-        {privateChannel && <AccessPicker roles={roles} members={members.filter(m => m.id !== selfId)}
-          selected={access} disabled={busy} onPick={t => setAccess(prev => {
-            const rest = prev.filter(item => item.id !== t.id || item.type !== t.type);
-            return rest.length === prev.length ? [...prev, t] : rest;
-          })}/>}
-        <Button type="submit" variant="primary" loading={busy} disabled={!name.trim()} block>Create Channel</Button>
-      </form>
-    </Modal>
   );
 }

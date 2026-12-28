@@ -561,6 +561,7 @@ function nativeRoom(t, overrides = {}) {
   const encoder = globalThis.VideoEncoder, stream = globalThis.MediaStream;
   globalThis.VideoEncoder = class {
     static async isConfigSupported() { return { supported: true }; }
+    reset() {}
     configure(opts) { events.push(["encoder", opts.framerate]); }
     close() {}
   };
@@ -597,6 +598,101 @@ function nativeRoom(t, overrides = {}) {
   const toggle = () => streams.toggleShare(nativeOptions, message => events.push(["error", message]));
   return { room, streams, events, track, toggle, next, lp };
 }
+
+test("LiveKit replaces the published screen without dropping watchers or channel audio", async t => {
+  const { RoomStreams } = await vite.ssrLoadModule("/src/lib/roomStreams.ts");
+  const original = navigator.mediaDevices;
+  t.after(() => { navigator.mediaDevices = original; });
+  const track = () => ({ enabled: true, readyState: "live", addEventListener() {}, stop() { this.readyState = "ended"; } });
+  const first = track(), second = track(), sound = track();
+  const sources = [[first, sound], [second]];
+  navigator.mediaDevices = { async getDisplayMedia() {
+    const tracks = sources.shift();
+    return { getVideoTracks: () => tracks.slice(0, 1), getAudioTracks: () => tracks.slice(1), getTracks: () => tracks };
+  }};
+  const room = new EventEmitter();
+  const published = [], removed = [];
+  const videoPub = { async mute() {}, async unmute() {}, track: { async replaceTrack(track) { published.push(track); } } };
+  room.remoteParticipants = new Map();
+  const lp = room.localParticipant = {
+    identity: "me", permissions: { canPublish: true, canPublishSources: [] },
+    async publishTrack(track) { published.push(track); },
+    async unpublishTrack(track) { removed.push(track); },
+    getTrackPublication(source) { return source === Track.Source.ScreenShare ? videoPub : undefined; },
+  };
+  const streams = new RoomStreams(room, () => {}, () => true, assert.fail);
+  streams.connected();
+  const opts = { resolution: "720p", fps: 15, audio: true };
+  await streams.toggleShare(opts, assert.fail);
+  streams.seen.set("viewer", "me");
+  streams.setPaused(true);
+  assert.equal(first.enabled, false);
+  assert.equal(sound.enabled, false);
+  await streams.changeSource({ ...opts, audio: false }, assert.fail);
+  assert.deepEqual(published, [first, sound, second]);
+  assert.deepEqual(removed, [sound]);
+  assert.deepEqual(streams.viewers(lp), ["viewer"]);
+  assert.equal(streams.screen(lp), second);
+  assert.equal(second.enabled, true);
+  assert.equal(first.readyState, "ended");
+  streams.dispose();
+});
+
+test("changing sources pauses media, preserves the stream and ignores late selections", async t => {
+  const { streams, lp, events, track, toggle } = nativeRoom(t);
+  const old = navigator.mediaDevices;
+  t.after(() => { navigator.mediaDevices = old; });
+  const opts = { resolution: "720p", fps: 15, audio: true, displaySurface: "window" };
+  await toggle();
+  const id = streams.host.id;
+  const cancel = Promise.withResolvers();
+  navigator.mediaDevices = { getDisplayMedia: () => cancel.promise };
+  const failed = streams.changeSource(opts, assert.fail);
+  assert.equal(streams.paused, true);
+  assert.equal(streams.switching, true);
+  assert.equal(track.enabled, false);
+  streams.setPaused(false);
+  assert.equal(track.enabled, false);
+  cancel.reject(Error("cancelled"));
+  await assert.rejects(failed, /cancelled/);
+  assert.equal(streams.paused, true);
+  assert.equal(streams.switching, false);
+  streams.setPaused(false);
+  assert.equal(track.enabled, true);
+
+  const fake = () => ({ ...track, readyState: "live", enabled: true });
+  const next = fake(), audio = fake();
+  const media = { getVideoTracks: () => [next], getAudioTracks: () => [audio], getTracks: () => [next, audio] };
+  navigator.mediaDevices = { getDisplayMedia: async () => media };
+  streams.setPaused(true);
+  let keys = 0;
+  const leg = { requestKey() { keys++; }, stop() {} };
+  streams.host.encoder.viewers.set("watcher", leg);
+  await streams.changeSource(opts, assert.fail);
+  assert.equal(streams.host.encoder.viewers.get("watcher"), leg);
+  streams.host.encoder.viewers.clear();
+  assert.equal(keys, 1);
+  assert.equal(streams.host.id, id);
+  assert.equal(events.filter(([kind]) => kind === "live").length, 1);
+  assert.equal(events.some(([kind]) => kind === "end"), false);
+  assert.equal(track.readyState, "ended");
+  assert.equal(streams.screen(lp), next);
+  assert.equal(streams.paused, false);
+  streams.setPaused(true);
+  assert.equal(next.enabled, false);
+  assert.equal(audio.enabled, false);
+  streams.setPaused(false);
+  assert.equal(audio.enabled, true);
+
+  const late = Promise.withResolvers(), unused = fake();
+  navigator.mediaDevices = { getDisplayMedia: () => late.promise };
+  const change = streams.changeSource(opts, assert.fail);
+  await streams.toggleShare(undefined, assert.fail);
+  late.resolve({ getVideoTracks: () => [unused], getAudioTracks: () => [], getTracks: () => [unused] });
+  await change;
+  assert.equal(unused.readyState, "ended");
+  assert.equal(streams.sharing(lp), false);
+});
 
 test("native capture announces only after a frame, skips LiveKit video and stops once", async t => {
   const { room, events, toggle, track, next } = nativeRoom(t);
@@ -802,11 +898,35 @@ test("personal mute survives deafen, disconnect and a new engine", async () => {
   assert.equal(restarted.getSnapshot().muted, false);
 });
 
+test("holding push-to-mute leaves personal mute intact across deafen and release", async () => {
+  const { voice } = await vite.ssrLoadModule("/src/lib/voice.ts");
+  const engine = new voice.constructor();
+  if (engine.getSnapshot().deafened) await engine.toggleDeafen();
+  if (engine.getSnapshot().muted) await engine.toggleMute();
+  engine.setPushToMute(true);
+  assert.equal(engine.getSnapshot().muted, true);
+  assert.equal(new voice.constructor().getSnapshot().muted, false);
+  await engine.toggleDeafen();
+  engine.setPushToMute(false);
+  assert.equal(engine.getSnapshot().muted, true);
+  await engine.toggleDeafen();
+  assert.equal(engine.getSnapshot().muted, false);
+  await engine.toggleMute();
+  engine.setPushToMute(true);
+  engine.setPushToMute(false);
+  assert.equal(engine.getSnapshot().muted, true);
+  await engine.toggleMute();
+});
+
 test("desktop alerts use native delivery and respect DND, focus and opt-out", async () => {
   const { requestNotificationPermission, notifyDesktop, setDndMode } = await vite.ssrLoadModule("/src/lib/sound.ts");
   const { updateSettings } = await vite.ssrLoadModule("/src/lib/settings.ts");
   assert.equal(await requestNotificationPermission(), true);
   updateSettings({ desktopNotifications: true });
+  const { setStreamerModeEnabled } = await vite.ssrLoadModule("/src/lib/streamerMode.ts");
+  setStreamerModeEnabled(true);
+  notifyDesktop("Suppressed", "Sharing");
+  setStreamerModeEnabled(false);
   notifyDesktop("One", "Background");
   setDndMode(true);
   notifyDesktop("Two", "DND");
@@ -1282,4 +1402,62 @@ test("camera indicators are scoped to a live publication and count each particip
   receive(sent[0]);
   room.emit(RoomEvent.ParticipantDisconnected, peer);
   assert.deepEqual(changes.at(-1), []);
+});
+
+test("call cancellation produces a single missed alert and respects DND and call volume", async t => {
+  const { callEngine } = await vite.ssrLoadModule("/src/lib/call.ts");
+  const { nodeManager } = await vite.ssrLoadModule("/src/lib/nodes.ts");
+  const { getSettings, updateSettings } = await vite.ssrLoadModule("/src/lib/settings.ts");
+  const { setDndMode, playActionSound } = await vite.ssrLoadModule("/src/lib/sound.ts");
+  const old = getSettings(), previous = window.AudioContext;
+  const tones = [];
+  window.AudioContext = class {
+    currentTime = 0;
+    createOscillator() {
+      return { frequency: { setValueAtTime: hz => tones.push(hz) }, connect() {}, start() {}, stop() {} };
+    }
+    createGain() { return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; }
+  };
+  t.after(() => {
+    window.AudioContext = previous;
+    setDndMode(false);
+    updateSettings(old);
+    callEngine.set({ incoming: null, outgoing: null, notice: null });
+  });
+  setDndMode(false);
+  updateSettings({ soundsEnabled: true, soundAlerts: {}, alertVolume: 50 });
+  const inc = { id: "ring", from: "Alex", from_id: "a", nodeId: "n" };
+  callEngine.set({ incoming: inc });
+  nodeManager.dispatchEvent("call.responded", { id: inc.id }, "n");
+  assert.equal(callEngine.getSnapshot().incoming, null);
+  nodeManager.dispatchEvent("call.ended", { id: inc.id }, "n");
+  assert.deepEqual(tones, []);
+  callEngine.set({ incoming: inc });
+  nodeManager.dispatchEvent("call.ended", { id: inc.id }, "n");
+  assert.equal(callEngine.getSnapshot().notice, "Missed call from Alex");
+  assert.equal(callEngine.getSnapshot().incoming, null);
+  const once = tones.splice(0);
+  assert.ok(once.length > 0);
+  nodeManager.dispatchEvent("call.ended", { id: inc.id }, "n");
+  setDndMode(true);
+  playActionSound("missed");
+  setDndMode(false);
+  updateSettings({ soundAlerts: { call: false } });
+  playActionSound("decline");
+  assert.deepEqual(tones, []);
+  updateSettings({ soundAlerts: {} });
+  t.mock.method(callEngine, "callApi", async () => {});
+  t.mock.method(callEngine, "connect", async () => {});
+  callEngine.set({ incoming: inc });
+  await callEngine.respond(false);
+  const decline = tones.splice(0);
+  callEngine.set({ incoming: inc });
+  await callEngine.respond(true);
+  const accept = tones.splice(0);
+  assert.ok(decline.length && accept.length);
+  assert.notDeepEqual(accept, decline);
+  callEngine.set({ outgoing: { id: "outgoing" } });
+  await callEngine.cancelOutgoing();
+  assert.ok(tones.length);
+  assert.notDeepEqual(tones, once);
 });

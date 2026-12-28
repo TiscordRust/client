@@ -1,17 +1,17 @@
 import React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { ChatView, DmView, GroupDmView } from "../src/components/ChatView";
 
 const { api, group, sync, decode } = vi.hoisted(() => ({
   api: vi.fn(), group: vi.fn(), sync: vi.fn(), decode: vi.fn(),
 }));
 vi.mock("../src/lib/api", () => ({ api }));
-vi.mock("../src/lib/events", () => ({ on: () => () => {} }));
+vi.mock("../src/lib/events", () => ({ on: () => () => {}, send: vi.fn() }));
 vi.mock("../src/lib/nodes", () => ({ nodeManager: { getActiveNodeId: () => "n" } }));
 vi.mock("../src/lib/crypto/e2eeManager", () => ({
   useE2ee: () => {}, dmGroupIdFor: () => "dm",
-  e2eeManager: { getGroupState: group, syncGroup: sync, getDowngradeAlert: () => null, decryptMessageContent: decode },
+  e2eeManager: { encryptPayloadForGroup: async () => ({content: "cipher", encryption_version: 1}), getGroupState: group, syncGroup: sync, getDowngradeAlert: () => null, decryptMessageContent: decode },
 }));
 vi.mock("../src/components/Avatar", () => ({ Avatar: () => null }));
 vi.mock("../src/components/ChatAudio", () => ({ VoiceRecorder: () => null }));
@@ -61,4 +61,22 @@ it("retries unavailable messages without clearing the conversation", async () =>
   expect(view.container.textContent).toContain("Pending approval");
   expect(await view.findByText("Visible message")).toBeTruthy();
   expect(api).toHaveBeenCalledTimes(2);
+});
+
+it("reuses the send key on retry and confirms the right row without a socket echo", async () => {
+  const view = render(<ChatView {...props as React.ComponentProps<typeof ChatView>} />);
+  await view.findByText("Visible message");
+  api.mockRejectedValueOnce(new Error("Temporary failure"))
+    .mockResolvedValueOnce({ ...page[0], id: "sent", author_id: "a", author: "Alex" });
+  const input = view.getByLabelText("Message #general");
+  fireEvent.change(input, { target: { value: "Hello from Alex" } });
+  fireEvent.submit(input.closest("form")!);
+  fireEvent.click(await view.findByText("Try again"));
+  await waitFor(() => expect(view.container.querySelector('[data-msg-id="sent"]')).toBeTruthy());
+  const posts = api.mock.calls.filter(([, method]) => method === "POST");
+  expect(posts).toHaveLength(2);
+  expect(posts[0][3]).toBeTruthy();
+  expect(posts[1][3]).toBe(posts[0][3]);
+  expect(view.getAllByText("Hello from Alex")).toHaveLength(1);
+  expect(view.container.querySelector("[data-optimistic-id]")).toBeNull();
 });

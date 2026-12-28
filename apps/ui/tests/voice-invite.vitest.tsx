@@ -48,7 +48,7 @@ it("shows authorized participants and drops the Join link when access changes", 
   const card = preview();
   const join = await card.findByRole("link", { name: "Join Lobby in Squad" });
   expect(join.getAttribute("href")).toBe("https://node.example/?tiscord=g&channel=c");
-  expect(join.textContent).toContain("Alex, Sam");
+  expect([...join.querySelectorAll(".voice-invite-member")].map(row => row.textContent)).toEqual(["Alex", "Sam"]);
   expect(api).toHaveBeenCalledWith("n", "/channels/c/voice-preview?invite=code");
   act(() => handlers.get("guild.channels_updated")!({ guild_id: "g" }, "n"));
   await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
@@ -81,7 +81,7 @@ it.each([true, false])("checks access on older servers for channel and invite li
     ]);
   const card = preview(direct);
   const join = await card.findByRole("link", { name: "Join Lobby in Squad" });
-  expect(join.textContent).toContain("1 in voice · Alex");
+  expect(join.querySelector(".voice-invite-member")?.textContent).toBe("Alex");
   expect(join.textContent).not.toContain("Sam");
   expect(api).toHaveBeenCalledWith("n", "/channels/c/voice-policy");
 });
@@ -109,4 +109,13 @@ it("keeps locked legacy room participants private", async () => {
   expect(await card.findByText("Password required")).toBeTruthy();
   expect(api).toHaveBeenCalledTimes(3);
   expect(card.getByText("Join")).toBeTruthy();
+});
+
+it("shows capacity and participant flags in the voice channel layout", async () => {
+  api.mockResolvedValueOnce({ guild: "g", name: "Lobby", user_limit: 5, participants: ["Alex"],
+    members: [{ guild_id: "g", channel_id: "c", username: "Alex", user_id: "a", priority: true, self_muted: true }] });
+  const card = preview();
+  expect(await card.findByText("1/5")).toBeTruthy();
+  expect(card.getByLabelText("Priority speaker")).toBeTruthy();
+  expect(card.getByLabelText("Muted")).toBeTruthy();
 });
