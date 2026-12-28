@@ -182,16 +182,29 @@ function TrackArt({
 /** Compact live Now-Playing dock displayed in the guild sidebar whenever a track is active. */
 export function MusicMiniDock({
   guildId,
+  selfId,
   onOpenPlayer,
 }: {
   guildId: string;
+  selfId?: string;
   onOpenPlayer: () => void;
 }) {
   const m = useMusic();
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const controller = m.state?.guild_id === guildId ? m.state.playback.controller ?? null : null;
+  useEffect(() => {
+    if (!controller || m.controllerExpiresAtMs <= Date.now()) return;
+    setNowTick(Date.now());
+    const id = window.setInterval(() => setNowTick(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [controller?.user_id, m.controllerExpiresAtMs]);
   const track = m.state?.guild_id === guildId ? m.state.playback.current_track : null;
   if (!track || !m.state) return null;
 
   const isDj = m.myRole === "admin" || m.myRole === "dj";
+  const lockedByOther = Boolean(
+    isDj && controller && selfId && controller.user_id !== selfId && m.controllerExpiresAtMs > nowTick,
+  );
   const isError = track.status === "error";
   const isPlaying = m.state.playback.is_playing && !isError;
   const dur = track.duration_ms > 0 ? track.duration_ms : m.audioDurationMs;
@@ -234,7 +247,8 @@ export function MusicMiniDock({
             <ActionButton
               type="button"
               className="m-icon-btn"
-              data-tooltip={isPlaying ? uiText("Pause") : uiText("Play")}
+              disabled={lockedByOther}
+              data-tooltip={lockedByOther && controller ? uiText("Controlled by {0}", { 0: controller.username }) : isPlaying ? uiText("Pause") : uiText("Play")}
               aria-label={isPlaying ? uiText("Pause music") : uiText("Play music")}
               onClick={() => ctrl(isPlaying ? "pause" : "resume")}
             >
@@ -243,7 +257,8 @@ export function MusicMiniDock({
             <ActionButton
               type="button"
               className="m-icon-btn"
-              data-tooltip={uiText("Skip track")}
+              disabled={lockedByOther}
+              data-tooltip={lockedByOther && controller ? uiText("Controlled by {0}", { 0: controller.username }) : uiText("Skip track")}
               aria-label={uiText("Skip track")}
               onClick={() => ctrl("skip")}
             >
@@ -322,6 +337,8 @@ export function BotAppsPanel({
 
   // DJ settings draft
   const [djSaving, setDjSaving] = useState(false);
+  const [seekDraftMs, setSeekDraftMs] = useState<number | null>(null);
+  const [nowTick, setNowTick] = useState(() => Date.now());
 
   // Bots & Apps Hub state
   const [appsData, setAppsData] = useState<GuildAppsPayload | null>(null);
@@ -363,13 +380,36 @@ export function BotAppsPanel({
   const st = m.state?.guild_id === guildId ? m.state : null;
   const isAdmin = m.myRole === "admin";
   const isDj = m.myRole === "admin" || m.myRole === "dj";
+  const controller = st?.playback.controller ?? null;
+  useEffect(() => {
+    if (!controller || m.controllerExpiresAtMs <= Date.now()) return;
+    setNowTick(Date.now());
+    const id = window.setInterval(() => setNowTick(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [controller?.user_id, m.controllerExpiresAtMs]);
+  const controllerActive = Boolean(controller && m.controllerExpiresAtMs > nowTick);
+  const isControlling = Boolean(isDj && controllerActive && controller?.user_id === selfId);
+  const lockedByOther = Boolean(isDj && controllerActive && controller && controller.user_id !== selfId);
+  const canDjControl = isDj && !lockedByOther;
   const current = st?.playback.current_track ?? null;
   const currentError = current?.status === "error";
   const isPlaying = Boolean(st?.playback.is_playing) && !currentError;
   const durMs = current?.duration_ms && current.duration_ms > 0 ? current.duration_ms : m.audioDurationMs;
-  const pct = !currentError && durMs > 0 ? Math.min(100, (m.currentPosMs / durMs) * 100) : 0;
+  useEffect(() => {
+    setSeekDraftMs(null);
+  }, [current?.id, currentError]);
+  const displayPosMs = seekDraftMs ?? m.currentPosMs;
+  const pct = !currentError && durMs > 0 ? Math.min(100, (displayPosMs / durMs) * 100) : 0;
   const myVoteCast = Boolean(st?.playback.vote_skips.includes(selfId));
   const roleBadge = roleLabel(m.myRole);
+
+  function commitSeek() {
+    if (seekDraftMs === null) return;
+    const target = seekDraftMs;
+    setSeekDraftMs(null);
+    if (!canDjControl || !current || currentError || durMs <= 0) return;
+    void control("seek", { position_ms: target });
+  }
 
   async function runSearch(e?: React.FormEvent) {
     e?.preventDefault();
@@ -727,19 +767,46 @@ export function BotAppsPanel({
                   <small className="m-err-note" style={{ fontSize: 12 }}>{current.error_message}</small>
                 )}
 
+                {isDj && controllerActive && controller && (
+                  <div className="m-banner" style={{ margin: "6px 0", padding: "6px 10px" }}>
+                    <span>
+                      {isControlling
+                        ? uiText("You have DJ control")
+                        : uiText("Controlled by {0}", { 0: controller.username })}
+                    </span>
+                    {isControlling ? (
+                      <Button size="sm" variant="ghost" onClick={() => control("release_control")}>
+                        {uiText("Release Control")}
+                      </Button>
+                    ) : isAdmin ? (
+                      <Button size="sm" variant="secondary" onClick={() => control("take_control")}>
+                        {uiText("Take Control")}
+                      </Button>
+                    ) : null}
+                  </div>
+                )}
+
                 {/* Progress & Seek */}
-                <div className="m-progress-row">
-                  <span>{currentError ? "0:00" : formatDuration(m.currentPosMs)}</span>
+                <div className="m-progress-row" dir="ltr">
+                  <span>{currentError ? "0:00" : formatDuration(displayPosMs)}</span>
                   <input
                     type="range"
                     className="ui-slider m-seek"
                     min={0}
                     max={durMs > 0 ? durMs : 1}
-                    value={!currentError && durMs > 0 ? Math.min(m.currentPosMs, durMs) : 0}
-                    disabled={!current || currentError || !isDj || durMs <= 0}
+                    value={!currentError && durMs > 0 ? Math.min(displayPosMs, durMs) : 0}
+                    disabled={!current || currentError || !canDjControl || durMs <= 0}
                     aria-label={uiText("Seek track")}
                     style={{ "--pct": `${pct}%` } as React.CSSProperties}
-                    onChange={(e) => void control("seek", { position_ms: Number(e.target.value) })}
+                    onChange={(e) => setSeekDraftMs(Number(e.target.value))}
+                    onPointerUp={commitSeek}
+                    onTouchEnd={commitSeek}
+                    onKeyUp={(e) => {
+                      if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(e.key)) {
+                        commitSeek();
+                      }
+                    }}
+                    onBlur={commitSeek}
                   />
                   <span>{!currentError && durMs > 0 ? formatDuration(durMs) : "–:––"}</span>
                 </div>
@@ -751,18 +818,18 @@ export function BotAppsPanel({
                       size="sm"
                       variant="ghost"
                       icon={<Shuffle size={14} />}
-                      data-tooltip={uiText("Shuffle queue (DJ)")}
+                      data-tooltip={lockedByOther && controller ? uiText("Controlled by {0}", { 0: controller.username }) : uiText("Shuffle queue (DJ)")}
                       aria-label={uiText("Shuffle queue")}
-                      disabled={!isDj || (st?.queue.length ?? 0) < 2}
+                      disabled={!canDjControl || (st?.queue.length ?? 0) < 2}
                       onClick={() => control("shuffle")}
                     />
                     <Button
                       size="sm"
                       variant="ghost"
                       icon={<SkipBack size={14} />}
-                      data-tooltip={uiText("Previous track (DJ)")}
+                      data-tooltip={lockedByOther && controller ? uiText("Controlled by {0}", { 0: controller.username }) : uiText("Previous track (DJ)")}
                       aria-label={uiText("Previous track")}
-                      disabled={!isDj || !current}
+                      disabled={!canDjControl || !current}
                       onClick={() => control("prev")}
                     />
                     {currentError && current ? (
@@ -770,6 +837,7 @@ export function BotAppsPanel({
                         size="sm"
                         variant="secondary"
                         icon={<RefreshCw size={14} />}
+                        disabled={lockedByOther}
                         onClick={() => control("retry", { track_id: current.id })}
                       >
                         {uiText("Retry")}
@@ -780,7 +848,7 @@ export function BotAppsPanel({
                         variant="primary"
                         icon={isPlaying ? <Pause size={15} /> : <Play size={15} fill="currentColor" />}
                         aria-label={isPlaying ? uiText("Pause") : uiText("Play")}
-                        disabled={!isDj && Boolean(current)}
+                        disabled={(!isDj && Boolean(current)) || lockedByOther}
                         onClick={() => control(isPlaying ? "pause" : "resume")}
                       >
                         {isPlaying ? uiText("Pause") : uiText("Play")}
@@ -791,7 +859,7 @@ export function BotAppsPanel({
                         size="sm"
                         variant="secondary"
                         icon={<SkipForward size={14} />}
-                        disabled={!current}
+                        disabled={!current || lockedByOther}
                         onClick={() => control("skip")}
                       >
                         {uiText("Skip")}
@@ -811,9 +879,9 @@ export function BotAppsPanel({
                       size="sm"
                       variant={st?.settings.repeat_mode !== "off" ? "secondary" : "ghost"}
                       icon={st?.settings.repeat_mode === "track" ? <Repeat1 size={14} /> : <Repeat size={14} />}
-                      data-tooltip={uiText("Repeat: {0}", { 0: uiText(st?.settings.repeat_mode ?? "off") })}
+                      data-tooltip={lockedByOther && controller ? uiText("Controlled by {0}", { 0: controller.username }) : uiText("Repeat: {0}", { 0: uiText(st?.settings.repeat_mode ?? "off") })}
                       aria-label={uiText("Cycle repeat mode")}
-                      disabled={!isDj}
+                      disabled={!canDjControl}
                       onClick={cycleRepeat}
                     >
                       {st?.settings.repeat_mode === "track" ? "1" : st?.settings.repeat_mode === "queue" ? uiText("All") : ""}
@@ -868,9 +936,9 @@ export function BotAppsPanel({
                   }}
                   items={[
                     { value: "auto", label: uiText("Auto") },
-                    { value: "soundcloud", label: "SoundCloud" },
                     { value: "ytmusic", label: "YT Music" },
                     { value: "youtube", label: "YouTube" },
+                    { value: "soundcloud", label: "SoundCloud" },
                   ]}
                 />
                 <span className="m-mode-pill">
@@ -882,7 +950,7 @@ export function BotAppsPanel({
                         ? uiText("YouTube Music search")
                         : searchSource === "youtube"
                           ? uiText("YouTube search")
-                          : uiText("YT Music → SoundCloud")}
+                          : uiText("YT Music → YouTube → SoundCloud")}
                 </span>
               </div>
               <div className="m-search-row">
@@ -906,7 +974,7 @@ export function BotAppsPanel({
                   variant="primary"
                   icon={<Plus size={14} />}
                   loading={adding}
-                  disabled={!query.trim()}
+                  disabled={!query.trim() || lockedByOther}
                   onClick={() => void enqueueInput({ query: query.trim() })}
                 >
                   {isLikelyUrl(query) ? uiText("Add Link") : uiText("Quick Play")}
@@ -925,6 +993,7 @@ export function BotAppsPanel({
                         size="sm"
                         variant="primary"
                         loading={adding}
+                        disabled={lockedByOther}
                         onClick={() => void enqueueInput({ query: query.trim() })}
                       >
                         {uiText("Queue All (")}{results.length})
@@ -954,7 +1023,7 @@ export function BotAppsPanel({
                           <Button
                             size="sm"
                             variant="ghost"
-                            disabled={adding}
+                            disabled={adding || lockedByOther}
                             onClick={() => enqueueInput({ track: r, play_next: true })}
                           >
                             {uiText("Next")}
@@ -964,7 +1033,7 @@ export function BotAppsPanel({
                           size="sm"
                           variant="secondary"
                           icon={<Plus size={13} />}
-                          disabled={adding}
+                          disabled={adding || lockedByOther}
                           onClick={() => enqueueInput({ track: r })}
                         >
                           {uiText("Add")}
@@ -993,7 +1062,7 @@ export function BotAppsPanel({
                     </Button>
                   )}
                   {isDj && (st?.queue.length ?? 0) > 0 && (
-                    <Button size="sm" variant="danger" icon={<Trash2 size={13} />} onClick={() => clearQueue()}>
+                    <Button size="sm" variant="danger" icon={<Trash2 size={13} />} disabled={lockedByOther} onClick={() => clearQueue()}>
                       {uiText("Clear")}
                     </Button>
                   )}
@@ -1011,7 +1080,7 @@ export function BotAppsPanel({
                 <div className="m-track-list">
                   {st.queue.map((t, idx) => {
                     const isCur = t.id === st.playback.current_track_id;
-                    const canRemove = isDj || t.requested_by === selfId;
+                    const canRemove = canDjControl || (!isDj && t.requested_by === selfId);
                     return (
                       <div key={t.id} className={"m-track-row" + (isCur ? " active" : "")}>
                         <span className="m-idx">{isCur ? "▶" : idx + 1}</span>
@@ -1059,7 +1128,7 @@ export function BotAppsPanel({
                                 <Search size={13} />
                               </button>
                             </>
-                          ) : isDj && !isCur ? (
+                          ) : canDjControl && !isCur ? (
                             <>
                               <ActionButton type="button" className="m-icon-btn" aria-label={uiText("Play now")} data-tooltip={uiText("Play now")} onClick={() => control("play_track", { track_id: t.id })}>
                                 <Play size={13} />
@@ -1160,6 +1229,7 @@ export function BotAppsPanel({
                     variant="primary"
                     icon={<Shuffle size={14} />}
                     loading={radioStarting}
+                    disabled={lockedByOther}
                     onClick={() => void launchArtistRadio()}
                   >
                     {selectedArtists.length === 1
@@ -1255,19 +1325,20 @@ export function BotAppsPanel({
                           <small>{pl.item_count} {uiText("tracks")}{pl.source_url ? uiText(" · Imported") : uiText(" · Saved queue")}</small>
                         </div>
                         <div className="m-track-actions">
-                          <Button size="sm" variant="primary" icon={<Play size={13} />} onClick={() => queuePlaylist(pl.id)}>
+                          <Button size="sm" variant="primary" icon={<Play size={13} />} disabled={lockedByOther} onClick={() => queuePlaylist(pl.id)}>
                             {uiText("Queue")}
                           </Button>
                           {isAdmin && (
                             <Button
                               size="sm"
                               variant={isAuto ? "secondary" : "ghost"}
+                              disabled={lockedByOther}
                               onClick={() => updateSettings({ auto_playlist_id: isAuto ? null : pl.id })}
                             >
                               {isAuto ? uiText("Unset Auto") : uiText("Set Auto")}
                             </Button>
                           )}
-                          {(isDj || pl.created_by === selfId) && (
+                          {(canDjControl || (!isDj && pl.created_by === selfId)) && (
                             <ActionButton type="button" className="m-icon-btn danger" aria-label={uiText("Delete playlist")} data-tooltip={uiText("Delete playlist")} onClick={() => deletePlaylist(pl.id)}>
                               <Trash2 size={14} />
                             </ActionButton>

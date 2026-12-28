@@ -233,3 +233,75 @@ it("ignores null or empty stream_url in music state without throwing", () => {
     }),
   ).not.toThrow();
 });
+
+it("anchors playback to position_ms rather than skewed started_at_ms and tracks controller TTL", () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response("{}", { status: 503 }));
+  vi.stubGlobal("fetch", fetchMock);
+
+  musicClient.attachGuild("guild-3");
+  const now = Date.now();
+  musicClient.applyState({
+    guild_id: "guild-3",
+    // Simulate 30s clock skew between Core (server_time_ms) and Music Bot (started_at_ms).
+    server_time_ms: now + 30_000,
+    my_role: "dj",
+    settings: {
+      queue_mode: "linear",
+      repeat_mode: "off",
+      volume: 80,
+      max_queue_size: 100,
+      max_track_secs: 600,
+      vote_skip_ratio: 50,
+      auto_playlist_shuffle: false,
+      auto_playlist_auto_skip: false,
+    },
+    playback: {
+      is_playing: true,
+      position_ms: 15_000,
+      started_at_ms: now - 15_000,
+      current_track_id: "t-2",
+      current_track: {
+        id: "t-2",
+        guild_id: "guild-3",
+        position: 0,
+        title: "Track",
+        artist: "Artist",
+        duration_ms: 180_000,
+        source: "ytmusic",
+        source_url: "https://music.youtube.com/watch?v=abcdefghijk",
+        resolved_query: "https://music.youtube.com/watch?v=abcdefghijk",
+        requested_by: "u-1",
+        requested_by_name: "Alice",
+        is_auto: 0,
+        status: "ready",
+        stream_url: "/api/guilds/guild-3/music/stream/t-2?st=abc",
+        created_at: 0,
+      },
+      vote_skips: [],
+      vote_skip_needed: 1,
+      listeners: 2,
+      controller: {
+        user_id: "u-1",
+        username: "Alice",
+        remaining_ms: 60_000,
+      },
+    },
+    queue: [],
+    playlists: [],
+    engine: {
+      engine: "test",
+      native_rust: true,
+      youtube_innertube: true,
+      soundcloud_v2: true,
+      spotify_api_configured: false,
+      invidious_fallbacks: 0,
+      piped_fallbacks: 0,
+      cache_dir: "/cache",
+      cache_limit_mb: 1024,
+    },
+  });
+
+  const snap = musicClient.getSnapshot();
+  expect(snap.currentPosMs).toBe(15_000);
+  expect(snap.controllerExpiresAtMs).toBeGreaterThanOrEqual(now + 59_000);
+});

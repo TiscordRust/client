@@ -104,26 +104,6 @@ function PeerTile({
           icon: localMuted ? <Volume2 size={14} strokeWidth={1.8} /> : <VolumeX size={14} strokeWidth={1.8} />,
           onSelect: () => voice.setUserMuted(peer.identity, !localMuted),
         },
-        {
-          label: uiText("Volume: 50%{0}", { 0: vol === 50 && !localMuted ? " ✓" : "" }),
-          icon: <Volume2 size={14} strokeWidth={1.8} />,
-          onSelect: () => { voice.setUserMuted(peer.identity, false); voice.setUserVolume(peer.identity, 50); },
-        },
-        {
-          label: uiText("Volume: 100%{0}", { 0: vol === 100 && !localMuted ? " ✓" : "" }),
-          icon: <Volume2 size={14} strokeWidth={1.8} />,
-          onSelect: () => { voice.setUserMuted(peer.identity, false); voice.setUserVolume(peer.identity, 100); },
-        },
-        {
-          label: uiText("Volume: 150%{0}", { 0: vol === 150 && !localMuted ? " ✓" : "" }),
-          icon: <Volume2 size={14} strokeWidth={1.8} />,
-          onSelect: () => { voice.setUserMuted(peer.identity, false); voice.setUserVolume(peer.identity, 150); },
-        },
-        {
-          label: uiText("Volume: 200% (Boost){0}", { 0: vol === 200 && !localMuted ? " ✓" : "" }),
-          icon: <Volume2 size={14} strokeWidth={1.8} />,
-          onSelect: () => { voice.setUserMuted(peer.identity, false); voice.setUserVolume(peer.identity, 200); },
-        },
       );
       if (canMute || canDeafen || canMove) {
         items.push("separator");

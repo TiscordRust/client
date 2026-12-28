@@ -2755,7 +2755,6 @@ export function Shell({
           const mem = members.find((x) => x.id === p.user_id);
           const isSelf = p.user_id === user.id;
           const localMuted = !isSelf && voice.isUserMuted(p.user_id);
-          const vol = voice.getUserVolume(p.user_id);
           const srvMuted = Boolean(p.server_muted ?? mem?.server_muted);
           const srvDeaf = Boolean(p.server_deafened ?? mem?.server_deafened);
           const otherVoice = voiceChannels.filter((vc) => vc.id !== c.id);
@@ -2806,26 +2805,6 @@ export function Shell({
                       label: localMuted ? uiText("Unmute for Me") : uiText("Mute for Me (Local)"),
                       icon: localMuted ? <Volume2 size={14} strokeWidth={1.8} /> : <VolumeX size={14} strokeWidth={1.8} />,
                       onSelect: () => voice.setUserMuted(p.user_id, !localMuted),
-                    },
-                    {
-                      label: uiText("Volume: 50%{0}", { 0: !localMuted && vol === 50 ? " ✓" : "" }),
-                      icon: <Volume2 size={14} strokeWidth={1.8} />,
-                      onSelect: () => { voice.setUserMuted(p.user_id, false); voice.setUserVolume(p.user_id, 50); },
-                    },
-                    {
-                      label: uiText("Volume: 100%{0}", { 0: !localMuted && vol === 100 ? " ✓" : "" }),
-                      icon: <Volume2 size={14} strokeWidth={1.8} />,
-                      onSelect: () => { voice.setUserMuted(p.user_id, false); voice.setUserVolume(p.user_id, 100); },
-                    },
-                    {
-                      label: uiText("Volume: 150% Boost{0}", { 0: !localMuted && vol === 150 ? " ✓" : "" }),
-                      icon: <Volume2 size={14} strokeWidth={1.8} />,
-                      onSelect: () => { voice.setUserMuted(p.user_id, false); voice.setUserVolume(p.user_id, 150); },
-                    },
-                    {
-                      label: uiText("Volume: 200% Max Boost{0}", { 0: !localMuted && vol === 200 ? " ✓" : "" }),
-                      icon: <Volume2 size={14} strokeWidth={1.8} />,
-                      onSelect: () => { voice.setUserMuted(p.user_id, false); voice.setUserVolume(p.user_id, 200); },
                     },
                   );
                 }
@@ -3698,6 +3677,7 @@ export function Shell({
         {guild && (
           <MusicMiniDock
             guildId={guild.id}
+            selfId={user.id}
             onOpenPlayer={() => setBotAppsTab("player")}
           />
         )}

@@ -107,6 +107,12 @@ export interface MusicSettings {
   auto_playlist_auto_skip: boolean;
 }
 
+export interface MusicController {
+  user_id: string;
+  username: string;
+  remaining_ms: number;
+}
+
 export interface MusicPlayback {
   is_playing: boolean;
   position_ms: number;
@@ -116,6 +122,7 @@ export interface MusicPlayback {
   vote_skips: string[];
   vote_skip_needed: number;
   listeners: number;
+  controller?: MusicController | null;
 }
 
 export interface MusicState {
@@ -197,6 +204,7 @@ export interface MusicClientSnapshot {
   autoplayBlocked: boolean;
   currentPosMs: number;
   audioDurationMs: number;
+  controllerExpiresAtMs: number;
   loading: boolean;
   error: string | null;
 }
@@ -298,7 +306,8 @@ class MusicClient {
   private duckReleaseTimer: number | null = null;
   private volumeFadeTimer: number | null = null;
   private activeTrackId: string | null = null;
-  private serverOffsetMs = 0;
+  private stateAnchorPosMs = 0;
+  private stateAnchorLocalMs = 0;
 
   constructor() {
     const prefs = loadLocalPrefs();
@@ -315,6 +324,7 @@ class MusicClient {
       autoplayBlocked: false,
       currentPosMs: 0,
       audioDurationMs: 0,
+      controllerExpiresAtMs: 0,
       loading: false,
       error: null,
     };
@@ -531,6 +541,8 @@ class MusicClient {
       this.tickTimer = null;
     }
     this.clearPlayback();
+    this.stateAnchorPosMs = 0;
+    this.stateAnchorLocalMs = Date.now();
     this.snap = {
       ...this.snap,
       guildId,
@@ -539,6 +551,7 @@ class MusicClient {
       autoplayBlocked: false,
       currentPosMs: 0,
       audioDurationMs: 0,
+      controllerExpiresAtMs: 0,
       error: null,
       loading: Boolean(guildId),
     };
@@ -555,6 +568,8 @@ class MusicClient {
       if (data?.guild_id !== guildId || this.snap.guildId !== guildId) return;
       this.generation++;
       this.clearPlayback();
+      this.stateAnchorPosMs = 0;
+      this.stateAnchorLocalMs = Date.now();
       this.snap = {
         ...this.snap,
         state: null,
@@ -562,6 +577,7 @@ class MusicClient {
         autoplayBlocked: false,
         currentPosMs: 0,
         audioDurationMs: 0,
+        controllerExpiresAtMs: 0,
         error: null,
         loading: true,
       };
@@ -573,8 +589,8 @@ class MusicClient {
       const st = this.snap.state;
       const track = st?.playback.current_track;
       // Never advance timer for missing, errored, or still-loading tracks.
-      if (!st || !track || !st.playback.is_playing || !st.playback.started_at_ms || track.status === "error" || track.status === "resolving") return;
-      const estimated = Math.max(0, Date.now() + this.serverOffsetMs - st.playback.started_at_ms);
+      if (!st || !track || !st.playback.is_playing || track.status === "error" || track.status === "resolving") return;
+      const estimated = Math.max(0, this.stateAnchorPosMs + (Date.now() - this.stateAnchorLocalMs));
       const dur = track.duration_ms > 0 ? track.duration_ms : this.snap.audioDurationMs;
       const clamped = dur > 0 ? Math.min(dur, estimated) : estimated;
       if (!this.audio || this.audio.paused) {
@@ -611,20 +627,33 @@ class MusicClient {
 
   applyState(next: MusicState) {
     if (next.guild_id !== this.snap.guildId) return;
-    if (typeof next.server_time_ms === "number") {
-      this.serverOffsetMs = next.server_time_ms - Date.now();
-    }
+    const nowLocal = Date.now();
     const myRole = next.my_role ?? this.snap.myRole;
     const prevTid = this.snap.state?.playback.current_track_id ?? null;
     const nextTrack = next.playback.current_track ?? null;
     const isErr = nextTrack?.status === "error";
     const trackChanged = prevTid !== (next.playback.current_track_id ?? null);
+    const nextPosMs = isErr ? 0 : Math.max(0, next.playback.position_ms ?? 0);
+    // Anchor playback relative to local receipt time using the bot's own relative position_ms
+    // so clock skew between Core, Music Bot, and Client never jumps audio forward or backward.
+    this.stateAnchorPosMs = nextPosMs;
+    this.stateAnchorLocalMs = nowLocal;
+    const controllerRemaining = next.playback.controller?.remaining_ms ?? 0;
+    const controllerExpiresAtMs = controllerRemaining > 0 ? nowLocal + controllerRemaining : 0;
+    const keepAudioPos =
+      !trackChanged &&
+      !isErr &&
+      next.playback.is_playing &&
+      this.audio &&
+      !this.audio.paused &&
+      Math.abs(this.audio.currentTime * 1000 - nextPosMs) <= 2500;
     this.snap = {
       ...this.snap,
       state: next,
       myRole,
-      currentPosMs: isErr ? 0 : next.playback.position_ms ?? 0,
+      currentPosMs: keepAudioPos ? Math.round(this.audio!.currentTime * 1000) : nextPosMs,
       audioDurationMs: trackChanged ? 0 : this.snap.audioDurationMs,
+      controllerExpiresAtMs,
       error: null,
     };
     this.syncAudioElement();
@@ -660,13 +689,11 @@ class MusicClient {
 
     this.applyVolume();
     const expectedSec =
-      (st.playback.started_at_ms
-        ? Math.max(0, Date.now() + this.serverOffsetMs - st.playback.started_at_ms)
-        : st.playback.position_ms) / 1000;
+      Math.max(0, this.stateAnchorPosMs + (Date.now() - this.stateAnchorLocalMs)) / 1000;
 
     if (Number.isFinite(audio.duration) && audio.duration > 0) {
       const clamped = Math.min(expectedSec, Math.max(0, audio.duration - 0.5));
-      if (Math.abs(audio.currentTime - clamped) > 1.8) {
+      if (Math.abs(audio.currentTime - clamped) > 2.5) {
         try {
           audio.currentTime = clamped;
         } catch {
@@ -676,8 +703,7 @@ class MusicClient {
     }
 
     if (audio.paused || forcePlay) {
-      void audio
-        .play()
+      void Promise.resolve(audio.play())
         .then(() => {
           if (this.snap.autoplayBlocked) {
             this.snap = { ...this.snap, autoplayBlocked: false };
