@@ -23,7 +23,10 @@ jobs:
         with:
           tool: cargo-audit
       - name: Audit desktop Cargo workspace
-        run: cargo audit --file apps/desktop/Cargo.lock
+        # RUSTSEC-2026-0724 (zbus < 6.9, Linux D-Bus DoS, medium): zbus 5.x is pinned by
+        # tauri-plugin-notification, tauri-plugin-single-instance and secret-service, and no
+        # release of them uses a patched zbus yet. Remove once upstream bumps.
+        run: cargo audit --file apps/desktop/Cargo.lock --ignore RUSTSEC-2026-0724
       - uses: actions/setup-node@v7
         with:
           node-version: 22
