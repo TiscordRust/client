@@ -1,3 +1,4 @@
+import { t as localize } from "./i18n";
 // Server-driven game catalog + desktop process detection & rich presence updates.
 import { useSyncExternalStore } from "react";
 
@@ -17,9 +18,9 @@ export const gameStates = ["In lobby", "Matchmaking", "In a match", "Practicing"
 
 export function activityLabel(activity: GameActivity, compact = false) {
   const { game_id, name, detail } = activity;
-  if (compact && game_id === "vscode") return detail ? `VS Code · ${detail}` : "VS Code";
-  if (game_id === "vscode") return detail ? `Editing ${detail} in ${name}` : `Using ${name}`;
-  return detail ? `${name} · ${detail}` : `Playing ${name}`;
+  if (compact && game_id === "vscode") return detail ? `VS Code · ${localize(detail)}` : "VS Code";
+  if (game_id === "vscode") return detail ? localize("Editing {0} in {1}", { 0: detail, 1: name }) : localize("Using {0}", { 0: name });
+  return detail ? `${name} · ${localize(detail)}` : localize("Playing {0}", { 0: name });
 }
 
 interface ActivityScan {

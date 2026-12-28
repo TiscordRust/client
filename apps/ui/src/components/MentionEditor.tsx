@@ -1,3 +1,5 @@
+import { formatLocale } from "../lib/i18n";
+import { t as localize } from "../lib/i18n";
 import { type ComponentProps, type RefObject, useLayoutEffect, useRef } from "react";
 
 const mentionPattern = /<(@!?|@&|#)[\w-]{2,64}>|(?<![\p{L}\p{N}_@])@[a-zA-Z0-9_.-]{2,32}/gu;
@@ -11,8 +13,8 @@ export function messageSize(content: string, encrypted = false) {
 
 export function MessageCount({ count }: { count: ReturnType<typeof messageSize> }) {
   return <span className={"message-count" + (count.over ? " over" : "")} aria-label={
-    count.over ? `${-count.remaining} ${count.unit} over the message limit` : `${count.remaining} ${count.unit} remaining`
-  }>{count.size.toLocaleString()} / {messageLimit.toLocaleString()} {count.unit}</span>;
+    count.over ? localize("{0} {1} over the message limit", { 0: -count.remaining, 1: localize(count.unit) }) : localize("{0} {1} remaining", { 0: count.remaining, 1: localize(count.unit) })
+  }>{count.size.toLocaleString(formatLocale())} / {messageLimit.toLocaleString(formatLocale())} {localize(count.unit)}</span>;
 }
 
 type Mention = { id: string; username: string };

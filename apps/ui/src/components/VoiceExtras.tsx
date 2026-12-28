@@ -1,3 +1,4 @@
+import { t as uiText } from "../lib/i18n";
 // TeamSpeak/Discord voice & alert modals:
 // Stream Quality Picker, Soundboard Popover, Whisper Lists Manager, Poke Alert & Sender, Channel Password Prompt.
 import {
@@ -115,12 +116,12 @@ export function SoundboardModal({
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Server Soundboard" size="md">
+    <Modal open={open} onClose={onClose} title={uiText("Server Soundboard")} size="md">
       <div className="modal-stack">
         <p className="ui-dialog-desc">
           {v.status === "connected" && v.channel?.guild_id === guildId
-            ? "Click any pad to play it live to everyone in your voice channel."
-            : "Join a voice channel to broadcast clips to others. Clicking now plays a local preview."}
+            ? uiText("Click any pad to play it live to everyone in your voice channel.")
+            : uiText("Join a voice channel to broadcast clips to others. Clicking now plays a local preview.")}
         </p>
         <div className="soundboard-grid">
           {sounds.map((s) => (
@@ -133,7 +134,7 @@ export function SoundboardModal({
             >
               <span className="sound-pad-ico">{s.emoji}</span>
               <span className="sound-pad-name">{s.name}</span>
-              {!s.builtin && <small className="sound-pad-tag">Custom</small>}
+              {!s.builtin && <small className="sound-pad-tag">{uiText("Custom")}</small>}
             </ActionButton>
           ))}
         </div>
@@ -222,7 +223,7 @@ export function WhisperModal({
     setPickedUsers(new Set());
     setPickedChans(new Set());
     setCreating(false);
-    toast("Whisper list saved");
+    toast(uiText("Whisper list saved"));
   }
 
   function removePreset(id: string) {
@@ -232,18 +233,18 @@ export function WhisperModal({
   const otherMembers = members.filter((m) => m.id !== selfId);
 
   return (
-    <Modal open={open && !!guildId} onClose={onClose} title="Whisper Lists (TeamSpeak)" size="md">
+    <Modal open={open && !!guildId} onClose={onClose} title={uiText("Whisper Lists (TeamSpeak)")} size="md">
       <div className="modal-stack">
         <p className="ui-dialog-desc">
-          Talk directly to specific members or other voice channels without leaving your current room. While whispering, your main channel mic pauses automatically.
+          {uiText("Talk directly to specific members or other voice channels without leaving your current room. While whispering, your main channel mic pauses automatically.")}
         </p>
 
         {v.whispering && (
           <div className="whisper-active-bar">
             <Radio size={15} strokeWidth={2} />
-            <span>Whispering to <b>{v.whisperLabel}</b></span>
+            <span>{uiText("Whispering to")} <b>{v.whisperLabel}</b></span>
             <Button size="sm" variant="danger" onClick={() => voice.stopWhisper()}>
-              Stop Whisper
+              {uiText("Stop Whisper")}
             </Button>
           </div>
         )}
@@ -252,16 +253,16 @@ export function WhisperModal({
           <>
             <div className="whisper-list">
               {presets.length === 0 ? (
-                <p className="side-empty">No whisper lists yet. Create one to target specific users or channels.</p>
+                <p className="side-empty">{uiText("No whisper lists yet. Create one to target specific users or channels.")}</p>
               ) : (
                 presets.map((p) => (
                   <div className="whisper-row" key={p.id}>
                     <div className="whisper-meta">
                       <b>{p.name}</b>
                       <small>
-                        {p.channelIds.length > 0 ? `${p.channelIds.length} channel(s)` : ""}
+                        {p.channelIds.length > 0 ? uiText("{0} channel(s)", { 0: p.channelIds.length }) : ""}
                         {p.channelIds.length > 0 && p.userIds.length > 0 ? " · " : ""}
-                        {p.userIds.length > 0 ? `${p.userIds.length} member(s)` : ""}
+                        {p.userIds.length > 0 ? uiText("{0} member(s)", { 0: p.userIds.length }) : ""}
                       </small>
                     </div>
                     <Button
@@ -274,30 +275,30 @@ export function WhisperModal({
                         else void voice.startWhisper(guildId, p.name, p.userIds, p.channelIds);
                       }}
                     >
-                      {v.whispering ? "Stop" : "Whisper"}
+                      {v.whispering ? uiText("Stop") : uiText("Whisper")}
                     </Button>
-                    <Button size="sm" variant="ghost" icon={<Trash2 size={13} />} aria-label={`Delete ${p.name}`} onClick={() => removePreset(p.id)} />
+                    <Button size="sm" variant="ghost" icon={<Trash2 size={13} />} aria-label={uiText("Delete {0}", { 0: p.name })} onClick={() => removePreset(p.id)} />
                   </div>
                 ))
               )}
             </div>
             <div className="ui-dialog-actions">
-              <Button variant="ghost" onClick={onClose}>Close</Button>
+              <Button variant="ghost" onClick={onClose}>{uiText("Close")}</Button>
               <Button variant="primary" icon={<Plus size={14} />} onClick={() => setCreating(true)}>
-                New Whisper List
+                {uiText("New Whisper List")}
               </Button>
             </div>
           </>
         ) : (
           <div className="modal-stack">
             <div className="field">
-              <label htmlFor="whisper-name">List name</label>
-              <Input id="whisper-name" placeholder="e.g. Squad Leaders, Raid Team" value={name} onValueChange={setName} autoFocus />
+              <label htmlFor="whisper-name">{uiText("List name")}</label>
+              <Input id="whisper-name" placeholder={uiText("e.g. Squad Leaders, Raid Team")} value={name} onValueChange={setName} autoFocus />
             </div>
 
             {voiceChannels.length > 0 && (
               <div className="field">
-                <label>Target Voice Channels</label>
+                <label>{uiText("Target Voice Channels")}</label>
                 <div className="whisper-pick-grid">
                   {voiceChannels.map((c) => {
                     const on = pickedChans.has(c.id);
@@ -327,7 +328,7 @@ export function WhisperModal({
 
             {otherMembers.length > 0 && (
               <div className="field">
-                <label>Target Members</label>
+                <label>{uiText("Target Members")}</label>
                 <div className="whisper-pick-grid">
                   {otherMembers.map((m) => {
                     const on = pickedUsers.has(m.id);
@@ -356,13 +357,13 @@ export function WhisperModal({
             )}
 
             <div className="ui-dialog-actions">
-              <Button variant="ghost" onClick={() => setCreating(false)}>Back</Button>
+              <Button variant="ghost" onClick={() => setCreating(false)}>{uiText("Back")}</Button>
               <Button
                 variant="primary"
                 disabled={!name.trim() || (pickedUsers.size === 0 && pickedChans.size === 0)}
                 onClick={savePreset}
               >
-                Save Whisper List
+                {uiText("Save Whisper List")}
               </Button>
             </div>
           </div>
@@ -386,7 +387,7 @@ export function PokeLayer({
   useEffect(() => {
     return on("user.poke", (d: PokeEvent) => {
       playPokeSound();
-      notifyDesktop(`Poke from ${d.from_username}`, d.message, undefined, "poke");
+      notifyDesktop(uiText("Poke from {0}", { 0: d.from_username }), d.message, undefined, "poke");
       setPokes((prev) => [...prev.slice(-4), d]);
     });
   }, []);
@@ -397,14 +398,14 @@ export function PokeLayer({
   const dismiss = () => setPokes((prev) => prev.slice(1));
 
   return (
-    <div className="poke-toast-stack" role="alertdialog" aria-label={`Poke from ${active.from_username}`}>
+    <div className="poke-toast-stack" role="alertdialog" aria-label={uiText("Poke from {0}", { 0: active.from_username })}>
       <div className="poke-card">
         <div className="poke-head">
           <div className="poke-badge">
             <BellRing size={14} strokeWidth={2} />
-            <span>You were poked!</span>
+            <span>{uiText("You were poked!")}</span>
           </div>
-          <button type="button" className="toast-x" aria-label="Dismiss poke" onClick={dismiss}>
+          <button type="button" className="toast-x" aria-label={uiText("Dismiss poke")} onClick={dismiss}>
             <X size={14} strokeWidth={2} />
           </button>
         </div>
@@ -425,7 +426,7 @@ export function PokeLayer({
               onPokeBack(active.from_id, active.from_username, active.guild_id);
             }}
           >
-            Poke Back
+            {uiText("Poke Back")}
           </Button>
           <Button
             size="sm"
@@ -436,9 +437,9 @@ export function PokeLayer({
               onOpenDm(active.from_id, active.from_username, active.from_avatar_updated_at);
             }}
           >
-            Message
+            {uiText("Message")}
           </Button>
-          <Button size="sm" variant="ghost" onClick={dismiss}>OK</Button>
+          <Button size="sm" variant="ghost" onClick={dismiss}>{uiText("OK")}</Button>
         </div>
       </div>
     </div>
@@ -464,10 +465,10 @@ export function PokeSendModal({
     setBusy(true);
     try {
       await api(`/poke/${target.id}`, "POST", {
-        message: msg.trim() || "Hey! Check Tiscord.",
+        message: msg.trim() || uiText("Hey! Check Tiscord."),
         guild_id: target.guildId ?? undefined,
       });
-      toast(`Poked ${target.username}`);
+      toast(uiText("Poked {0}", { 0: target.username }));
       onClose();
     } catch (e) {
       toast((e as Error).message, "error");
@@ -477,21 +478,21 @@ export function PokeSendModal({
   }
 
   return (
-    <Modal open={!!target} onClose={onClose} title={target ? `Poke ${target.username}` : "Poke"} size="sm">
+    <Modal open={!!target} onClose={onClose} title={target ? uiText("Poke {0}", { 0: target.username }) : uiText("Poke")} size="sm">
       <form className="modal-stack" onSubmit={(e) => { e.preventDefault(); void sendPoke(); }}>
-        <p className="ui-dialog-desc">Send an instant attention alert and chime to {target?.username}.</p>
+        <p className="ui-dialog-desc">{uiText("Send an instant attention alert and chime to")} {target?.username}.</p>
         <Input
-          aria-label="Poke message"
-          placeholder="Hey! Jump into voice?"
+          aria-label={uiText("Poke message")}
+          placeholder={uiText("Hey! Jump into voice?")}
           maxLength={140}
           value={msg}
           onValueChange={setMsg}
           autoFocus
         />
         <div className="ui-dialog-actions">
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="ghost" onClick={onClose}>{uiText("Cancel")}</Button>
           <Button type="submit" variant="primary" loading={busy} icon={<BellRing size={14} strokeWidth={1.8} />}>
-            Send Poke
+            {uiText("Send Poke")}
           </Button>
         </div>
       </form>
@@ -516,7 +517,7 @@ export function ChannelPasswordModal({
   }, [channel]);
 
   return (
-    <Modal open={!!channel} onClose={onClose} title={channel ? `Join ${channel.name}` : "Channel Password"} size="sm">
+    <Modal open={!!channel} onClose={onClose} title={channel ? uiText("Join {0}", { 0: channel.name }) : uiText("Channel Password")} size="sm">
       <form
         className="modal-stack"
         onSubmit={(e) => {
@@ -526,19 +527,19 @@ export function ChannelPasswordModal({
           onClose();
         }}
       >
-        <p className="ui-dialog-desc">This voice channel is protected by a password.</p>
+        <p className="ui-dialog-desc">{uiText("This voice channel is protected by a password.")}</p>
         <Input
           type="password"
-          aria-label="Channel password"
-          placeholder="Enter channel password"
+          aria-label={uiText("Channel password")}
+          placeholder={uiText("Enter channel password")}
           value={pw}
           onValueChange={setPw}
           autoFocus
         />
         <div className="ui-dialog-actions">
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="ghost" onClick={onClose}>{uiText("Cancel")}</Button>
           <Button type="submit" variant="primary" disabled={!pw.trim()} icon={<Lock size={14} />}>
-            Join Voice
+            {uiText("Join Voice")}
           </Button>
         </div>
       </form>

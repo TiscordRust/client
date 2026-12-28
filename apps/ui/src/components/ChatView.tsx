@@ -1,3 +1,5 @@
+import { AttachmentPlayer } from "./AttachmentPlayer";
+import { recordRecentEmoji } from "../lib/emojiHelper";
 import { scrollBehavior } from "../lib/motion";
 import {
   AlertTriangle,
@@ -71,7 +73,7 @@ import {
   e2eeManager,
   useE2ee,
 } from "../lib/crypto/e2eeManager";
-import { t as translate, useLocale } from "../lib/i18n";
+import { t as uiText, useLocale } from "../lib/i18n";
 import { on, send as sendWs } from "../lib/events";
 import { InternalLinkCard } from "./InternalLinkCard";
 import { copyInternalLink, parseInternalLink, profileLink, serverLink } from "../lib/internalLinks";
@@ -87,7 +89,7 @@ import { PinsDrawer } from "./ChatPanels";
 import { type CtxItem, openContextMenu } from "./ContextMenu";
 import { ChatAudio, VoiceRecorder } from "./ChatAudio";
 import { EmojiPicker, ReactionIcon } from "./EmojiPicker";
-import { ActionButton, Button, Spinner } from "./ui";
+import { ActionButton, Button, ConfirmDialog, Spinner } from "./ui";
 
 const QUICK_EMOJIS = ["👍", "❤️", "😂", "🔥", "🎉", "👀", "😮", "😢", "🙏", "💯"];
 
@@ -421,7 +423,7 @@ function AttachmentView({
       a.download = effectiveName;
       a.click();
     } catch {
-      toast("Failed to download or decrypt file", "error");
+      toast(uiText("Failed to download or decrypt file"), "error");
     }
   }
 
@@ -447,9 +449,9 @@ function AttachmentView({
 
   if (loadFailed) return (
     <div className="att-file" role="status">
-      <span>Could not load attachment</span>
-      <Button size="sm" onClick={() => setLoadFailed(false)}>Retry</Button>
-      <Button size="sm" onClick={() => download()}>Download</Button>
+      <span>{uiText("Could not load attachment")}</span>
+      <Button size="sm" onClick={() => setLoadFailed(false)}>{uiText("Retry")}</Button>
+      <Button size="sm" onClick={() => download()}>{uiText("Download")}</Button>
     </div>
   );
 
@@ -467,7 +469,7 @@ function AttachmentView({
             ...ratioStyle,
             ...(thumbUrl && !url ? { backgroundImage: `url(${thumbUrl})`, backgroundSize: "cover" } : {}),
           }}
-          title={!revealed ? "Reveal spoiler" : `View ${effectiveName}`}
+          data-tooltip={!revealed ? uiText("Reveal spoiler") : uiText("View {0}", { 0: effectiveName })}
           onClick={() => void handleImageClick()}
         >
           {url ? (
@@ -475,12 +477,12 @@ function AttachmentView({
           ) : thumbUrl ? (
             <img className="att-img att-thumbhash" src={thumbUrl} alt="" aria-hidden="true" />
           ) : (
-            <div className="att-loading" role="status" aria-label={"Loading " + effectiveName}><Spinner /></div>
+            <div className="att-loading" role="status" aria-label={uiText("Loading ") + effectiveName}><Spinner /></div>
           )}
           {!revealed && (
             <span className="att-spoiler-badge">
               <Eye size={13} strokeWidth={2} />
-              <span>SPOILER</span>
+              <span>{uiText("SPOILER")}</span>
             </span>
           )}
         </button>
@@ -494,20 +496,20 @@ function AttachmentView({
         {!revealed ? (
           <button type="button" className="att-video-spoiler" onClick={() => setRevealed(true)}>
             <Film size={20} strokeWidth={1.8} />
-            <span>SPOILER · {effectiveName}</span>
-            <small>Click to reveal video</small>
+            <span>{uiText("SPOILER ·")} {effectiveName}</span>
+            <small>{uiText("Click to reveal video")}</small>
           </button>
         ) : url ? (
-          <video className="att-video" src={url} controls preload="metadata" />
+          <AttachmentPlayer key={url} src={url} video />
         ) : (
-          <div className="att-loading" role="status" aria-label={"Loading " + effectiveName}><Spinner /></div>
+          <div className="att-loading" role="status" aria-label={uiText("Loading ") + effectiveName}><Spinner /></div>
         )}
       </div>
     );
   }
 
   if (kind === "audio") {
-    if (!revealed) return <Button size="sm" onClick={() => setRevealed(true)}>Reveal audio spoiler</Button>;
+    if (!revealed) return <Button size="sm" onClick={() => setRevealed(true)}>{uiText("Reveal audio spoiler")}</Button>;
     return url ? <ChatAudio key={url} url={url} name={effectiveName} size={formatBytes(effectiveSize)} download={download} />
       : <div className="att-loading"><Spinner /></div>;
   }
@@ -516,18 +518,18 @@ function AttachmentView({
     <div className="att-file">
       {fileIconFor(effectiveName, effectiveMime)}
       <div className="att-meta">
-        <b>{isSpoiler && !revealed ? "Spoiler Attachment" : effectiveName}</b>
+        <b>{isSpoiler && !revealed ? uiText("Spoiler Attachment") : effectiveName}</b>
         <small>
           {formatBytes(effectiveSize)}
-          {isSpoiler ? " · Spoiler" : ""}
+          {isSpoiler ? uiText(" · Spoiler") : ""}
         </small>
       </div>
       {isSpoiler && !revealed ? (
         <Button size="sm" variant="secondary" icon={<Eye size={14} />} onClick={() => setRevealed(true)}>
-          Reveal
+          {uiText("Reveal")}
         </Button>
       ) : (
-        <Button size="sm" variant="ghost" icon={<Download size={15} strokeWidth={1.8} />} aria-label={`Download ${effectiveName}`} onClick={() => download()} />
+        <Button size="sm" variant="ghost" icon={<Download size={15} strokeWidth={1.8} />} aria-label={uiText("Download {0}", { 0: effectiveName })} onClick={() => download()} />
       )}
     </div>
   );
@@ -724,6 +726,7 @@ function Conversation({
     if (draft) drafts.set(draftId, draft);
     else drafts.delete(draftId);
   }, [draft, draftId, drafts]);
+  const [gifBatch, setGifBatch] = useState<File[] | null>(null);
   const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
   const [replyingTo, setReplyingTo] = useState<TimelineMsg | null>(null);
   const [picker, setPicker] = useState<{ id: string | null; anchor: HTMLElement } | null>(null);
@@ -943,7 +946,7 @@ function Conversation({
       }
       search.current(q)
         .then((res) => { if (live) { setSearchResults(res); setSearching(false); } })
-        .catch(e => { if (live) { setSearching(false); setSearchResults(null); toast(e.message || "Search failed", "error"); } });
+        .catch(e => { if (live) { setSearching(false); setSearchResults(null); toast(e.message || uiText("Search failed"), "error"); } });
     }, 220);
     return () => { live = false; window.clearTimeout(t); };
   }, [searchable, searchOpen, searchTerm]);
@@ -1041,13 +1044,13 @@ function Conversation({
         return;
       }
       if (!loadNearby) {
-        toast("Message is outside the currently loaded page — load older messages to view it");
+        toast(uiText("Message is outside the currently loaded page — load older messages to view it"));
         return;
       }
       void loadNearby(id)
         .then((slice) => {
           if (!slice.some((x) => x.id === id)) {
-            toast("Referenced message could not be found", "error");
+            toast(uiText("Referenced message could not be found"), "error");
             return;
           }
           stick.current = false;
@@ -1063,7 +1066,7 @@ function Conversation({
           }, 45);
         })
         .catch(() => {
-          toast("Referenced message is no longer available", "error");
+          toast(uiText("Referenced message is no longer available"), "error");
         });
     },
     [loadNearby],
@@ -1105,7 +1108,7 @@ function Conversation({
     });
   }
 
-  function handleFiles(input: FileList | File[] | undefined | null) {
+  function handleFiles(input: FileList | File[] | undefined | null, allowGif = false) {
     if (!input) return;
     const list = Array.from(input);
     if (list.length === 0) return;
@@ -1113,20 +1116,24 @@ function Conversation({
     const valid: File[] = [];
     for (const file of list) {
       if (file.size > maxSourceSize) {
-        toast(`"${file.name}" exceeds the ${maxUploadMb ?? 50} MiB per-file limit`, "error");
+        toast(uiText("\"{0}\" exceeds the {1} MiB per-file limit", { 0: file.name, 1: maxUploadMb ?? 50 }), "error");
         continue;
       }
-      if (file.type === "image/gif" && !window.confirm("GIF files keep their original metadata, which may contain personal information. Share this GIF?")) continue;
       valid.push(file);
     }
     if (valid.length === 0) return;
 
-    const slots = MAX_ATTACHMENTS - pendingFiles.length;
-    if (slots <= 0) {
-      toast(`You can attach up to ${MAX_ATTACHMENTS} files per message`, "error");
+    if (!allowGif && valid.some(file => file.type === "image/gif")) {
+      if (fileRef.current) fileRef.current.value = "";
+      setGifBatch(valid);
       return;
     }
-    if (valid.length > slots) toast(`Attached the first ${slots} file(s) (max ${MAX_ATTACHMENTS} per message)`);
+    const slots = MAX_ATTACHMENTS - pendingFiles.length;
+    if (slots <= 0) {
+      toast(uiText("You can attach up to {0} files per message", { 0: MAX_ATTACHMENTS }), "error");
+      return;
+    }
+    if (valid.length > slots) toast(uiText("Attached the first {0} file(s) (max {1} per message)", { 0: slots, 1: MAX_ATTACHMENTS }));
     const added = valid.slice(0, slots).map(file => {
       const previewUrl = URL.createObjectURL(file);
       previews.current.add(previewUrl);
@@ -1147,7 +1154,7 @@ function Conversation({
       }
       dismissOptimistic(nonce);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "Failed to send message";
+      const msg = e instanceof Error ? e.message : uiText("Failed to send message");
       setOptimistic((prev) => markOptimisticFailed(prev, nonce, msg));
     }
   }
@@ -1173,12 +1180,12 @@ function Conversation({
     }
     const content = normalizeLinksInText(draft.trim());
     if (draftSize.over) {
-      toast("Shorten the message before sending", "error");
+      toast(uiText("Shorten the message before sending"), "error");
       return;
     }
     const staged = pendingFiles;
     if (staged.some(item => item.file.size > maxSourceSize)) {
-      toast(`Remove attachments above the ${maxUploadMb ?? 50} MiB per-file limit`, "error");
+      toast(uiText("Remove attachments above the {0} MiB per-file limit", { 0: maxUploadMb ?? 50 }), "error");
       return;
     }
     const replyId = replyingTo?.id;
@@ -1214,7 +1221,7 @@ function Conversation({
         if (encryptUploads) {
           const enc = await e2eeManager.encryptFileForUpload(item.file, item.spoiler);
           if (enc.encryptedFile.size > maxFileSize) {
-            throw new Error(`"${item.file.name}" exceeds the ${maxUploadMb ?? 50} MiB limit after encryption`);
+            throw new Error(uiText("\"{0}\" exceeds the {1} MiB limit after encryption", { 0: item.file.name, 1: maxUploadMb ?? 50 }));
           }
           fileToUpload = enc.encryptedFile;
           encMeta = enc.meta;
@@ -1250,7 +1257,7 @@ function Conversation({
       if (composerRef.current?.value === draft) composerRef.current.style.height = "";
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") {
-        toast("Upload cancelled");
+        toast(uiText("Upload cancelled"));
       } else {
         toast((e as Error).message, "error");
       }
@@ -1269,8 +1276,8 @@ function Conversation({
     const id = editingId;
     try {
       const original = messages.find((m) => m.id === id);
-      if (!original || original.decryptError) throw new Error("Cannot edit an unavailable message");
-      if (encryptUploads && !original.encrypted) throw Error("Messages sent before encryption are read-only.");
+      if (!original || original.decryptError) throw new Error(uiText("Cannot edit an unavailable message"));
+      if (encryptUploads && !original.encrypted) throw Error(uiText("Messages sent before encryption are read-only."));
       await onEdit(id, content, !!original.encrypted);
       setEditingId(current => current === id ? null : current);
     } catch (e) {
@@ -1294,10 +1301,11 @@ function Conversation({
   function triggerReact(msgId: string, emoji: string) {
     setPicker(null);
     void onReact(msgId, emoji).then(({ added, count }) => {
+      if (added && !emoji.startsWith("custom:")) recordRecentEmoji(emoji);
       const event = { messageId: msgId, emoji, userId: selfId, added, count };
       setMessages(prev => prev.map(m => m.id === msgId
         ? { ...m, reactions: applyReactionEvent(m.reactions, event, selfId) } : m));
-    }).catch(e => toast(e instanceof Error ? e.message : "Could not update reaction", "error"));
+    }).catch(e => toast(e instanceof Error ? e.message : uiText("Could not update reaction"), "error"));
   }
 
   const nicknames = useMemo(() => new Map(mentionUsers.map(m => [m.id, m.nickname])), [mentionUsers]);
@@ -1339,20 +1347,20 @@ function Conversation({
             <input
               ref={searchInputRef}
               className="search-input"
-              aria-label="Search messages"
-              placeholder="Search messages in this conversation…"
+              aria-label={uiText("Search messages")}
+              placeholder={uiText("Search messages in this conversation…")}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
             {searching && <Spinner size={14} />}
-            <button type="button" className="ui-close" aria-label="Close search" onClick={() => onSetSearchOpen(false)}>
+            <button type="button" className="ui-close" aria-label={uiText("Close search")} onClick={() => onSetSearchOpen(false)}>
               <X size={15} strokeWidth={2} />
             </button>
           </div>
           {searchResults !== null && (
             <div className="search-results">
               {searchResults.length === 0 ? (
-                <div className="search-empty">No matching messages found.</div>
+                <div className="search-empty">{uiText("No matching messages found.")}</div>
               ) : (
                 searchResults.map((r) => (
                   <button
@@ -1389,7 +1397,7 @@ function Conversation({
       >
         {unreadAnchor.firstUnreadId && (
           <div className="unread-jump-bar" role="status">
-            <span>New unread messages</span>
+            <span>{uiText("New unread messages")}</span>
             <div className="unread-jump-actions">
               <Button
                 size="sm"
@@ -1398,10 +1406,10 @@ function Conversation({
                   if (unreadAnchor.firstUnreadId) jumpToMessage(unreadAnchor.firstUnreadId);
                 }}
               >
-                {translate("chat.jumpToUnread")}
+                {uiText("chat.jumpToUnread")}
               </Button>
               <Button size="sm" variant="ghost" onClick={markReadLatest}>
-                Mark as read
+                {uiText("Mark as read")}
               </Button>
             </div>
           </div>
@@ -1409,11 +1417,11 @@ function Conversation({
         {hasMore && (
           <div className="load-older">
             <Button size="sm" loading={loadingOlder} onClick={() => void loadOlder()}>
-              Load older messages
+              {uiText("Load older messages")}
             </Button>
           </div>
         )}
-        {loading && messages.length === 0 && <div className="empty-state timeline-loading" role="status" aria-label="Loading messages"><Spinner size={24} /></div>}
+        {loading && messages.length === 0 && <div className="empty-state timeline-loading" role="status" aria-label={uiText("Loading messages")}><Spinner size={24} /></div>}
         {!loading && messages.length === 0 && (
           <div className="empty-state">
             {emptyIcon}
@@ -1443,8 +1451,8 @@ function Conversation({
             <div key={m.id} className={messages.length > 120 ? "timeline-row" : undefined}>
               {newDay && <div className="day"><span>{day}</span></div>}
               {unreadAnchor.firstUnreadId === m.id && (
-                <div className="unread-divider" role="separator" aria-label="New messages">
-                  <span>{translate("chat.newDivider")}</span>
+                <div className="unread-divider" role="separator" aria-label={uiText("New messages")}>
+                  <span>{uiText("chat.newDivider")}</span>
                 </div>
               )}
               <div
@@ -1462,78 +1470,78 @@ function Conversation({
                     { kind: "emojis", emojis: QUICK_EMOJIS.slice(0, 6), onPick: (em) => triggerReact(m.id, em) },
                     "separator",
                     {
-                      label: "Reply",
+                      label: uiText("Reply"),
                       icon: <Reply size={14} strokeWidth={1.8} />,
                       onSelect: () => { setReplyingTo(m); composerRef.current?.focus(); },
                     },
                     ...(onOpenThread
                       ? [{
-                          label: m.threadId ? "Open Thread" : "Start Thread",
+                          label: m.threadId ? uiText("Open Thread") : uiText("Start Thread"),
                           icon: <MessageSquareText size={14} strokeWidth={1.8} />,
                           onSelect: () => onOpenThread(m.id),
                         }]
                       : []),
                     ...(onPin && canModerate
                       ? [{
-                          label: m.pinnedAt ? "Unpin Message" : "Pin Message",
+                          label: m.pinnedAt ? uiText("Unpin Message") : uiText("Pin Message"),
                           icon: <Pin size={14} strokeWidth={1.8} />,
                           onSelect: () => void onPin(m.id, !m.pinnedAt).catch((err) => toast((err as Error).message, "error")),
                         }]
                       : []),
                     ...(sel
                       ? [{
-                          label: "Copy Selection",
+                          label: uiText("Copy Selection"),
                           icon: <Copy size={14} strokeWidth={1.8} />,
-                          onSelect: () => { void navigator.clipboard?.writeText(sel); toast("Copied selection"); },
+                          onSelect: () => { void navigator.clipboard?.writeText(sel); toast(uiText("Copied selection")); },
                         }]
                       : []),
                     ...(m.content
                       ? [{
-                          label: "Copy Message Text",
+                          label: uiText("Copy Message Text"),
                           icon: <Copy size={14} strokeWidth={1.8} />,
-                          onSelect: () => { void navigator.clipboard?.writeText(m.content); toast("Message copied"); },
+                          onSelect: () => { void navigator.clipboard?.writeText(m.content); toast(uiText("Message copied")); },
                         }]
                       : []),
                     ...(uploadScope === "channel" && pinsGuildId ? [{
-                      label: "Copy Message Link",
+                      label: uiText("Copy Message Link"),
                       icon: <ExternalLink size={14} />,
                       onSelect: () => void copyInternalLink(serverLink(pinsGuildId, pinsNodeId, uploadScopeId, m.id)),
                     }] : []),
                     ...(anchorEl?.href
                       ? [
                           {
-                            label: "Open Link",
+                            label: uiText("Open Link"),
                             icon: <ExternalLink size={14} strokeWidth={1.8} />,
                             onSelect: () => anchorEl.click(),
                           },
                           {
-                            label: "Copy Link",
+                            label: uiText("Copy Link"),
                             icon: <Copy size={14} strokeWidth={1.8} />,
-                            onSelect: () => { void navigator.clipboard?.writeText(anchorEl.href); toast("Link copied"); },
+                            onSelect: () => { void navigator.clipboard?.writeText(anchorEl.href); toast(uiText("Link copied")); },
                           },
                         ]
                       : []),
                     ...(!m.webhookId ? [{
-                      label: "Copy Profile Link",
+                      label: uiText("Copy Profile Link"),
                       icon: <Copy size={14} />,
                       onSelect: () => void copyInternalLink(profileLink(m.authorId, pinsNodeId)),
                     }] : []),
                     {
-                      label: `View ${m.author}'s Profile`,
+                      label: uiText("View {0}'s Profile", { 0: m.author }),
                       icon: <UserIcon size={14} strokeWidth={1.8} />,
                       onSelect: () => onOpenProfile(m.authorId, m.author, { x: e.clientX, y: e.clientY }),
                     },
                     "separator",
                     ...(mine
                       ? [{
-                          label: "Edit Message",
+                          label: uiText("Edit Message"),
                           icon: <Pencil size={14} strokeWidth={1.8} />,
                           onSelect: () => { setEditingId(m.id); setEditDraft(m.content); },
                         }]
                       : []),
                     ...(canDelete
                       ? [{
-                          label: "Delete Message",
+                          label: uiText("Delete Message"),
                           icon: <Trash2 size={14} strokeWidth={1.8} />,
                           destructive: true,
                           onSelect: () => void onDelete(m.id).catch((err) => toast((err as Error).message, "error")),
@@ -1549,7 +1557,7 @@ function Conversation({
                   <button
                     type="button"
                     className="avatar-btn"
-                    aria-label={`View ${m.author}'s profile`}
+                    aria-label={uiText("View {0}'s profile", { 0: m.author })}
                     onClick={(e) => {
                       if (m.webhookId) return;
                       const r = e.currentTarget.getBoundingClientRect();
@@ -1590,16 +1598,16 @@ function Conversation({
                         {(!m.webhookId && !m.authorIsBot && nicknames.get(m.authorId)) || m.author}
                       </button>
                       {m.webhookId ? (
-                        <span className="bot-tag webhook" title="Incoming Channel Webhook">WEBHOOK</span>
+                        <span className="bot-tag webhook" data-tooltip={uiText("Incoming Channel Webhook")}>{uiText("WEBHOOK")}</span>
                       ) : m.authorIsBot ? (
-                        <span className="bot-tag" title="Verified Bot Account">BOT</span>
+                        <span className="bot-tag" data-tooltip={uiText("Verified Bot Account")}>{uiText("BOT")}</span>
                       ) : null}
                       <time>{timeOf(m.createdAt)}</time>
-                      {m.editedAt && <span className="edited">(edited)</span>}
+                      {m.editedAt && <span className="edited">{uiText("(edited)")}</span>}
                       {m.pinnedAt && (
-                        <span className="pinned-tag" title="Pinned message">
+                        <span className="pinned-tag" data-tooltip={uiText("Pinned message")}>
                           <Pin size={11} strokeWidth={2} />
-                          <span>Pinned</span>
+                          <span>{uiText("Pinned")}</span>
                         </span>
                       )}
                     </div>
@@ -1610,7 +1618,7 @@ function Conversation({
                         className="edit-input"
                         value={editDraft}
                         users={mentionUsers}
-                        aria-label="Edit message"
+                        aria-label={uiText("Edit message")}
                         aria-invalid={editSize.over}
                         rows={2}
                         autoFocus
@@ -1623,8 +1631,8 @@ function Conversation({
                       />
                       <div className="edit-actions">
                         <MessageCount count={editSize} />
-                        <Button size="sm" variant="primary" disabled={!editDraft.trim() || editSize.over} icon={<Check size={14} />} onClick={() => saveEdit()}>Save</Button>
-                        <Button size="sm" variant="ghost" icon={<X size={14} />} onClick={() => setEditingId(null)}>Cancel</Button>
+                        <Button size="sm" variant="primary" disabled={!editDraft.trim() || editSize.over} icon={<Check size={14} />} onClick={() => saveEdit()}>{uiText("Save")}</Button>
+                        <Button size="sm" variant="ghost" icon={<X size={14} />} onClick={() => setEditingId(null)}>{uiText("Cancel")}</Button>
                       </div>
                     </div>
                   ) : (
@@ -1632,7 +1640,7 @@ function Conversation({
                       {m.decryptError ? (
                         <div className="e2ee-locked-msg">
                           <Lock size={13} strokeWidth={2} />
-                          <span>{m.decryptError}</span>
+                          <span>{uiText(m.decryptError)}</span>
                         </div>
                       ) : m.content ? (
                         <RichMessage
@@ -1675,8 +1683,8 @@ function Conversation({
                           <button
                             type="button"
                             className="reaction-pill add"
-                            aria-label="Add reaction"
-                            title="Add reaction"
+                            aria-label={uiText("Add reaction")}
+                            data-tooltip={uiText("Add reaction")}
                             onClick={e => togglePicker(m.id, e.currentTarget)}
                           >
                             <SmilePlus size={13} strokeWidth={1.8} />
@@ -1688,8 +1696,8 @@ function Conversation({
                           <MessageSquareText size={13} strokeWidth={2} />
                           <span>
                             {m.threadCount && m.threadCount > 0
-                              ? `${m.threadCount} ${m.threadCount === 1 ? "reply" : "replies"} in Thread`
-                              : "View Thread"}
+                              ? uiText("{0} {1} in Thread", { 0: m.threadCount, 1: uiText(m.threadCount === 1 ? "reply" : "replies") })
+                              : uiText("View Thread")}
                           </span>
                         </button>
                       )}
@@ -1702,8 +1710,8 @@ function Conversation({
                     <button
                       type="button"
                       className="msg-act"
-                      aria-label="Add reaction"
-                      title="React"
+                      aria-label={uiText("Add reaction")}
+                      data-tooltip={uiText("React")}
                       onClick={e => togglePicker(m.id, e.currentTarget)}
                     >
                       <SmilePlus size={14} strokeWidth={1.8} />
@@ -1711,8 +1719,8 @@ function Conversation({
                     <button
                       type="button"
                       className="msg-act"
-                      aria-label="Reply to message"
-                      title="Reply"
+                      aria-label={uiText("Reply to message")}
+                      data-tooltip={uiText("Reply")}
                       onClick={() => {
                         setReplyingTo(m);
                         composerRef.current?.focus();
@@ -1724,8 +1732,8 @@ function Conversation({
                       <button
                         type="button"
                         className="msg-act"
-                        aria-label={m.threadId ? "Open thread" : "Start thread"}
-                        title={m.threadId ? "Open thread" : "Start thread"}
+                        aria-label={m.threadId ? uiText("Open thread") : uiText("Start thread")}
+                        data-tooltip={m.threadId ? uiText("Open thread") : uiText("Start thread")}
                         onClick={() => onOpenThread(m.id)}
                       >
                         <MessageSquareText size={14} strokeWidth={1.8} />
@@ -1735,8 +1743,8 @@ function Conversation({
                       <ActionButton
                         type="button"
                         className="msg-act"
-                        aria-label={m.pinnedAt ? "Unpin message" : "Pin message"}
-                        title={m.pinnedAt ? "Unpin" : "Pin"}
+                        aria-label={m.pinnedAt ? uiText("Unpin message") : uiText("Pin message")}
+                        data-tooltip={m.pinnedAt ? uiText("Unpin") : uiText("Pin")}
                         onClick={() => onPin(m.id, !m.pinnedAt).catch((e) => toast((e as Error).message, "error"))}
                       >
                         <Pin size={14} strokeWidth={1.8} />
@@ -1746,8 +1754,8 @@ function Conversation({
                       <button
                         type="button"
                         className="msg-act"
-                        aria-label="Edit message"
-                        title="Edit"
+                        aria-label={uiText("Edit message")}
+                        data-tooltip={uiText("Edit")}
                         onClick={() => { setEditingId(m.id); setEditDraft(m.content); }}
                       >
                         <Pencil size={14} strokeWidth={1.8} />
@@ -1757,15 +1765,15 @@ function Conversation({
                       <ActionButton
                         type="button"
                         className="msg-act danger"
-                        aria-label="Delete message"
-                        title="Delete"
+                        aria-label={uiText("Delete message")}
+                        data-tooltip={uiText("Delete")}
                         onClick={() => onDelete(m.id).catch((e) => toast((e as Error).message, "error"))}
                       >
                         <Trash2 size={14} strokeWidth={1.8} />
                       </ActionButton>
                     )}
                     {picker && pickerMsgId === m.id && (
-                      <AnchoredPopup anchor={picker.anchor} className="emoji-pop-rich" label="Pick reaction" dismiss={() => setPicker(null)}>
+                      <AnchoredPopup anchor={picker.anchor} className="emoji-pop-rich" label={uiText("Pick reaction")} dismiss={() => setPicker(null)}>
                         <EmojiPicker
                           guildEmojis={guildEmojis}
                           mode="reaction"
@@ -1799,17 +1807,17 @@ function Conversation({
                 )}
                 <div className="meta">
                   <span className="author">{selfName}</span>
-                  <time>{isFailed ? "Failed to send" : "Sending…"}</time>
+                  <time>{isFailed ? uiText("Failed to send") : uiText("Sending…")}</time>
                 </div>
                 <div className="text" dir="auto">{o.content}</div>
                 {isFailed && (
                   <div className="msg-optimistic-actions">
-                    <small className="msg-optimistic-err">{o.error || "Could not deliver message"}</small>
+                    <small className="msg-optimistic-err">{(o.error && uiText(o.error)) || uiText("Could not deliver message")}</small>
                     <Button size="sm" variant="secondary" onClick={() => retryOptimistic(o)}>
-                      {translate("chat.retry")}
+                      {uiText("chat.retry")}
                     </Button>
                     <Button size="sm" variant="ghost" onClick={() => dismissOptimistic(o.clientNonce)}>
-                      Dismiss
+                      {uiText("Dismiss")}
                     </Button>
                   </div>
                 )}
@@ -1822,19 +1830,27 @@ function Conversation({
 
       {detachedSlice && (
         <div className="detached-history-bar">
-          <span>Viewing older message history</span>
+          <span>{uiText("Viewing older message history")}</span>
           <Button size="sm" variant="primary" onClick={() => returnToLatest()}>
-            Jump to Present
+            {uiText("Jump to Present")}
           </Button>
         </div>
       )}
 
       {typingList.length > 0 && (
         <div className="typing-bar" aria-live="polite">
-          {typingList.length === 1 ? `${typingList[0]} is typing…` : `${typingList.slice(0, 3).join(", ")} are typing…`}
+          {typingList.length === 1 ? uiText("{name} is typing…", { name: typingList[0] }) : uiText("{names} are typing…", { names: typingList.slice(0, 3).join(", ") })}
         </div>
       )}
 
+      {gifBatch && <ConfirmDialog open title={uiText("Share GIF files?")}
+        description={uiText("GIF files keep their original metadata, which may contain personal information.")}
+        onClose={() => setGifBatch(null)}
+        actions={<>
+          <Button onClick={() => setGifBatch(null)}>{uiText("Cancel")}</Button>
+          <Button variant="primary" onClick={() => { setGifBatch(null); handleFiles(gifBatch, true); }}>{uiText("Attach files")}</Button>
+        </>}
+      />}
       {pendingFiles.length > 0 && (
         <div className="att-preview-tray">
           {pendingFiles.map((item) => (
@@ -1843,8 +1859,8 @@ function Conversation({
                 <button
                   type="button"
                   className={"att-preview-action" + (item.spoiler ? " active" : "")}
-                  aria-label={item.spoiler ? "Remove spoiler tag" : "Mark as spoiler"}
-                  title={item.spoiler ? "Spoiler enabled (click to disable)" : "Mark as Spoiler"}
+                  aria-label={item.spoiler ? uiText("Remove spoiler tag") : uiText("Mark as spoiler")}
+                  data-tooltip={item.spoiler ? uiText("Spoiler enabled (click to disable)") : uiText("Mark as Spoiler")}
                   disabled={sending}
                   onClick={() => togglePendingSpoiler(item.id)}
                 >
@@ -1853,8 +1869,8 @@ function Conversation({
                 <button
                   type="button"
                   className="att-preview-remove"
-                  aria-label="Remove attachment"
-                  title="Remove attachment"
+                  aria-label={uiText("Remove attachment")}
+                  data-tooltip={uiText("Remove attachment")}
                   disabled={sending}
                   onClick={() => removePendingFile(item.id)}
                 >
@@ -1865,19 +1881,19 @@ function Conversation({
               {item.kind === "image" ? (
                 <div className={"att-preview-media" + (item.spoiler ? " spoiler" : "")}>
                   <img src={item.previewUrl} alt={item.file.name} />
-                  {item.spoiler && <span className="att-spoiler-pill">SPOILER</span>}
+                  {item.spoiler && <span className="att-spoiler-pill">{uiText("SPOILER")}</span>}
                   {sending && <div className="att-preview-busy"><Spinner size={20} /></div>}
                 </div>
               ) : item.kind === "video" ? (
                 <div className={"att-preview-media" + (item.spoiler ? " spoiler" : "")}>
                   <video src={item.previewUrl} muted preload="metadata" />
-                  {item.spoiler && <span className="att-spoiler-pill">SPOILER</span>}
+                  {item.spoiler && <span className="att-spoiler-pill">{uiText("SPOILER")}</span>}
                   {sending && <div className="att-preview-busy"><Spinner size={20} /></div>}
                 </div>
               ) : item.kind === "audio" ? (
                 <div className="att-preview-audio">
                   <Music size={20} strokeWidth={1.8} />
-                  <audio src={item.previewUrl} controls preload="metadata" />
+                  <AttachmentPlayer src={item.previewUrl} />
                 </div>
               ) : (
                 <div className="att-preview-icon">
@@ -1886,12 +1902,12 @@ function Conversation({
               )}
 
               <div className="att-preview-caption">
-                <b title={item.file.name}>{item.file.name}</b>
+                <b data-tooltip={item.file.name}>{item.file.name}</b>
                 <small>
                   {sending
-                    ? (item.id in uploadProgress ? `Uploading ${uploadProgress[item.id]}%` : pendingFiles.indexOf(item) < uploadedCount ? "Uploaded" : "Queued…")
+                    ? (item.id in uploadProgress ? uiText("Uploading {0}%", { 0: uploadProgress[item.id] }) : pendingFiles.indexOf(item) < uploadedCount ? uiText("Uploaded") : uiText("Queued…"))
                     : formatBytes(item.file.size)}
-                  {item.spoiler ? " · Spoiler" : ""}
+                  {item.spoiler ? uiText(" · Spoiler") : ""}
                 </small>
                 {sending && item.id in uploadProgress && (
                   <div className="att-progress-row">
@@ -1901,10 +1917,10 @@ function Conversation({
                     <button
                       type="button"
                       className="att-cancel-upload"
-                      aria-label={translate("chat.uploadCancel")}
+                      aria-label={uiText("chat.uploadCancel")}
                       onClick={() => activeUploadCancel.current?.()}
                     >
-                      {translate("chat.uploadCancel")}
+                      {uiText("chat.uploadCancel")}
                     </button>
                   </div>
                 )}
@@ -1915,11 +1931,11 @@ function Conversation({
             <button
               type="button"
               className="att-preview-add"
-              title={`Add another file (${pendingFiles.length}/${MAX_ATTACHMENTS})`}
+              data-tooltip={`${uiText("Add another file")} (${pendingFiles.length}/${MAX_ATTACHMENTS})`}
               onClick={() => fileRef.current?.click()}
             >
               <Plus size={20} strokeWidth={2} />
-              <span>Add file</span>
+              <span>{uiText("Add file")}</span>
               <small>{pendingFiles.length}/{MAX_ATTACHMENTS}</small>
             </button>
           )}
@@ -1928,7 +1944,7 @@ function Conversation({
 
       <div className="composer-wrap">
         {activeMention && (
-          <div className="mention-pop" role="listbox" aria-label="Mention user">
+          <div className="mention-pop" role="listbox" aria-label={uiText("Mention user")}>
             {activeMention.items.map((u, idx) => (
               <button
                 key={u.id}
@@ -1952,25 +1968,33 @@ function Conversation({
           <div className="reply-bar">
             <Reply size={14} strokeWidth={2} />
             <span>
-              Replying to <b>{replyingTo.author}</b>
+              {uiText("Replying to")} <b>{replyingTo.author}</b>
             </span>
-            <small dir="auto">{replyingTo.content || "[Attachment]"}</small>
-            <button type="button" className="ui-close" aria-label="Cancel reply" onClick={() => setReplyingTo(null)}>
+            <small dir="auto">{replyingTo.content || "[" + uiText("Attachment") + "]"}</small>
+            <button type="button" className="ui-close" aria-label={uiText("Cancel reply")} onClick={() => setReplyingTo(null)}>
               <X size={14} strokeWidth={2} />
             </button>
           </div>
         )}
 
         {composerEmojiOpen && (
-          <AnchoredPopup anchor={picker.anchor} className="composer-emoji-pop" label="Insert emoji" dismiss={() => setPicker(null)}>
+          <AnchoredPopup anchor={picker.anchor} className="composer-emoji-pop" label={uiText("Insert emoji")} dismiss={() => setPicker(null)}>
             <EmojiPicker
               guildEmojis={guildEmojis}
               guildStickers={guildStickers}
               mode="text"
               onPick={(txt) => {
-                setDraft((d) => d + txt);
+                if (!txt.startsWith(":")) recordRecentEmoji(txt);
+                const start = composerRef.current?.selectionStart ?? draft.length;
+                const end = composerRef.current?.selectionEnd ?? start;
+                const cursor = start + txt.length;
+                setDraft(draft.slice(0, start) + txt + draft.slice(end));
+                setMentionCursor(cursor);
                 setPicker(null);
-                composerRef.current?.focus();
+                requestAnimationFrame(() => {
+                  composerRef.current?.focus();
+                  composerRef.current?.setSelectionRange(cursor, cursor);
+                });
               }}
               onPickSticker={(st) => {
                 setPicker(null);
@@ -1990,8 +2014,10 @@ function Conversation({
             variant="ghost"
             disabled={sending}
             icon={<Paperclip size={17} strokeWidth={1.8} />}
-            aria-label="Attach files"
-            title={`Attach up to ${MAX_ATTACHMENTS} files${maxUploadMb ? `, ${maxUploadMb} MiB each` : ""}, or paste images`}
+            aria-label={uiText("Attach files")}
+            data-tooltip={uiText("Attach up to {count} files{limit}, or paste images", {
+              count: MAX_ATTACHMENTS, limit: maxUploadMb ? uiText(", {size} MiB each", { size: maxUploadMb }) : "",
+            })}
             onClick={() => fileRef.current?.click()}
           />
           <VoiceRecorder key={threadKey} onFile={file => handleFiles([file])}
@@ -2046,8 +2072,8 @@ function Conversation({
             size="sm"
             variant={composerEmojiOpen ? "secondary" : "ghost"}
             icon={<Smile size={17} strokeWidth={1.8} />}
-            aria-label="Insert emoji"
-            title="Emoji picker"
+            aria-label={uiText("Insert emoji")}
+            data-tooltip={uiText("Emoji picker")}
             onClick={e => togglePicker(null, e.currentTarget)}
           />
           <Button
@@ -2056,25 +2082,25 @@ function Conversation({
             variant="primary"
             loading={sending}
             icon={<SendHorizontal size={16} strokeWidth={1.8} />}
-            aria-label="Send message"
+            aria-label={uiText("Send message")}
             disabled={draftSize.over || (!draft.trim() && pendingFiles.length === 0)}
           />
         </form>
         <div className="composer-limits" id="composer-limits">
-          <span>{pendingFiles.length}/{MAX_ATTACHMENTS} files{maxUploadMb ? ` · ${maxUploadMb} MiB each` : ""}</span>
+          <span>{pendingFiles.length}/{MAX_ATTACHMENTS} {uiText("files")}{maxUploadMb ? uiText(" · {0} MiB each", { 0: maxUploadMb }) : ""}</span>
           <MessageCount count={draftSize} />
         </div>
         {slowmodeSecs && slowmodeSecs > 0 ? (
           <div className="slowmode-hint">
             <Clock size={12} strokeWidth={2} />
             <span>
-              Slowmode enabled — 1 message every{" "}
+              {uiText("Slowmode enabled — 1 message every")}{" "}
               {slowmodeSecs >= 3600
-                ? `${Math.round(slowmodeSecs / 3600)}h`
+                ? uiText("{0}h", { 0: Math.round(slowmodeSecs / 3600) })
                 : slowmodeSecs >= 60
-                  ? `${Math.round(slowmodeSecs / 60)}m`
-                  : `${slowmodeSecs}s`}
-              {canModerate ? " (Moderators bypass)" : ""}
+                  ? uiText("{0}m", { 0: Math.round(slowmodeSecs / 60) })
+                  : uiText("{0}s", { 0: slowmodeSecs })}
+              {canModerate ? uiText(" (Moderators bypass)") : ""}
             </span>
           </div>
         ) : null}
@@ -2088,9 +2114,9 @@ function Conversation({
               <div className="lightbox-actions">
                 <a className="ui-btn ui-btn-secondary ui-btn-sm" href={lightbox.src} download={lightbox.filename}>
                   <Download size={14} strokeWidth={1.8} />
-                  <span>Download</span>
+                  <span>{uiText("Download")}</span>
                 </a>
-                <button type="button" className="ui-close" aria-label="Close" onClick={() => setLightbox(null)}>
+                <button type="button" className="ui-close" aria-label={uiText("Close")} onClick={() => setLightbox(null)}>
                   <X size={16} strokeWidth={2} />
                 </button>
               </div>
@@ -2154,7 +2180,7 @@ async function decodeChannelMsg(
   const enc = (m.encryption_version ?? 0) > 0 || isEncryptedGuild;
   if (m.legacy_plaintext && !m.encryption_version) return base;
   if (!enc) return base;
-  if (!nodeId || !m.encryption_version) return { ...base, content: "", attachments: [], attachment: null, replyTo: null, encrypted: true, decryptError: "Unverified plaintext in encrypted channel" };
+  if (!nodeId || !m.encryption_version) return { ...base, content: "", attachments: [], attachment: null, replyTo: null, encrypted: true, decryptError: uiText("Unverified plaintext in encrypted channel") };
   const res = await e2eeManager.decryptMessageContent(nodeId, m.channel_id, m.id, m.content, m.author_id, m.sender_device_id, m.e2ee_epoch, "text", guildId);
   const resolvedReply = m.reply_to
     ? {
@@ -2193,7 +2219,7 @@ async function decodeDmMsg(m: DmMessage, nodeId: string | null, groupId: string)
   const base = fromDmMsg(m);
   if (m.legacy_plaintext && !m.encryption_version) return base;
   if (!m.encryption_version) return { ...base, content: "[Unencrypted] " + base.content };
-  if (!nodeId) return { ...base, content: "", encrypted: true, decryptError: "Account unavailable" };
+  if (!nodeId) return { ...base, content: "", encrypted: true, decryptError: uiText("Account unavailable") };
   const res = await e2eeManager.decryptMessageContent(nodeId, groupId, m.id, m.content, m.sender_id, m.sender_device_id, m.e2ee_epoch, "dm");
   const resolvedReply = m.reply_to
     ? {
@@ -2273,7 +2299,7 @@ export function ChatView({
   const sendBlockedReason = downgradeAlert
     ? downgradeAlert
     : enc && groupState?.pendingAdmission
-      ? "Your device is waiting for admin key approval before sending messages in this encrypted server."
+      ? uiText("Your device is waiting for admin key approval before sending messages in this encrypted server.")
       : null;
 
   const topBanner = downgradeAlert ? (
@@ -2282,14 +2308,14 @@ export function ChatView({
       <span>{downgradeAlert}</span>
       {onOpenSecurity && (
         <div className="e2ee-banner-actions">
-          <Button size="sm" variant="danger" onClick={onOpenSecurity}>Inspect Security</Button>
+          <Button size="sm" variant="danger" onClick={onOpenSecurity}>{uiText("Inspect Security")}</Button>
         </div>
       )}
     </div>
   ) : groupState?.pendingAdmission ? (
     <div className="e2ee-banner warn">
       <AlertTriangle size={15} strokeWidth={2} />
-      <span>Waiting for an admin to approve this device.</span>
+      <span>{uiText("Waiting for an admin to approve this device.")}</span>
     </div>
   ) : null;
 
@@ -2298,9 +2324,9 @@ export function ChatView({
       threadKey={`ch:${effectiveNodeId}:${channel.id}`}
       uploadScope="channel"
       uploadScopeId={channel.id}
-      placeholder={translate("chat.placeholder", { channel: channel.name })}
-      emptyTitle={`Welcome to #${channel.name}`}
-      emptySubtitle="This is the start of the channel. Say hi, drag a file, or paste a screenshot."
+      placeholder={uiText("chat.placeholder", { channel: channel.name })}
+      emptyTitle={uiText("Welcome to #{channel}", {channel: channel.name})}
+      emptySubtitle={uiText("This is the start of the channel. Say hi, drag a file, or paste a screenshot.")}
       emptyIcon={<Hash size={36} strokeWidth={1.5} />}
       selfId={selfId}
       selfName={selfName}
@@ -2467,9 +2493,9 @@ export function DmView({
       threadKey={`dm:${nodeId}:${peer.id}`}
       uploadScope={isSaved ? "saved" : "dm"}
       uploadScopeId={peer.id}
-      placeholder={isSaved ? "Write a note…" : "Message @" + peer.username}
-      emptyTitle={isSaved ? "Saved Messages" : "Chat with " + peer.username}
-      emptySubtitle={isSaved ? "Save notes and files here." : "Send a message to start the conversation."}
+      placeholder={isSaved ? uiText("Write a note…") : uiText("Message @{name}", { name: peer.username })}
+      emptyTitle={isSaved ? uiText("Saved Messages") : uiText("Chat with {name}", { name: peer.username })}
+      emptySubtitle={isSaved ? uiText("Save notes and files here.") : uiText("Send a message to start the conversation.")}
       emptyIcon={isSaved ? <Bookmark size={36} strokeWidth={1.5} /> : <MessageSquare size={36} strokeWidth={1.5} />}
       selfId={selfId}
       selfName={selfName}
@@ -2530,7 +2556,7 @@ export function DmView({
             sender_device_id: wrapped.sender_device_id,
           });
         }
-        throw Error("Messages sent before encryption are read-only.");
+        throw Error(uiText("Messages sent before encryption are read-only."));
       }}
       onDelete={(id) => api(`/dms/${peer.id}/messages/${id}`, "DELETE")}
       onReact={(id, emoji) => api(`/dms/${peer.id}/messages/${id}/reactions`, "PUT", { emoji })}
@@ -2588,7 +2614,7 @@ async function decodeGroupMsg(
   const enc = (m.encryption_version ?? 0) > 0 || isEncryptedGroup;
   if (m.legacy_plaintext && !m.encryption_version) return base;
   if (!enc) return base;
-  if (!nodeId || !m.encryption_version) return { ...base, content: "", attachments: [], attachment: null, replyTo: null, encrypted: true, decryptError: "Unverified plaintext in encrypted group" };
+  if (!nodeId || !m.encryption_version) return { ...base, content: "", attachments: [], attachment: null, replyTo: null, encrypted: true, decryptError: uiText("Unverified plaintext in encrypted group") };
   const res = await e2eeManager.decryptMessageContent(nodeId, e2eeGroupId, m.id, m.content, m.author_id, m.sender_device_id, m.e2ee_epoch, "dm");
   const resolvedReply = m.reply_to
     ? {
@@ -2656,9 +2682,9 @@ export function GroupDmView({
       threadKey={`gdm:${nodeId}:${group.id}`}
       uploadScope="group"
       uploadScopeId={group.id}
-      placeholder={`Message ${group.name}`}
+      placeholder={uiText("Message {name}", { name: group.name })}
       emptyTitle={group.name}
-      emptySubtitle={`Group conversation with ${group.members.map((m) => m.username).join(", ")}.`}
+      emptySubtitle={uiText("Group conversation with {members}.", { members: group.members.map(m => m.username).join(", ") })}
       emptyIcon={<MessageSquare size={36} strokeWidth={1.5} />}
       selfId={selfId}
       selfName={selfName}

@@ -1,3 +1,4 @@
+import { t as uiText } from "../lib/i18n";
 import { RotateCcw, RotateCw, ZoomIn, ZoomOut } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -174,7 +175,7 @@ export function AvatarCropModal({
     <Modal
       open={!!file && !!imgUrl}
       onClose={onClose}
-      title={title ?? (isWide ? "Adjust & Crop Banner" : "Adjust & Crop Avatar")}
+      title={title ?? (isWide ? uiText("Adjust & Crop Banner") : uiText("Adjust & Crop Avatar"))}
       size={isWide ? "md" : "sm"}
     >
       <div className="crop-body">
@@ -198,12 +199,12 @@ export function AvatarCropModal({
           />
         </div>
 
-        <p className="crop-hint">Drag to reposition · Scroll or slide to zoom</p>
+        <p className="crop-hint">{uiText("Drag to reposition · Scroll or slide to zoom")}</p>
 
         <div className="crop-zoom">
           <ZoomOut size={15} strokeWidth={1.8} />
           <Slider
-            aria-label="Image zoom"
+            aria-label={uiText("Image zoom")}
             min={100}
             max={350}
             value={Math.round(zoom * 100)}
@@ -219,7 +220,7 @@ export function AvatarCropModal({
             icon={<RotateCw size={14} strokeWidth={1.8} />}
             onClick={() => setRotation((r) => (r + 90) % 360)}
           >
-            Rotate 90°
+            {uiText("Rotate 90°")}
           </Button>
           <Button
             size="sm"
@@ -227,14 +228,14 @@ export function AvatarCropModal({
             icon={<RotateCcw size={14} strokeWidth={1.8} />}
             onClick={() => { setZoom(1); setRotation(0); setOffset({ x: 0, y: 0 }); }}
           >
-            Reset
+            {uiText("Reset")}
           </Button>
         </div>
 
         <div className="ui-dialog-actions">
-          <Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button variant="ghost" disabled={busy} onClick={onClose}>{uiText("Cancel")}</Button>
           <Button variant="primary" loading={busy} disabled={!imgEl} onClick={exportCropped}>
-            {saveLabel ?? (isWide ? "Save Banner" : "Save Avatar")}
+            {saveLabel ?? (isWide ? uiText("Save Banner") : uiText("Save Avatar"))}
           </Button>
         </div>
       </div>

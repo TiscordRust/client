@@ -1,3 +1,4 @@
+import { t as localize } from "./i18n";
 import { tauri } from "./session";
 import type { StreamShareOptions } from "./streams";
 
@@ -170,7 +171,7 @@ export class NativeScreen {
     context.fillStyle = "#ffca62";
     context.font = "600 14px sans-serif";
     context.textAlign = "center";
-    context.fillText("Host has control", width / scale / 2, 33);
+    context.fillText(localize("Host has control"), width / scale / 2, 33);
     if (point) {
       context.translate(point[0] * width / scale, point[1] * height / scale);
       const arrow = new Path2D("M0 0 L21 14 L12 15 L16 24 L11 26 L7 17 L0 23 Z");

@@ -1,3 +1,4 @@
+import { t as localize } from "./i18n";
 // Synchronized client-side Music Player engine (Muse + JMusicBot + MusicBot architecture).
 // Clock-syncs HTMLAudioElement to the server's authoritative `music.state` WebSocket broadcast,
 // applies local per-user volume + mute, and supports Muse-style auto-ducking when peers speak.
@@ -275,7 +276,7 @@ export function sourceLabel(source: MusicSource | string): string {
     case "spotify":
       return "Spotify → YT";
     case "url":
-      return "Direct URL";
+      return localize("Direct URL");
     default:
       return "YouTube";
   }

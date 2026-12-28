@@ -1,3 +1,4 @@
+import { t as localize } from "./i18n";
 import { openValidatedLink } from "./links";
 import { getServer, isDesktop } from "./session";
 import { toast } from "./toast";
@@ -69,6 +70,6 @@ export function notifyWebRtcUnavailable(nodeId?: string | null): void {
   toast(
     message,
     "error",
-    isDesktop && url ? { label: "Open in Browser", onClick: () => void openValidatedLink(url) } : undefined,
+    isDesktop && url ? { label: localize("Open in Browser"), onClick: () => void openValidatedLink(url) } : undefined,
   );
 }

@@ -1,148 +1,34 @@
-// Categorized, searchable Emoji & Sticker Picker supporting Unicode categories, Custom Server Emojis, and Server Stickers.
-import { Search, Sticker } from "lucide-react";
+import { Apple, Car, Clock3, Flag, Hand, Heart, Lightbulb, PawPrint, Search, Smile, Sticker, Volleyball, X } from "lucide-react";
 import { useMemo, useState } from "react";
-
 import { emojiUrl, type GuildEmoji, type GuildSticker, stickerUrl } from "../lib/api";
+import { SKIN_TONES, suggestedEmojis } from "../lib/emojiHelper";
+import { useLocale } from "../lib/i18n";
+import data from "../lib/emojiData.json";
 
-interface EmojiEntry {
-  char: string;
-  kw: string;
-}
-
-const CATEGORIES: { id: string; label: string; icon: string; items: EmojiEntry[] }[] = [
-  {
-    id: "smileys",
-    label: "Smileys",
-    icon: "😀",
-    items: [
-      { char: "😀", kw: "grin happy smile" },
-      { char: "😂", kw: "laugh lol joy tears" },
-      { char: "🤣", kw: "rofl laugh floor" },
-      { char: "😊", kw: "blush smile cute" },
-      { char: "😍", kw: "love heart eyes" },
-      { char: "🥰", kw: "love adore hearts" },
-      { char: "😎", kw: "cool sunglasses" },
-      { char: "🤩", kw: "star struck wow" },
-      { char: "🤔", kw: "think hmm" },
-      { char: "😮", kw: "wow surprised omg" },
-      { char: "🤯", kw: "mind blown explode" },
-      { char: "😴", kw: "sleep tired zzz" },
-      { char: "🥳", kw: "party celebrate" },
-      { char: "😏", kw: "smirk" },
-      { char: "😅", kw: "sweat nervous laugh" },
-      { char: "😭", kw: "cry sob sad" },
-      { char: "😢", kw: "sad tear" },
-      { char: "😡", kw: "angry mad rage" },
-      { char: "🤬", kw: "curse angry" },
-      { char: "😱", kw: "scream shock fear" },
-      { char: "🥶", kw: "cold freeze" },
-      { char: "🥵", kw: "hot heat" },
-      { char: "🤡", kw: "clown" },
-      { char: "💀", kw: "skull dead rip" },
-    ],
-  },
-  {
-    id: "gestures",
-    label: "Gestures",
-    icon: "👍",
-    items: [
-      { char: "👍", kw: "thumbs up ok yes like" },
-      { char: "👎", kw: "thumbs down no dislike" },
-      { char: "👏", kw: "clap applause bravo" },
-      { char: "🙌", kw: "hands up hooray" },
-      { char: "🙏", kw: "pray please thanks" },
-      { char: "🤝", kw: "handshake deal gg" },
-      { char: "💪", kw: "muscle strong flex" },
-      { char: "✌️", kw: "peace victory gg" },
-      { char: "🤞", kw: "fingers crossed luck" },
-      { char: "👌", kw: "ok perfect nice" },
-      { char: "🫡", kw: "salute respect" },
-      { char: "👋", kw: "wave hello bye" },
-      { char: "👀", kw: "eyes look watch" },
-      { char: "🧠", kw: "brain smart iq" },
-      { char: "🫶", kw: "heart hands love" },
-      { char: "🫵", kw: "point you" },
-    ],
-  },
-  {
-    id: "gaming",
-    label: "Gaming & Fun",
-    icon: "🎮",
-    items: [
-      { char: "🎮", kw: "game controller gaming" },
-      { char: "🏆", kw: "trophy win champion" },
-      { char: "🥇", kw: "gold first medal" },
-      { char: "🎯", kw: "target bullseye aim" },
-      { char: "🔥", kw: "fire lit hot flame" },
-      { char: "⚡", kw: "lightning fast zap" },
-      { char: "💥", kw: "boom explosion" },
-      { char: "🎉", kw: "party confetti tada" },
-      { char: "🚀", kw: "rocket launch moon" },
-      { char: "💎", kw: "diamond gem" },
-      { char: "👑", kw: "crown king queen" },
-      { char: "⚔️", kw: "swords fight battle" },
-      { char: "🛡️", kw: "shield defend tank" },
-      { char: "💣", kw: "bomb" },
-      { char: "🎲", kw: "dice rng luck" },
-      { char: "🎵", kw: "music note" },
-      { char: "🎧", kw: "headphones voice" },
-      { char: "🎤", kw: "mic voice" },
-    ],
-  },
-  {
-    id: "symbols",
-    label: "Hearts & Symbols",
-    icon: "❤️",
-    items: [
-      { char: "❤️", kw: "heart love red" },
-      { char: "🧡", kw: "orange heart" },
-      { char: "💛", kw: "yellow heart" },
-      { char: "💚", kw: "green heart" },
-      { char: "💙", kw: "blue heart" },
-      { char: "💜", kw: "purple heart" },
-      { char: "💔", kw: "broken heart" },
-      { char: "💯", kw: "100 hundred perfect" },
-      { char: "✅", kw: "check yes done" },
-      { char: "❌", kw: "cross no wrong" },
-      { char: "⚠️", kw: "warning alert" },
-      { char: "❓", kw: "question what" },
-      { char: "❗", kw: "exclamation alert" },
-      { char: "⭐", kw: "star favorite" },
-      { char: "✨", kw: "sparkles magic" },
-      { char: "🔔", kw: "bell notify poke" },
-    ],
-  },
-  {
-    id: "objects",
-    label: "Objects & Food",
-    icon: "☕",
-    items: [
-      { char: "☕", kw: "coffee cafe" },
-      { char: "🍕", kw: "pizza food" },
-      { char: "🍔", kw: "burger food" },
-      { char: "🍿", kw: "popcorn movie drama" },
-      { char: "🍺", kw: "beer cheers" },
-      { char: "🎂", kw: "cake birthday" },
-      { char: "💻", kw: "laptop code dev" },
-      { char: "🖥️", kw: "desktop pc monitor" },
-      { char: "📱", kw: "phone mobile" },
-      { char: "🔒", kw: "lock private password" },
-      { char: "📌", kw: "pin" },
-      { char: "📎", kw: "paperclip attach" },
-      { char: "🗑️", kw: "trash delete" },
-      { char: "⏱️", kw: "timer clock" },
-      { char: "🌙", kw: "moon night idle" },
-      { char: "☀️", kw: "sun day light" },
-    ],
-  },
-];
+const categories = [
+  ["Smileys & Emotion", "شکلک‌ها و احساسات", Smile],
+  ["People & Body", "افراد و حرکات", Hand],
+  ["Animals & Nature", "حیوانات و طبیعت", PawPrint],
+  ["Food & Drink", "خوراکی‌ها و نوشیدنی‌ها", Apple],
+  ["Activities", "فعالیت‌ها", Volleyball],
+  ["Travel & Places", "سفر و مکان‌ها", Car],
+  ["Objects", "اشیا", Lightbulb],
+  ["Symbols", "نمادها", Heart],
+  ["Flags", "پرچم‌ها", Flag],
+] as const;
+const normalize = (s: string) => s.toLowerCase().replaceAll("ي","ی").replaceAll("ك","ک").replace(/[\u200c\ufe0f_]/g,"");
+const entries = data.map(([group, char, en, fa, tags, ...tones]) => ({
+  group, char, tones, en, fa: fa || en, keywords: normalize([en, fa, tags, char].join(" ")),
+}));
+const byChar = new Map(entries.flatMap(e => [e.char, ...e.tones].map(char => [normalize(char), { ...e, char }] as const)));
+const toneKey = "tiscord.emoji.tone";
 
 /** Renders either a Unicode emoji or a custom server reaction (`custom:<id>:<name>`). */
 export function ReactionIcon({ emoji }: { emoji: string }) {
   if (emoji.startsWith("custom:")) {
     const [, id, name] = emoji.split(":");
     if (id && name) {
-      return <img className="rx-custom-img" src={emojiUrl(id)} alt={`:${name}:`} title={`:${name}:`} />;
+      return <img className="rx-custom-img" src={emojiUrl(id)} alt={`:${name}:`} data-tooltip={`:${name}:`} />;
     }
   }
   return <span className="rx-emoji">{emoji}</span>;
@@ -163,9 +49,23 @@ export function EmojiPicker({
   onPickSticker?: (sticker: GuildSticker) => void;
 }) {
   const showStickers = mode === "text" && guildStickers.length > 0 && !!onPickSticker;
+  const [tonesOpen, setTonesOpen] = useState(false);
+  const [tone, setTone] = useState(() => {
+    try { return Math.max(0, SKIN_TONES.findIndex(t => t === localStorage.getItem(toneKey))); }
+    catch { return 0; }
+  });
   const [query, setQuery] = useState("");
-  const [cat, setCat] = useState<string>(guildEmojis.length > 0 ? "server" : "smileys");
+  const fa = useLocale() === "fa";
+  const recent = useMemo(() => suggestedEmojis().map(c => byChar.get(normalize(c))).filter(e => !!e), []);
+  const [cat, setCat] = useState<string>(recent.length ? "recent" : categories[0][0]);
+  const serverLabel = fa ? "ایموجی‌های سرور" : "Server Emojis";
+  const stickerLabel = fa ? "استیکرهای سرور" : "Server Stickers";
+  const historyLabel = fa ? "اخیر و پراستفاده" : "Recent & Frequent";
+  const category = categories.find(c => c[0] === cat);
+  const searchLabel = fa ? (showStickers ? "جست‌وجوی ایموجی و استیکر" : "جست‌وجوی ایموجی") :
+    (showStickers ? "Search emojis & stickers" : "Search emojis");
 
+  const toneLabel = fa ? "رنگ پوست" : "Skin tone";
   const q = query.trim().toLowerCase();
 
   const filteredCustom = useMemo(() => {
@@ -183,10 +83,19 @@ export function EmojiPicker({
 
   const filteredUnicode = useMemo(() => {
     if (q) {
-      return CATEGORIES.flatMap((c) => c.items).filter((e) => e.kw.includes(q) || e.char.includes(q));
+      const term = normalize(q);
+      const exact = byChar.get(term);
+      return exact ? [exact] : entries.filter(e => e.keywords.includes(term));
     }
-    return (CATEGORIES.find((c) => c.id === cat) ?? CATEGORIES[0]).items;
+    return entries.filter(e => e.group === (cat === "recent" ? categories[0][0] : cat));
   }, [cat, q]);
+
+  function renderCell(e: typeof entries[number], keepTone = false) {
+    const char = keepTone ? e.char : e.tones[tone - 1] ?? e.char;
+    return <button key={char} type="button" className="ep-cell"
+      aria-label={fa ? e.fa : e.en} data-tooltip={fa ? e.fa : e.en}
+      onClick={() => onPick(char)}>{char}</button>;
+  }
 
   return (
     <div className="emoji-picker" onClick={(e) => e.stopPropagation()}>
@@ -194,60 +103,35 @@ export function EmojiPicker({
         <Search size={13} strokeWidth={2} />
         <input
           type="text"
-          placeholder={showStickers ? "Search emojis & stickers…" : "Search emojis…"}
+          aria-label={searchLabel} placeholder={searchLabel} dir={query ? "auto" : undefined}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           autoFocus
         />
+        {query && <button type="button" className="ep-tab" aria-label={fa ? "پاک کردن" : "Clear"} onClick={() => setQuery("")}><X size={15}/></button>}
+        <button type="button" className="ep-tab ep-tone" aria-expanded={tonesOpen}
+          aria-label={toneLabel} data-tooltip={toneLabel} onClick={() => setTonesOpen(!tonesOpen)}>👋{SKIN_TONES[tone]}</button>
       </div>
+      {tonesOpen && <div className="ep-tones">
+        {SKIN_TONES.map((t, i) => <button key={t} type="button" className="ep-cell" aria-pressed={tone === i}
+          onClick={() => {
+            setTone(i);
+            setTonesOpen(false);
+            try { localStorage.setItem(toneKey, t); } catch { /* session only */ }
+          }}>👋{t}</button>)}
+      </div>}
 
-      {!q && (
-        <div className="ep-tabs">
-          {guildEmojis.length > 0 && (
-            <button
-              type="button"
-              className={"ep-tab" + (cat === "server" ? " active" : "")}
-              title="Server Emojis"
-              onClick={() => setCat("server")}
-            >
-              <img className="ep-tab-img" src={emojiUrl(guildEmojis[0].id)} alt="" />
-            </button>
-          )}
-          {showStickers && (
-            <button
-              type="button"
-              className={"ep-tab" + (cat === "stickers" ? " active" : "")}
-              title="Server Stickers"
-              onClick={() => setCat("stickers")}
-            >
-              <Sticker size={15} strokeWidth={1.9} />
-            </button>
-          )}
-          {CATEGORIES.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              className={"ep-tab" + (cat === c.id ? " active" : "")}
-              title={c.label}
-              onClick={() => setCat(c.id)}
-            >
-              {c.icon}
-            </button>
-          ))}
-        </div>
-      )}
-
-      <div className="ep-grid-wrap">
+      <div className="ep-grid-wrap" key={q || cat}>
         {(q || cat === "stickers") && filteredStickers.length > 0 && onPickSticker && (
           <div className="ep-sec">
-            <div className="ep-sec-title">Server Stickers</div>
+            <div className="ep-sec-title">{stickerLabel}</div>
             <div className="ep-sticker-grid">
               {filteredStickers.map((st) => (
                 <button
                   key={st.id}
                   type="button"
                   className="ep-sticker-cell"
-                  title={st.description ? `${st.name} — ${st.description}` : st.name}
+                  data-tooltip={st.description ? `${st.name} — ${st.description}` : st.name}
                   onClick={() => onPickSticker(st)}
                 >
                   <img src={stickerUrl(st.id)} alt={st.name} />
@@ -260,14 +144,14 @@ export function EmojiPicker({
 
         {(q || cat === "server") && filteredCustom.length > 0 && (
           <div className="ep-sec">
-            <div className="ep-sec-title">Server Emojis</div>
+            <div className="ep-sec-title">{serverLabel}</div>
             <div className="ep-grid">
               {filteredCustom.map((e) => (
                 <button
                   key={e.id}
                   type="button"
                   className="ep-cell"
-                  title={`:${e.name}:`}
+                  data-tooltip={`:${e.name}:`}
                   onClick={() => onPick(mode === "reaction" ? `custom:${e.id}:${e.name}` : `:${e.name}: `)}
                 >
                   <img className="ep-custom-img" src={emojiUrl(e.id)} alt={`:${e.name}:`} />
@@ -277,28 +161,52 @@ export function EmojiPicker({
           </div>
         )}
 
+        {!q && cat === "recent" && <div className="ep-sec">
+          <div className="ep-sec-title">{historyLabel}</div>
+          <div className="ep-grid">{recent.map(e => renderCell(e, true))}</div>
+        </div>}
         {(q || (cat !== "server" && cat !== "stickers")) && (
           <div className="ep-sec">
-            {!q && <div className="ep-sec-title">{(CATEGORIES.find((c) => c.id === cat) ?? CATEGORIES[0]).label}</div>}
-            <div className="ep-grid">
-              {filteredUnicode.map((e, i) => (
-                <button
-                  key={`${e.char}-${i}`}
-                  type="button"
-                  className="ep-cell"
-                  title={e.kw}
-                  onClick={() => onPick(e.char)}
-                >
-                  {e.char}
-                </button>
-              ))}
-            </div>
+            {!q && <div className="ep-sec-title">{(category ?? categories[0])[fa ? 1 : 0]}</div>}
+            <div className="ep-grid">{filteredUnicode.map(e => renderCell(e, !!q && byChar.has(normalize(q))))}</div>
             {q && filteredUnicode.length === 0 && filteredCustom.length === 0 && filteredStickers.length === 0 && (
-              <p className="ep-empty">No results match "{query}".</p>
+              <p className="ep-empty">{fa ? "نتیجه‌ای پیدا نشد" : "No results found"}</p>
             )}
           </div>
         )}
       </div>
+      {!q && (
+        <div className="ep-tabs">
+          {!!recent.length && <button type="button" className="ep-tab" aria-pressed={cat === "recent"}
+            aria-label={historyLabel} data-tooltip={historyLabel} onClick={() => setCat("recent")}><Clock3 size={17}/></button>}
+          {categories.map(([id, label, Icon]) => (
+            <button key={id} type="button" className="ep-tab" aria-pressed={cat === id}
+              aria-label={fa ? label : id} data-tooltip={fa ? label : id} onClick={() => setCat(id)}>
+              <Icon size={17} strokeWidth={1.8}/>
+            </button>
+          ))}
+          {guildEmojis.length > 0 && (
+            <button
+              type="button"
+              className={"ep-tab" + (cat === "server" ? " active" : "")}
+              aria-label={serverLabel} data-tooltip={serverLabel}
+              onClick={() => setCat("server")}
+            >
+              <img className="ep-tab-img" src={emojiUrl(guildEmojis[0].id)} alt="" />
+            </button>
+          )}
+          {showStickers && (
+            <button
+              type="button"
+              className={"ep-tab" + (cat === "stickers" ? " active" : "")}
+              aria-label={stickerLabel} data-tooltip={stickerLabel}
+              onClick={() => setCat("stickers")}
+            >
+              <Sticker size={15} strokeWidth={1.9} />
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

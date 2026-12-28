@@ -1,3 +1,6 @@
+import { t as localize } from "./lib/i18n";
+import { installTooltips } from "./lib/tooltips";
+import { applyLocaleToDocument, getLocale } from "./lib/i18n";
 // Separate consent window. Keep this entry independent of chat, session and media engines.
 import "@fontsource-variable/inter";
 import "@fontsource-variable/vazirmatn";
@@ -8,6 +11,10 @@ import { SharePicker } from "./components/SharePicker";
 import type { ShareDisplay } from "./lib/nativeScreen";
 import type { StreamShareOptions } from "./lib/streams";
 import type { PreviewLayout } from "./lib/windowPreviews";
+
+applyLocaleToDocument(getLocale());
+document.title = localize("Share your screen");
+installTooltips();
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
 type Choices = [ShareDisplay[], boolean, boolean];
@@ -34,4 +41,4 @@ function Consent({ initial }: { initial: Choices }) {
 
 const root = createRoot(document.getElementById("root")!);
 void invoke<Choices>("screen_choices").then(initial => root.render(<Consent initial={initial} />))
-  .catch(() => root.render(<p role="alert">This picker is no longer active. Close it and try again.</p>));
+  .catch(() => root.render(<p role="alert">{localize("This picker is no longer active. Close it and try again.")}</p>));

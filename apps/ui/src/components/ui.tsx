@@ -1,3 +1,4 @@
+import { t as uiText } from "../lib/i18n";
 import { Check, ChevronDown, X } from "lucide-react";
 import {
   type ButtonHTMLAttributes,
@@ -31,7 +32,7 @@ function useButtonAction(onClick: NativeButton["onClick"]) {
     running.current = true;
     setPending(true);
     void Promise.resolve(result)
-      .catch(error => toast(error instanceof Error ? error.message : "Action failed", "error"))
+      .catch(error => toast(error instanceof Error ? error.message : uiText("Action failed"), "error"))
       .finally(() => {
         running.current = false;
         setPending(false);
@@ -203,7 +204,7 @@ export function Select({
   items,
   onValueChange,
   "aria-label": ariaLabel,
-  placeholder = "Select…",
+  placeholder = uiText("Select…"),
   disabled,
 }: {
   value: string;
@@ -241,7 +242,7 @@ export function Select({
     const flipped = spaceBelow < Math.min(180, estHeight) && spaceAbove > spaceBelow;
     const maxHeight = Math.max(0, Math.min(264, (flipped ? spaceAbove : spaceBelow) - 6));
     const width = Math.min(Math.max(rect.width, 160), window.innerWidth - pad * 2);
-    const left = Math.min(Math.max(pad, rect.left), Math.max(pad, window.innerWidth - width - pad));
+    const left = Math.min(Math.max(pad, getComputedStyle(el).direction === "rtl" ? rect.right - width : rect.left), Math.max(pad, window.innerWidth - width - pad));
     setCoords(
       flipped
         ? { left, bottom: window.innerHeight - rect.top + 6, width, maxHeight, flipped: true }
@@ -315,7 +316,7 @@ export function Select({
         type="button"
         role="combobox"
         aria-label={ariaLabel}
-        title={selected?.label ?? placeholder}
+        data-tooltip={selected?.label ?? placeholder}
         aria-haspopup="listbox"
         aria-expanded={open}
         disabled={disabled}
@@ -352,7 +353,7 @@ export function Select({
             }}
           >
             {items.length === 0 ? (
-              <div className="ui-select-empty">No options</div>
+              <div className="ui-select-empty">{uiText("No options")}</div>
             ) : (
               items.map((it, idx) => {
                 const isSelected = it.value === value;
@@ -422,9 +423,10 @@ export function Segmented({
           onKeyDown={(e) => {
             if (e.altKey || e.ctrlKey || e.metaKey) return;
             let next: number;
+            const step = getComputedStyle(e.currentTarget).direction === "rtl" ? -1 : 1;
             switch (e.key) {
-              case "ArrowLeft": next = (index + items.length - 1) % items.length; break;
-              case "ArrowRight": next = (index + 1) % items.length; break;
+              case "ArrowLeft": next = (index + items.length - step) % items.length; break;
+              case "ArrowRight": next = (index + items.length + step) % items.length; break;
               case "Home": next = 0; break;
               case "End": next = items.length - 1; break;
               default: return;
@@ -515,7 +517,7 @@ export function Modal({
           <div className="ui-modal-head">
             <h3>{title}</h3>
             {dismissible && (
-              <button type="button" className="ui-close" aria-label="Close" onClick={onClose}>
+              <button type="button" className="ui-close" aria-label={uiText("Close")} onClick={onClose}>
                 <X size={16} strokeWidth={2} />
               </button>
             )}

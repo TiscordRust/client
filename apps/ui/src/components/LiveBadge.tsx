@@ -1,3 +1,4 @@
+import { t as uiText } from "../lib/i18n";
 import type { LiveTarget } from "../lib/livePreview";
 import { LivePreviewBadge } from "./LivePreviewBadge";
 import { useState } from "react";
@@ -13,21 +14,21 @@ export function LiveBadge({ name, watching, onWatch, join, target }: {
   target?: LiveTarget;
 }) {
   const [open, setOpen] = useState(false);
-  if (!onWatch) return <span className="live-badge">LIVE</span>;
+  if (!onWatch) return <span className="live-badge">{uiText("LIVE")}</span>;
   if (target) return <LivePreviewBadge key={JSON.stringify(target)} target={target}
     name={name} onWatch={onWatch} watching={watching} join={join} />;
   return <span onClick={e => e.stopPropagation()}>
-    <button className="live-badge" type="button" aria-label={`Live stream by ${name}`} onClick={() => setOpen(true)}>LIVE</button>
-    {open && createPortal(<Modal open size="sm" title="Live screen share" onClose={() => setOpen(false)}>
+    <button className="live-badge" type="button" aria-label={uiText("Live stream by {0}", { 0: name })} onClick={() => setOpen(true)}>{uiText("LIVE")}</button>
+    {open && createPortal(<Modal open size="sm" title={uiText("Live screen share")} onClose={() => setOpen(false)}>
       <div className="modal-stack live-dialog">
-        <p><b>{name}</b> is sharing their screen.</p>
-        {join && <p className="set-hint">Watching will connect you to {join} and leave your current voice channel.</p>}
+        <p><b>{name}</b> {uiText("is sharing their screen.")}</p>
+        {join && <p className="set-hint">{uiText("Watching will connect you to")} {join} {uiText("and leave your current voice channel.")}</p>}
         <div className="ui-dialog-actions">
-          <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+          <Button variant="ghost" onClick={() => setOpen(false)}>{uiText("Cancel")}</Button>
           <Button variant="primary" icon={<Monitor size={16} />} onClick={() => {
             setOpen(false);
             onWatch(!watching);
-          }}>{watching ? "Stop watching" : "Watch"}</Button>
+          }}>{watching ? uiText("Stop watching") : uiText("Watch")}</Button>
         </div>
       </div>
     </Modal>, document.body)}

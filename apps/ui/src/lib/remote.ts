@@ -1,3 +1,4 @@
+import { t as localize } from "./i18n";
 // "Ask to Remote Desktop" client. The server enforces Close Friends + consent + token scope;
 // this file drives the sessions (LiveKit room, screen share, input channel).
 import { Room, RoomEvent, Track } from "livekit-client";
@@ -68,7 +69,7 @@ class RemoteEngine {
     onAnyNode("remote.denied", (d: { id?: string }) => {
       if (d?.id) this.pendingAccepted.delete(d.id);
       if (!d?.id || this.snap.outgoing?.id === d.id) {
-        this.set({ outgoing: null, notice: "Your remote request was declined" });
+        this.set({ outgoing: null, notice: localize("Your remote request was declined") });
       }
     });
     onAnyNode("remote.ended", (d: { id: string }) => {
@@ -78,7 +79,7 @@ class RemoteEngine {
         this.set({ incoming: this.incomingQueue.shift() ?? null });
       }
       if (this.snap.active?.id === d.id || this.snap.outgoing?.id === d.id) {
-        void this.teardown("The remote session ended");
+        void this.teardown(localize("The remote session ended"));
       }
     });
     // Panic hotkey from the desktop shell
@@ -264,7 +265,7 @@ class RemoteEngine {
       capture?.stop();
       if (granted) void tauri()?.core.invoke("remote_revoke");
       await this.remoteApi(inc.nodeId, `/remote/${inc.id}/respond`, "POST", { accept: false }).catch(() => {});
-      this.set({ notice: e instanceof Error ? e.message : "Could not answer the request" });
+      this.set({ notice: e instanceof Error ? e.message : localize("Could not answer the request") });
     }
   }
 
@@ -314,7 +315,7 @@ class RemoteEngine {
       });
       room.on(RoomEvent.ParticipantDisconnected, () => {
         if (this.room === room && this.snap.active?.id === id) {
-          void this.teardown("The remote session ended");
+          void this.teardown(localize("The remote session ended"));
         }
       });
       room.on(RoomEvent.TrackSubscribed, (track) => {
@@ -399,7 +400,7 @@ class RemoteEngine {
       localCapture?.stop();
       // Notify server/peer if startup failed (e.g. host cancelled screen picker) so peer doesn't hang.
       await this.remoteApi(nodeId, `/remote/${id}/end`, "POST").catch(() => {});
-      await this.teardown(e instanceof Error ? e.message : "Could not start the remote session");
+      await this.teardown(e instanceof Error ? e.message : localize("Could not start the remote session"));
     }
   }
 

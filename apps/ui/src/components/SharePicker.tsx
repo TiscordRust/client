@@ -1,3 +1,4 @@
+import { t as uiText } from "../lib/i18n";
 import { AppWindow, Check, Monitor, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { ShareDisplay } from "../lib/nativeScreen";
@@ -81,24 +82,24 @@ export function SharePicker({ changing, onClose, onStart, loadSources, previews,
   }
 
   return (
-    <Modal open onClose={onClose} title={changing ? "Change app or screen" : "Share your screen"} size="md">
+    <Modal open onClose={onClose} title={changing ? uiText("Change app or screen") : uiText("Share your screen")} size="md">
       <div className="modal-stack share-picker">
-        {changing && <div className="share-notice" role="status">Video and shared audio are paused. Cancel keeps them paused.</div>}
+        {changing && <div className="share-notice" role="status">{uiText("Video and shared audio are paused. Cancel keeps them paused.")}</div>}
         <div className="share-tabs">
           {!monitorOnly && <button type="button" aria-pressed={apps} onClick={() => { if (!apps) { choose(); setApps(true); } }}>
-            <AppWindow size={17} />Applications
+            <AppWindow size={17} />{uiText("Applications")}
             {items.some(d => d.id.startsWith("window:")) && <small className="share-count" aria-hidden="true">{items.filter(d => d.id.startsWith("window:")).length}</small>}
           </button>}
           <button type="button" aria-pressed={!apps} onClick={() => { if (apps) { choose(); setApps(false); } }}>
-            <Monitor size={17} />Screens
+            <Monitor size={17} />{uiText("Screens")}
           </button>
-          {loadSources && <button type="button" aria-label="Refresh sources" title="Refresh sources" disabled={loading}
+          {loadSources && <button type="button" aria-label={uiText("Refresh sources")} data-tooltip={uiText("Refresh sources")} disabled={loading}
             onClick={() => refresh(n => n + 1)}><RefreshCw size={15} /></button>}
         </div>
         <div className="share-sources" key={String(apps)} ref={grid} role="group"
-          aria-label={apps ? "Application windows" : "Entire screens"} aria-busy={loading}>
+          aria-label={apps ? uiText("Application windows") : uiText("Entire screens")} aria-busy={loading}>
           {sources.map(item => (
-            <button type="button" key={item.id} title={item.label} aria-pressed={chosen === item}
+            <button type="button" key={item.id} data-tooltip={item.label} aria-pressed={chosen === item}
               onClick={() => choose(item.id)}>
               <span className="share-thumbnail" data-window={apps ? item.id : undefined} aria-hidden="true"><Icon size={28} /></span>
               <span className="share-caption">
@@ -109,20 +110,20 @@ export function SharePicker({ changing, onClose, onStart, loadSources, previews,
             </button>
           ))}
           {!loading && system && <button type="button" className="share-system" aria-pressed={useSystem} onClick={() => choose("")}>
-            <Icon size={24} /><strong>Use system picker</strong>
-            <small>{apps ? "Choose a window or tab" : "Choose a display"}</small>
+            <Icon size={24} /><strong>{uiText("Use system picker")}</strong>
+            <small>{apps ? uiText("Choose a window or tab") : uiText("Choose a display")}</small>
           </button>}
-          {(loading || (!system && !sources.length)) && <div className="set-hint">{loading ? "Looking for sources…" : "No available displays. Refresh to try again."}</div>}
+          {(loading || (!system && !sources.length)) && <div className="set-hint">{loading ? uiText("Looking for sources…") : uiText("No available displays. Refresh to try again.")}</div>}
         </div>
-        <div className="set-hint" role={error || failed ? "alert" : undefined}>{error || (failed ? "Could not load sources. Refresh to try again."
-          : chosen ? apps ? "Only the selected window will be shown." : "Everything on this display will be visible, including notifications."
-          : useSystem ? "Confirm your selection in the system dialog that opens next."
-          : apps ? "Select an application window to share." : "Select an entire screen to share.")}</div>
+        <div className="set-hint" role={error || failed ? "alert" : undefined}>{(error && uiText(error)) || (failed ? uiText("Could not load sources. Refresh to try again.")
+          : chosen ? apps ? uiText("Only the selected window will be shown.") : uiText("Everything on this display will be visible, including notifications.")
+          : useSystem ? uiText("Confirm your selection in the system dialog that opens next.")
+          : apps ? uiText("Select an application window to share.") : uiText("Select an entire screen to share."))}</div>
         <div className="field">
-          <label>Resolution</label>
+          <label>{uiText("Resolution")}</label>
           <Segmented
             block
-            aria-label="Stream resolution"
+            aria-label={uiText("Stream resolution")}
             value={opts.resolution}
             onValueChange={(v) => setOpts((o) => ({ ...o, resolution: v as StreamShareOptions["resolution"] }))}
             items={[
@@ -134,36 +135,36 @@ export function SharePicker({ changing, onClose, onStart, loadSources, previews,
           />
         </div>
         <div className="field">
-          <label>Frame Rate</label>
+          <label>{uiText("Frame Rate")}</label>
           <Segmented
             block
-            aria-label="Stream frame rate"
+            aria-label={uiText("Stream frame rate")}
             value={String(opts.fps)}
             onValueChange={(v) => setOpts((o) => ({ ...o, fps: Number(v) as StreamShareOptions["fps"] }))}
             items={[
-              { value: "5", label: "5 FPS" },
-              { value: "15", label: "15 FPS" },
-              { value: "30", label: "30 FPS" },
-              { value: "60", label: "60 FPS" },
+              { value: "5", label: uiText("5 FPS") },
+              { value: "15", label: uiText("15 FPS") },
+              { value: "30", label: uiText("30 FPS") },
+              { value: "60", label: uiText("60 FPS") },
             ]}
           />
         </div>
         <div className="set-toggle">
           <div>
-            <div className="set-title">{chosen && apps ? "Share app audio" : "Share audio"}</div>
-            <div className="set-hint">{chosen ? !chosen.audio ? "Audio is unavailable for this source."
-              : apps ? "Includes sound from this app and its child processes." : "Includes other apps, excluding Tiscord."
-              : useSystem ? "Available sources depend on your system picker." : "Select a source to see its audio options."}</div>
+            <div className="set-title">{chosen && apps ? uiText("Share app audio") : uiText("Share audio")}</div>
+            <div className="set-hint">{chosen ? !chosen.audio ? uiText("Audio is unavailable for this source.")
+              : apps ? uiText("Includes sound from this app and its child processes.") : uiText("Includes other apps, excluding Tiscord.")
+              : useSystem ? uiText("Available sources depend on your system picker.") : uiText("Select a source to see its audio options.")}</div>
           </div>
-          <Switch aria-label="Share system audio" disabled={loading || (chosen ? !chosen.audio : !useSystem)}
+          <Switch aria-label={uiText("Share system audio")} disabled={loading || (chosen ? !chosen.audio : !useSystem)}
             checked={!!(chosen || useSystem) && audio}
             onCheckedChange={chosen ? setNativeAudio : audio => setOpts(o => ({ ...o, audio }))} />
         </div>
         <div className="ui-dialog-actions">
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="ghost" onClick={onClose}>{uiText("Cancel")}</Button>
           <Button variant="primary" icon={<Icon size={16} />} disabled={loading || (!chosen && !useSystem)}
             onClick={event => { if (!dedicated || event.isTrusted) go(); }}>
-            {changing ? "Switch & resume" : useSystem ? "Continue" : "Start stream"}
+            {changing ? uiText("Switch & resume") : useSystem ? uiText("Continue") : uiText("Start stream")}
           </Button>
         </div>
       </div>

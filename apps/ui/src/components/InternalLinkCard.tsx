@@ -1,3 +1,4 @@
+import { t as uiText } from "../lib/i18n";
 import { ArrowUpRight, HeadphoneOff, MicOff, Monitor, Star, Hash, MessageSquare, Server, UserRound, UserPlus, Volume2 } from "lucide-react";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { nodeApi, type Guild, type Member, type VoiceMember, type VoicePolicy, type Channel, type Message, type User } from "../lib/api";
@@ -23,7 +24,7 @@ function lookup<T>(nodeId: string, path: string): Promise<T> {
 
 export function lookupProfile(nodeId: string, userId: string) {
   return lookup<User>(nodeId, `/users/${encodeURIComponent(userId)}/profile`).then(p => {
-    if (p.id !== userId || !p.username) throw new Error("Profile unavailable");
+    if (p.id !== userId || !p.username) throw new Error(uiText("Profile unavailable"));
     return p;
   });
 }
@@ -38,7 +39,7 @@ async function voiceCard(node: string, path: string, channel: string, guild: str
     const card = await lookup<VoicePreview>(node, path);
     if (card?.guild && card.name && (card.participants === null || Array.isArray(card.participants))) return card;
     // Some nodes serve the web shell (parsed as {}) for unknown routes.
-    if (!card || Object.keys(card).length) throw new Error("Invalid preview");
+    if (!card || Object.keys(card).length) throw new Error(uiText("Invalid preview"));
   } catch (error) {
     const status = (error as { status?: number })?.status;
     if (status !== 404 && status !== 405) throw error;
@@ -46,7 +47,7 @@ async function voiceCard(node: string, path: string, channel: string, guild: str
 
   const cid = encodeURIComponent(channel);
   const policy = await lookup<VoicePolicy>(node, "/channels/" + cid + "/voice-policy");
-  if (!Array.isArray(policy?.options)) throw new Error("Voice unavailable");
+  if (!Array.isArray(policy?.options)) throw new Error(uiText("Voice unavailable"));
   if (invite && !guild) {
     // Regular members may not receive the server's invite code. Use the
     // invite name only to narrow the search, then verify the exact channel.
@@ -54,11 +55,11 @@ async function voiceCard(node: string, path: string, channel: string, guild: str
     const matches = guilds.filter(g => (g._nodeId ?? nodeManager.getActiveNodeId()) === node && g.name === info.name);
     if (matches.length === 1) guild = matches[0].id;
   }
-  if (!guild) throw new Error("Unknown server");
+  if (!guild) throw new Error(uiText("Unknown server"));
   const base = "/guilds/" + encodeURIComponent(guild);
   const channels = await lookup<Channel[]>(node, base + "/channels");
   const room = channels.find(c => c.id === channel && c.guild_id === guild && c.kind === "voice");
-  if (!room) throw new Error("Channel unavailable");
+  if (!room) throw new Error(uiText("Channel unavailable"));
   if (room.has_password !== false) return { guild, name: room.name, participants: null };
   const members = await lookup<VoiceMember[]>(node, base + "/voice");
   const participants = members.filter(m => m.guild_id === guild && m.channel_id === channel).map(m => m.username);
@@ -135,7 +136,7 @@ export function InternalLinkCard({ url, link, localOnly }: { url: string; link: 
       const m = rows.find(row => row.id === message && row.channel_id === cid);
       if (!live || !m || m.encryption_version) return;
       const body = m.content.replace(/\|\|[\s\S]*?\|\|/g, "[Spoiler]").replace(/\s+/g, " ").trim();
-      setDetail({ channel: room, excerpt: `${m.author} · ${body.slice(0, 180) || "Attachment"}` });
+      setDetail({ channel: room, excerpt: `${m.author} · ${body.slice(0, 180) || uiText("Attachment")}` });
     }
     const observer = new IntersectionObserver(entries => {
       if (!entries.some(e => e.isIntersecting)) return;
@@ -164,15 +165,15 @@ export function InternalLinkCard({ url, link, localOnly }: { url: string; link: 
     const roster = voice.members ?? current?.byChannel.get(channel);
     return (
       <a ref={ref} className="link-card internal-card voice-invite" href={serverLink(server.id, nodeId, channel)}
-        aria-label={"Join " + voice.name + " in " + server.name}>
+        aria-label={uiText("Join ") + voice.name + uiText(" in ") + server.name}>
         <span className="voice-invite-head">
           <Volume2 size={17} />
           <span className="voice-invite-title">
             <small dir="auto">{server.name}</small>
             <strong dir="auto">{voice.name}</strong>
           </span>
-          {count !== undefined && <span className="chan-limit-tag">{capacity > 0 ? count + "/" + capacity : count + " in voice"}</span>}
-          <span className="voice-invite-join">Join</span>
+          {count !== undefined && <span className="chan-limit-tag">{capacity > 0 ? count + "/" + capacity : count + uiText(" in voice")}</span>}
+          <span className="voice-invite-join">{uiText("Join")}</span>
         </span>
         {voice.participants?.length ? voice.participants.slice(0, 6).map((name, i) => {
           const peer = roster?.find(p => p.username === name && p.channel_id === channel && p.guild_id === server.id);
@@ -183,14 +184,14 @@ export function InternalLinkCard({ url, link, localOnly }: { url: string; link: 
                 guildAvatarKey={member?.guild_avatar_key ?? null}
                 avatarUpdatedAt={member ? member.avatar_updated_at : peer?.user_id ? "unknown" : null} />
               <span dir="auto" style={{ color: member?.roles?.[0]?.color }}>{member?.nickname || name}</span>
-              {peer?.priority && <Star size={12} className="v-badge-prio" aria-label="Priority speaker" fill="currentColor" />}
-              {peer?.sharing && <Monitor size={14} aria-label="Sharing screen" />}
-              {(peer?.self_muted || peer?.server_muted) && <MicOff size={13} aria-label="Muted" />}
-              {(peer?.self_deafened || peer?.server_deafened) && <HeadphoneOff size={13} aria-label="Deafened" />}
+              {peer?.priority && <Star size={12} className="v-badge-prio" aria-label={uiText("Priority speaker")} fill="currentColor" />}
+              {peer?.sharing && <Monitor size={14} aria-label={uiText("Sharing screen")} />}
+              {(peer?.self_muted || peer?.server_muted) && <MicOff size={13} aria-label={uiText("Muted")} />}
+              {(peer?.self_deafened || peer?.server_deafened) && <HeadphoneOff size={13} aria-label={uiText("Deafened")} />}
             </span>
           );
-        }) : <span className="voice-invite-status">{voice.participants === null ? "Password required" : "No one in voice yet"}</span>}
-        {count !== undefined && count > 6 && <span className="voice-invite-status">+{count - 6} more</span>}
+        }) : <span className="voice-invite-status">{voice.participants === null ? uiText("Password required") : uiText("No one in voice yet")}</span>}
+        {count !== undefined && count > 6 && <span className="voice-invite-status">+{count - 6} {uiText("more")}</span>}
       </a>
     );
   }
@@ -206,8 +207,8 @@ export function InternalLinkCard({ url, link, localOnly }: { url: string; link: 
         <span className="internal-icon"><Icon size={20} /></span>}
       <span className="link-card-body">
         <span className="link-site"><span>{kind} · {new URL(link.nodeUrl).host}</span></span>
-        <span className="link-title">{person ? "@" + person.username : name || (link.invite ? "Review invitation" : "Open in Tiscord")}</span>
-        {detail.invite && <span className="link-desc">{detail.invite.members} members · Review invitation</span>}
+        <span className="link-title">{person ? "@" + person.username : name || (link.invite ? uiText("Review invitation") : uiText("Open in Tiscord"))}</span>
+        {detail.invite && <span className="link-desc">{detail.invite.members} {uiText("members · Review invitation")}</span>}
         {guild && !localOnly && !encrypted && detail.excerpt && <span className="link-desc" dir="auto">{detail.excerpt}</span>}
       </span>
       <ArrowUpRight size={16} />

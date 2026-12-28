@@ -1,3 +1,5 @@
+import { formatLocale } from "../lib/i18n";
+import { t as uiText } from "../lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import { Room, RoomEvent, Track } from "livekit-client";
 import { CloudOff, Paperclip, Phone, PhoneOff, Send } from "lucide-react";
@@ -21,23 +23,23 @@ export function HybridSetup({ node }: { node: NodeState }) {
         if (closed) return;
         setKey(publicKey);
         setRegion(cached(node, publicKey)?.region || "");
-      }).catch(() => setMessage("This client needs Ed25519 and local device storage."));
+      }).catch(() => setMessage(uiText("This client needs Ed25519 and local device storage.")));
     };
     update();
     window.addEventListener("tiscord-route", update);
     return () => { closed = true; window.removeEventListener("tiscord-route", update); };
   }, [node.id, node.user?.id, node.url, node.serverNodeId]);
   return <div className="hy-setup">
-    <strong>Automatic regional access</strong>
-    <p>{region ? "Ready · " + region : "Share this public device key with your server operator to enable automatic switching during outages."}</p>
+    <strong>{uiText("Automatic regional access")}</strong>
+    <p>{region ? uiText("Ready · ") + region : uiText("Share this public device key with your server operator to enable automatic switching during outages.")}</p>
     {key && <><code>{key}</code>
       <div className="node-card-actions">
         <Button size="sm" variant="secondary" onClick={() => navigator.clipboard.writeText(key)
-          .then(() => setMessage("Public key copied."), () => setMessage("Select the key above to copy it."))}>Copy device key</Button>
+          .then(() => setMessage(uiText("Public key copied.")), () => setMessage(uiText("Select the key above to copy it.")))}>{uiText("Copy device key")}</Button>
         <Button size="sm" variant="secondary" onClick={() => {
           window.dispatchEvent(new Event("tiscord-check-region"));
-          setMessage("Checking this device. Ready will appear here once the server confirms access.");
-        }}>Check approval</Button>
+          setMessage(uiText("Checking this device. Ready will appear here once the server confirms access."));
+        }}>{uiText("Check approval")}</Button>
       </div></>}
     {!region && message && <p role="status">{message}</p>}
   </div>;
@@ -181,10 +183,10 @@ function AudioControl({ calling, join }: { calling: boolean; join: () => Promise
   // The modal covers the main call controls. Leave explicitly before enabling a new mic.
   if (!calling && (active || status !== "idle")) {
     return <Button variant="secondary" icon={<PhoneOff size={16}/>}
-      onClick={() => active ? callEngine.end() : voice.leave()}>Leave current call</Button>;
+      onClick={() => active ? callEngine.end() : voice.leave()}>{uiText("Leave current call")}</Button>;
   }
   return <Button variant="secondary" onClick={() => join()}
-    icon={calling ? <PhoneOff size={16}/> : <Phone size={16}/>}>{calling ? "Leave audio" : "Join local audio"}</Button>;
+    icon={calling ? <PhoneOff size={16}/> : <Phone size={16}/>}>{calling ? uiText("Leave audio") : uiText("Join local audio")}</Button>;
 }
 
 function RegionalRoom({client, page, messages, stale, refresh}: Active & {refresh: () => void}) {
@@ -197,6 +199,7 @@ function RegionalRoom({client, page, messages, stale, refresh}: Active & {refres
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
   const [file,setFile] = useState<File>();
+  const [action, setAction] = useState<{ id: HybridMessage["id"]; kind: "edit" | "delete"; text: string }>();
   const [limit,setLimit] = useState(100);
   const draftKey = "tiscord.regional.draft." + client.route.device;
   const [draft,setDraft] = useState(() => sessionStorage.getItem(draftKey) || "");
@@ -228,7 +231,7 @@ function RegionalRoom({client, page, messages, stale, refresh}: Active & {refres
       return;
     }
     if (voice.getSnapshot().status !== "idle" || callEngine.getSnapshot().active) {
-      setError("Leave the current call before joining local audio.");
+      setError(uiText("Leave the current call before joining local audio."));
       return;
     }
     const room = new Room();
@@ -249,7 +252,7 @@ function RegionalRoom({client, page, messages, stale, refresh}: Active & {refres
       await room.connect(url,token);
       if (room !== audio.current) { void room.disconnect(); return; }
       await room.localParticipant.setMicrophoneEnabled(true);
-    } catch { if (room === audio.current) { leave(); setError("Couldn't join local audio."); } }
+    } catch { if (room === audio.current) { leave(); setError(uiText("Couldn't join local audio.")); } }
   }
   async function send(kind: string, text: string, target?: HybridMessage) {
     if (!writable || busy) return;
@@ -269,41 +272,52 @@ function RegionalRoom({client, page, messages, stale, refresh}: Active & {refres
         if (upload.current) upload.current.value = "";
       }
       refresh();
-    } catch { setError("Delivery unconfirmed. Check access, message size and storage before retrying."); }
+    } catch { setError(uiText("Delivery unconfirmed. Check access, message size and storage before retrying.")); }
     finally { setBusy(false); }
   }
-  return <dialog ref={dialog} className="hy-room" aria-label="Regional chat" onCancel={e => e.preventDefault()}>
+  return <dialog ref={dialog} className="hy-room" aria-label={uiText("Regional chat")} onCancel={e => e.preventDefault()}>
     <header><CloudOff size={20}/><strong>#{page.title}</strong><span>{client.route.region}</span>
       {page.grant.voice && writable && <AudioControl calling={calling} join={join}/>}
       {blocked && calling && <Button variant="secondary" onClick={() =>
-        audio.current?.startAudio().catch(() => setError("Audio playback is blocked."))}>Enable sound</Button>}
+        audio.current?.startAudio().catch(() => setError(uiText("Audio playback is blocked.")))}>{uiText("Enable sound")}</Button>}
     </header>
-    <p role="status">{stale ? "Rechecking regional access…" : writable
-      ? "Regional mode · Changes stay here until the primary verifies them."
-      : "Reconnecting · Delivering changes and waiting for a stable connection."}</p>
+    <p role="status">{stale ? uiText("Rechecking regional access…") : writable
+      ? uiText("Regional mode · Changes stay here until the primary verifies them.")
+      : uiText("Reconnecting · Delivering changes and waiting for a stable connection.")}</p>
     <div className="hy-feed" ref={list} role="log">
-      {messages.length > limit && <button onClick={() => setLimit(limit+100)}>Show earlier messages</button>}
+      {messages.length > limit && <button onClick={() => setLimit(limit+100)}>{uiText("Show earlier messages")}</button>}
       {messages.slice(-limit).map(m => <article key={m.id}>
-        <strong>{m.name}</strong> <small>{new Date(m.at*1000).toLocaleTimeString()} · {m.status ? m.kind + " / " + m.status : "Delivered"}</small>
+        <strong>{m.name}</strong> <small>{new Date(m.at*1000).toLocaleTimeString(formatLocale())} · {m.status ? m.kind + " / " + m.status : uiText("Delivered")}</small>
         <div dir="auto">{m.text}</div>
-        {m.file && (m.status ? <ActionButton onClick={() => client.download(m).catch(() => setError("File unavailable."))}>{m.file}</ActionButton>
-          : <small>{m.file} · Available on primary</small>)}
+        {m.file && (m.status ? <ActionButton onClick={() => client.download(m).catch(() => setError(uiText("File unavailable.")))}>{m.file}</ActionButton>
+          : <small>{m.file} {uiText("· Available on primary")}</small>)}
         {writable && !m.status && m.user === page.grant.user && <>
-          <button disabled={busy} onClick={() => {const value=prompt("Edit regional message",m.text); if(value?.trim()) void send("edit",value,m);}}>Edit</button>
-          <button disabled={busy} onClick={() => {if(confirm("Queue deletion of this message?")) void send("delete","",m);}}>Delete</button>
+          {action?.id === m.id ? <div className="hy-action">
+            {action.kind === "edit" ? <textarea autoFocus dir="auto" aria-label={uiText("Edit")} value={action.text}
+              onChange={e => setAction({ ...action, text: e.target.value })}/> : uiText("Queue deletion of this message?")}
+            <Button size="sm" onClick={() => setAction(undefined)}>{uiText("Cancel")}</Button>
+            <Button size="sm" variant={action.kind === "edit" ? "primary" : "danger"}
+              disabled={busy || (action.kind === "edit" && !action.text.trim())}
+              onClick={() => { setAction(undefined); return send(action.kind, action.text, m); }}>
+              {action.kind === "edit" ? uiText("Save") : uiText("Delete")}
+            </Button>
+          </div> : <>
+            <button disabled={busy} onClick={() => setAction({ id: m.id, kind: "edit", text: m.text })}>{uiText("Edit")}</button>
+            <button disabled={busy} onClick={() => setAction({ id: m.id, kind: "delete", text: "" })}>{uiText("Delete")}</button>
+          </>}
         </>}
       </article>)}
     </div>
-    {error && <div role="alert">{error}</div>}
-    <footer>{page.status.queued} queued · {page.status.failed} need review · Access until {new Date(page.status.until*1000).toLocaleString()}</footer>
+    {error && <div role="alert">{uiText(error)}</div>}
+    <footer>{page.status.queued} {uiText("queued ·")} {page.status.failed} {uiText("need review · Access until")} {new Date(page.status.until*1000).toLocaleString(formatLocale())}</footer>
     {file && <button onClick={() => {setFile(undefined); if(upload.current) upload.current.value="";}}>{file.name} ×</button>}
     {writable && <form onSubmit={e=>{ e.preventDefault(); void send("create",draft); }}>
       {page.grant.files && <><input type="file" hidden ref={upload} onChange={e=>setFile(e.target.files?.[0])}/>
-        <button type="button" aria-label="Attach file" disabled={busy} onClick={()=>upload.current?.click()}><Paperclip size={18}/></button></>}
-      <textarea aria-label="Regional message" placeholder="Message locally…" rows={2} dir="auto" disabled={busy}
+        <button type="button" aria-label={uiText("Attach file")} disabled={busy} onClick={()=>upload.current?.click()}><Paperclip size={18}/></button></>}
+      <textarea aria-label={uiText("Regional message")} placeholder={uiText("Message locally…")} rows={2} dir="auto" disabled={busy}
         value={draft} onChange={e=>{setDraft(e.target.value);sessionStorage.setItem(draftKey,e.target.value);}}
         onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit();}}}/>
-      <Button type="submit" disabled={busy || (!draft.trim() && !file)} icon={<Send size={16}/>}>Queue</Button>
+      <Button type="submit" disabled={busy || (!draft.trim() && !file)} icon={<Send size={16}/>}>{uiText("Queue")}</Button>
     </form>}
   </dialog>;
 }

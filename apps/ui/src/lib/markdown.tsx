@@ -1,3 +1,4 @@
+import { t as uiText } from "../lib/i18n";
 import { streamerMode, useStreamerMode } from "./streamerMode";
 import katex from "katex";
 import "katex/dist/katex.min.css";
@@ -13,7 +14,7 @@ function Spoiler({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   if (open) return <span className="md-spoiler open">{children}</span>;
   return (
-    <span className="md-spoiler" role="button" tabIndex={0} title="Click to reveal spoiler"
+    <span className="md-spoiler" role="button" tabIndex={0} data-tooltip={uiText("Click to reveal spoiler")}
       onClick={() => setOpen(true)} onKeyDown={e => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen(true); }
       }}>
@@ -166,10 +167,10 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
   return (
     <div className="md-code-block" dir="ltr">
       <div className="md-code-head">
-        <span>{lang || "code"}</span>
-        <button type="button" className="md-copy-btn" onClick={copy} aria-label="Copy code">
+        <span>{lang || uiText("Code")}</span>
+        <button type="button" className="md-copy-btn" onClick={copy} aria-label={uiText("Copy code")}>
           {copied ? <Check size={13} strokeWidth={2} /> : <Copy size={13} strokeWidth={1.8} />}
-          <span>{copied ? "Copied" : "Copy"}</span>
+          <span>{copied ? uiText("Copied") : uiText("Copy")}</span>
         </button>
       </div>
       <pre>
@@ -236,7 +237,7 @@ function renderCustomEmojis(text: string, emojiMap: Map<string, GuildEmoji> | nu
         className="inline-custom-emoji"
         src={emojiUrl(found.id)}
         alt={`:${found.name}:`}
-        title={`:${found.name}:`}
+        data-tooltip={`:${found.name}:`}
       />,
     );
     cursor = idx + m[0].length;
@@ -521,14 +522,14 @@ export function RichMessage({
   edited?: boolean;
   guildEmojis?: GuildEmoji[];
 }) {
-  const editedEl = edited ? <span className="edited"> (edited)</span> : null;
+  const editedEl = edited ? <span className="edited"> {uiText("(edited)")}</span> : null;
   if (useStreamerMode()) content = streamerMode.maskSensitive(content);
   const stickerMatch = content.trim().match(STICKER_ONLY_RE);
   if (stickerMatch) {
     const [, sid, sname] = stickerMatch;
     return (
       <div className="msg-sticker-wrap">
-        <img className="msg-sticker" src={stickerUrl(sid)} alt={sname} title={sname} loading="lazy" />
+        <img className="msg-sticker" src={stickerUrl(sid)} alt={sname} data-tooltip={sname} loading="lazy" />
         {editedEl}
       </div>
     );

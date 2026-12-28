@@ -1,3 +1,4 @@
+import { t as localize } from "./i18n";
 // RustDesk hbb_common/message.proto. This endpoint accepts only a single
 // encoded video frame per Message. No input, clipboard, file or login messages.
 import { BinaryReader, BinaryWriter } from "@bufbuild/protobuf";
@@ -235,7 +236,7 @@ export class ScreenEncoder {
     ctx.fillStyle = "#f4f4fa";
     ctx.font = "600 19px sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("Screen sharing paused", 0, 36);
+    ctx.fillText(localize("Screen sharing paused"), 0, 36);
     return this.slate = canvas;
   }
 

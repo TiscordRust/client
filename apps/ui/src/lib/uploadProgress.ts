@@ -1,3 +1,4 @@
+import { t as localize } from "./i18n";
 // U08: Cancellable upload helper with live percentage progress reporting.
 
 export interface UploadTaskResult<T> {
@@ -24,11 +25,11 @@ export function uploadWithProgress<T>(
         onProgress(Math.min(100, Math.round((ev.loaded / ev.total) * 100)));
       }
     };
-    xhr.onabort = () => reject(new DOMException("Upload cancelled", "AbortError"));
+    xhr.onabort = () => reject(new DOMException(localize("Upload cancelled"), "AbortError"));
     xhr.onerror = () => reject(new Error("Network error during upload"));
     xhr.onload = () => {
       if (cancelled) {
-        reject(new DOMException("Upload cancelled", "AbortError"));
+        reject(new DOMException(localize("Upload cancelled"), "AbortError"));
         return;
       }
       if (xhr.status >= 200 && xhr.status < 300) {

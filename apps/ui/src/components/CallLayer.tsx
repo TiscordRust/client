@@ -1,3 +1,4 @@
+import { t as uiText } from "../lib/i18n";
 import { t as translate } from "../lib/i18n";
 import {
   HeadphoneOff,
@@ -77,7 +78,7 @@ export function CallLayer() {
     <>
       {/* Incoming Call Banner */}
       {c.incoming && (
-        <div className="call-ring-card" role="alertdialog" aria-label={`Incoming call from ${c.incoming.from}`}>
+        <div className="call-ring-card" role="alertdialog" aria-label={uiText("Incoming call from {0}", { 0: c.incoming.from })}>
           <div className="call-ring-head">
             <Avatar
               name={c.incoming.from}
@@ -90,16 +91,16 @@ export function CallLayer() {
               <b>{c.incoming.from}</b>
               <small>
                 <PhoneIncoming size={12} strokeWidth={2} />
-                <span>{c.incoming.video ? "Incoming video call…" : "Incoming voice call…"}</span>
+                <span>{c.incoming.video ? uiText("Incoming video call…") : uiText("Incoming voice call…")}</span>
               </small>
             </div>
           </div>
           <div className="call-ring-actions">
             <Button size="sm" variant="danger" icon={<PhoneOff size={15} strokeWidth={2} />} onClick={() => callEngine.respond(false)}>
-              Decline
+              {uiText("Decline")}
             </Button>
             <Button size="sm" variant="primary" icon={<Phone size={15} strokeWidth={2} />} onClick={() => callEngine.respond(true)}>
-              Accept
+              {uiText("Accept")}
             </Button>
           </div>
         </div>
@@ -115,10 +116,10 @@ export function CallLayer() {
             size={24}
           />
           <span>
-            <Spinner size={13} /> Calling <b>{c.outgoing.peerName}</b>…
+            <Spinner size={13} /> {uiText("Calling")} <b>{c.outgoing.peerName}</b>…
           </span>
           <Button size="sm" variant="danger" icon={<PhoneOff size={14} strokeWidth={2} />} onClick={() => callEngine.cancelOutgoing()}>
-            Cancel
+            {uiText("Cancel")}
           </Button>
         </div>
       )}
@@ -147,7 +148,7 @@ export function CallLayer() {
       {c.active?.minimized && selfPreview}
       {/* Active Call — Compact Floating Bar (Minimized) */}
       {c.active && c.active.minimized && (
-        <div className="call-mini-bar" role="region" aria-label={`Active call with ${c.active.peerName}`}>
+        <div className="call-mini-bar" role="region" aria-label={uiText("Active call with {0}", { 0: c.active.peerName })}>
           <Avatar
             name={c.active.peerName}
             userId={c.active.peerId}
@@ -157,13 +158,13 @@ export function CallLayer() {
           />
           <div className="call-mini-meta">
             <b>{c.active.peerName}</b>
-            <small>{c.reconnecting ? "Reconnecting…" : elapsed}</small>
+            <small>{c.reconnecting ? uiText("Reconnecting…") : elapsed}</small>
           </div>
           <button
             type="button"
             className={"ico-btn" + (c.active.muted ? " danger" : "")}
-            title={c.active.muted ? "Unmute" : "Mute"}
-            aria-label={c.active.muted ? "Unmute" : "Mute"}
+            data-tooltip={c.active.muted ? uiText("Unmute") : uiText("Mute")}
+            aria-label={c.active.muted ? uiText("Unmute") : uiText("Mute")}
             onClick={() => void callEngine.toggleMute()}
           >
             {c.active.muted ? <MicOff size={15} strokeWidth={1.8} /> : <Mic size={15} strokeWidth={1.8} />}
@@ -171,8 +172,8 @@ export function CallLayer() {
           <button
             type="button"
             className="ico-btn"
-            title="Expand call"
-            aria-label="Expand call"
+            data-tooltip={uiText("Expand call")}
+            aria-label={uiText("Expand call")}
             onClick={() => callEngine.setMinimized(false)}
           >
             <Maximize2 size={15} strokeWidth={1.8} />
@@ -181,7 +182,7 @@ export function CallLayer() {
             size="sm"
             variant="danger"
             icon={<PhoneOff size={14} strokeWidth={2} />}
-            aria-label="End call"
+            aria-label={uiText("End call")}
             onClick={() => callEngine.end()}
           />
         </div>
@@ -189,33 +190,33 @@ export function CallLayer() {
 
       {/* Active Call — Full Overlay */}
       {c.active && !c.active.minimized && (
-        <div className="call-overlay" role="dialog" aria-label={`Call with ${c.active.peerName}`}>
+        <div className="call-overlay" role="dialog" aria-label={uiText("Call with {0}", { 0: c.active.peerName })}>
           <StreamPickerModal open={picker} changing={c.active.sharing} onClose={() => setPicker(false)} onStart={opts => void callEngine.toggleShare(opts)} />
           <div className={"call-card" + (expanded ? " expanded" : "")}>
             <div className="call-top">
               <div className="call-top-title">
                 <NetworkStatus nodeId={c.active.nodeId} room={callEngine.getRoom()} />
-                {c.active.connecting && <span role="status" aria-label="Connecting"><Spinner size={14} /></span>}
+                {c.active.connecting && <span role="status" aria-label={uiText("Connecting")}><Spinner size={14} /></span>}
                 <b>{c.active.peerName}</b>
-                {c.active.remoteVideo && <Video size={14} aria-label="Camera on" />}
+                {c.active.remoteVideo && <Video size={14} aria-label={uiText("Camera on")} />}
                 {c.active.remoteSharing && <LiveBadge name={c.active.peerName} watching={c.active.watching} onWatch={enabled => callEngine.watch(enabled)} />}
-                {callEngine.sharePaused && <span className="media-pop-badge">Stream paused</span>}
+                {callEngine.sharePaused && <span className="media-pop-badge">{uiText("Stream paused")}</span>}
                 {c.active.sharing && c.active.myViewers.length > 0 && (
-                  <span className="stream-viewers-chip" title={`Watching: ${c.active.myViewers.join(", ")}`}>
-                    {c.active.myViewers.length} watching
+                  <span className="stream-viewers-chip" data-tooltip={uiText("Watching: {0}", { 0: c.active.myViewers.join(", ") })}>
+                    {c.active.myViewers.length} {uiText("watching")}
                   </span>
                 )}
                 <span className="head-meta">{elapsed}</span>
               </div>
-              <button type="button" className="ui-close" aria-label={expanded ? "Restore call size" : "Enlarge call"}
-                title={expanded ? "Restore call size" : "Enlarge call"} onClick={() => setExpanded(!expanded)}>
+              <button type="button" className="ui-close" aria-label={expanded ? uiText("Restore call size") : uiText("Enlarge call")}
+                data-tooltip={expanded ? uiText("Restore call size") : uiText("Enlarge call")} onClick={() => setExpanded(!expanded)}>
                 {expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
               </button>
               <button
                 type="button"
                 className="ui-close"
-                title="Minimize call"
-                aria-label="Minimize call"
+                data-tooltip={uiText("Minimize call")}
+                aria-label={uiText("Minimize call")}
                 onClick={() => callEngine.setMinimized(true)}
               >
                 <Minimize2 size={16} strokeWidth={1.8} />
@@ -247,11 +248,11 @@ export function CallLayer() {
                   <h3>{c.active.peerName}</h3>
                   <small>
                     {c.active.watching && !c.active.remoteScreen
-                      ? <><Spinner size={14} /> Connecting to stream</>
-                      : c.active.connecting ? "Connecting"
+                      ? <><Spinner size={14} /> {uiText("Connecting to stream")}</>
+                      : c.active.connecting ? uiText("Connecting")
                       : c.active.remoteSpeaking
-                        ? "Speaking…"
-                        : "Connected"}
+                        ? uiText("Speaking…")
+                        : uiText("Connected")}
                   </small>
                 </div>
               )}
@@ -265,15 +266,15 @@ export function CallLayer() {
               <Button
                 variant={c.active.muted ? "danger" : "secondary"}
                 icon={c.active.muted ? <MicOff size={17} strokeWidth={1.8} /> : <Mic size={17} strokeWidth={1.8} />}
-                aria-label={c.active.muted ? "Unmute" : "Mute"}
-                title={c.active.muted ? "Unmute" : "Mute"}
+                aria-label={c.active.muted ? uiText("Unmute") : uiText("Mute")}
+                data-tooltip={c.active.muted ? uiText("Unmute") : uiText("Mute")}
                 onClick={() => callEngine.toggleMute()}
               />
               <Button
                 variant={c.active.deafened ? "danger" : "secondary"}
                 icon={c.active.deafened ? <HeadphoneOff size={17} strokeWidth={1.8} /> : <Headphones size={17} strokeWidth={1.8} />}
-                aria-label={c.active.deafened ? "Undeafen" : "Deafen"}
-                title={c.active.deafened ? "Undeafen" : "Deafen"}
+                aria-label={c.active.deafened ? uiText("Undeafen") : uiText("Deafen")}
+                data-tooltip={c.active.deafened ? uiText("Undeafen") : uiText("Deafen")}
                 onClick={() => callEngine.toggleDeafen()}
               />
               <Button
@@ -281,8 +282,8 @@ export function CallLayer() {
                 loading={c.active.cameraBusy}
                 variant={c.active.cameraOn ? "primary" : "secondary"}
                 icon={<Video size={17} strokeWidth={1.8} />}
-                aria-label={c.active.cameraOn ? "Camera settings" : "Turn on camera"}
-                title={c.active.cameraOn ? "Camera settings" : "Turn on camera"}
+                aria-label={c.active.cameraOn ? uiText("Camera settings") : uiText("Turn on camera")}
+                data-tooltip={c.active.cameraOn ? uiText("Camera settings") : uiText("Turn on camera")}
                 aria-expanded={c.active.cameraOn ? !!camMenuAnchor : undefined}
                 onClick={(e) => {
                   if (c.active?.cameraOn) setCamMenuAnchor((cur) => (cur ? null : e.currentTarget));
@@ -294,8 +295,8 @@ export function CallLayer() {
                 loading={c.active.shareBusy || picker}
                 variant={c.active.sharing ? "primary" : "secondary"}
                 icon={callEngine.sharePaused ? <Pause size={17} /> : <Monitor size={17} strokeWidth={1.8} />}
-                aria-label={c.active.sharing ? "Stream settings" : "Share screen"}
-                title={c.active.sharing ? "Stream settings" : "Share screen"}
+                aria-label={c.active.sharing ? uiText("Stream settings") : uiText("Share screen")}
+                data-tooltip={c.active.sharing ? uiText("Stream settings") : uiText("Share screen")}
                 aria-expanded={c.active.sharing ? !!streamMenuAnchor : undefined}
                 onClick={(e) => {
                   if (c.active?.sharing) setStreamMenuAnchor((cur) => (cur ? null : e.currentTarget));
@@ -305,11 +306,11 @@ export function CallLayer() {
               <Button
                 variant="danger"
                 icon={<PhoneOff size={17} strokeWidth={2} />}
-                aria-label="Hang up"
-                title="Hang up"
+                aria-label={uiText("Hang up")}
+                data-tooltip={uiText("Hang up")}
                 onClick={() => callEngine.end()}
               >
-                End Call
+                {uiText("End Call")}
               </Button>
             </div>
           </div>

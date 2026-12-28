@@ -1,3 +1,4 @@
+import { t as uiText } from "../lib/i18n";
 import { Eye, Pause, Play, Monitor, MonitorOff, RefreshCw, Video, VideoOff } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AnchoredPopup } from "./AnchoredPopup";
@@ -41,27 +42,27 @@ export function StreamControlsPopover({
     <AnchoredPopup
       anchor={anchor}
       className="media-ctrl-pop"
-      label="Active stream settings"
+      label={uiText("Active stream settings")}
       dismiss={onClose}
     >
       <div className="media-pop-head">
         <div className="media-pop-title">
           <Monitor size={15} strokeWidth={2} />
-          <span>{switching ? "Switching…" : paused ? "Stream paused" : "Live stream"}</span>
+          <span>{switching ? uiText("Switching…") : paused ? uiText("Stream paused") : uiText("Live stream")}</span>
         </div>
         {typeof viewerCount === "number" && (
           <span className="media-pop-badge">
             <Eye size={12} strokeWidth={2} />
-            {viewerCount} watching
+            {viewerCount} {uiText("watching")}
           </span>
         )}
       </div>
 
       <div className="media-pop-section">
-        <label className="media-pop-label">Resolution</label>
+        <label className="media-pop-label">{uiText("Resolution")}</label>
         <Segmented
           block
-          aria-label="Live stream resolution"
+          aria-label={uiText("Live stream resolution")}
           value={res}
           onValueChange={(v) => void onChange({ resolution: v as StreamShareOptions["resolution"] })}
           items={[
@@ -74,10 +75,10 @@ export function StreamControlsPopover({
       </div>
 
       <div className="media-pop-section">
-        <label className="media-pop-label">Frame Rate</label>
+        <label className="media-pop-label">{uiText("Frame Rate")}</label>
         <Segmented
           block
-          aria-label="Live stream frame rate"
+          aria-label={uiText("Live stream frame rate")}
           value={fps}
           onValueChange={(v) => void onChange({ fps: Number(v) as StreamShareOptions["fps"] })}
           items={[
@@ -93,7 +94,7 @@ export function StreamControlsPopover({
         <Button size="sm" variant="primary" block disabled={switching}
           icon={paused ? <Play size={14} /> : <Pause size={14} />}
           onClick={() => { onPause(!paused); onClose(); }}>
-          {paused ? "Resume stream" : "Pause stream"}
+          {paused ? uiText("Resume stream") : uiText("Pause stream")}
         </Button>
         {onChangeSource && (
           <Button
@@ -108,7 +109,7 @@ export function StreamControlsPopover({
               onChangeSource();
             }}
           >
-            Change app or screen
+            {uiText("Change app or screen")}
           </Button>
         )}
         <Button
@@ -121,7 +122,7 @@ export function StreamControlsPopover({
             void onStop();
           }}
         >
-          Stop Stream
+          {uiText("Stop Stream")}
         </Button>
       </div>
     </AnchoredPopup>
@@ -160,10 +161,10 @@ export function CameraControlsPopover({
   }, []);
 
   const deviceItems = [
-    { value: "default", label: "System Default Camera" },
+    { value: "default", label: uiText("System Default Camera") },
     ...devices.map((d, i) => ({
       value: d.deviceId,
-      label: d.label || `Camera ${i + 1}`,
+      label: d.label || uiText("Camera {0}", { 0: i + 1 }),
     })),
   ];
 
@@ -171,21 +172,21 @@ export function CameraControlsPopover({
     <AnchoredPopup
       anchor={anchor}
       className="media-ctrl-pop"
-      label="Active camera settings"
+      label={uiText("Active camera settings")}
       dismiss={onClose}
     >
       <div className="media-pop-head">
         <div className="media-pop-title">
           <Video size={15} strokeWidth={2} />
-          <span>Camera Settings</span>
+          <span>{uiText("Camera Settings")}</span>
         </div>
       </div>
 
       {devices.length > 0 && (
         <div className="media-pop-section">
-          <label className="media-pop-label">Device</label>
+          <label className="media-pop-label">{uiText("Device")}</label>
           <Select
-            aria-label="Camera device"
+            aria-label={uiText("Camera device")}
             value={s.cameraDeviceId || "default"}
             onValueChange={(v) => void onChange({ cameraDeviceId: v })}
             items={deviceItems}
@@ -194,10 +195,10 @@ export function CameraControlsPopover({
       )}
 
       <div className="media-pop-section">
-        <label className="media-pop-label">Quality</label>
+        <label className="media-pop-label">{uiText("Quality")}</label>
         <Segmented
           block
-          aria-label="Camera quality"
+          aria-label={uiText("Camera quality")}
           value={s.cameraQuality}
           onValueChange={(v) => void onChange({ cameraQuality: v as CameraQuality })}
           items={[
@@ -209,30 +210,30 @@ export function CameraControlsPopover({
       </div>
 
       <div className="media-pop-section">
-        <label className="media-pop-label">Frame Rate</label>
+        <label className="media-pop-label">{uiText("Frame Rate")}</label>
         <Segmented
           block
-          aria-label="Camera frame rate"
+          aria-label={uiText("Camera frame rate")}
           value={String(s.cameraFps)}
           onValueChange={(v) => void onChange({ cameraFps: (Number(v) === 15 ? 15 : 30) as 15 | 30 })}
           items={[
-            { value: "15", label: "15 FPS" },
-            { value: "30", label: "30 FPS" },
+            { value: "15", label: uiText("15 FPS") },
+            { value: "30", label: uiText("30 FPS") },
           ]}
         />
       </div>
 
       <div className="media-pop-section">
-        <label className="media-pop-label">Background</label>
+        <label className="media-pop-label">{uiText("Background")}</label>
         <Segmented
           block
-          aria-label="Camera background"
+          aria-label={uiText("Camera background")}
           value={s.cameraBackground}
           onValueChange={(v) => void onChange({ cameraBackground: v as CameraBackgroundMode })}
           items={[
-            { value: "none", label: "Off" },
-            { value: "blur", label: "Blur" },
-            { value: "virtual", label: "Color" },
+            { value: "none", label: uiText("Off") },
+            { value: "blur", label: uiText("Blur") },
+            { value: "virtual", label: uiText("Color") },
           ]}
         />
         {s.cameraBackground === "virtual" && (
@@ -243,7 +244,7 @@ export function CameraControlsPopover({
                 type="button"
                 className={"media-pop-swatch" + (s.cameraBackgroundColor === hex ? " active" : "")}
                 style={{ backgroundColor: hex }}
-                aria-label={`Background color ${hex}`}
+                aria-label={uiText("Background color {0}", { 0: hex })}
                 onClick={() => void onChange({ cameraBackgroundColor: hex })}
               />
             ))}
@@ -262,7 +263,7 @@ export function CameraControlsPopover({
             void onStop();
           }}
         >
-          Turn Off Camera
+          {uiText("Turn Off Camera")}
         </Button>
       </div>
     </AnchoredPopup>

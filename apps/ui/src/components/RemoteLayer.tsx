@@ -1,3 +1,4 @@
+import { t as uiText } from "../lib/i18n";
 import { MonitorUp, Square } from "lucide-react";
 import { useEffect } from "react";
 
@@ -22,14 +23,14 @@ export function RemoteLayer() {
       <ConfirmDialog
         open={!!r.incoming}
         dismissible={false}
-        title={r.incoming ? `${r.incoming.from} wants to view your screen` : ""}
-        description={`Nothing is shared unless you accept, and you can stop at any time${isDesktop ? " (or press Ctrl/Cmd + Alt + Shift + Q)" : ""}.`}
+        title={r.incoming ? uiText("{0} wants to view your screen", { 0: r.incoming.from }) : ""}
+        description={uiText("Nothing is shared unless you accept, and you can stop at any time{0}.", { 0: isDesktop ? uiText(" (or press Ctrl/Cmd + Alt + Shift + Q)") : "" })}
         actions={
           <>
-            <Button variant="ghost" onClick={() => remote.respond(false)}>Decline</Button>
-            <Button onClick={() => remote.respond(true, "view")}>View only</Button>
+            <Button variant="ghost" onClick={() => remote.respond(false)}>{uiText("Decline")}</Button>
+            <Button onClick={() => remote.respond(true, "view")}>{uiText("View only")}</Button>
             {isDesktop && (
-              <Button variant="primary" onClick={() => remote.respond(true, "control")}>Allow control</Button>
+              <Button variant="primary" onClick={() => remote.respond(true, "control")}>{uiText("Allow control")}</Button>
             )}
           </>
         }
@@ -38,8 +39,8 @@ export function RemoteLayer() {
       {r.outgoing && (
         <div className="remote-pill">
           <MonitorUp size={16} strokeWidth={1.8} />
-          <span>Waiting for <b>{r.outgoing.name}</b> to accept…</span>
-          <Button size="sm" onClick={() => remote.cancelOutgoing()}>Cancel</Button>
+          <span>{uiText("Waiting for")} <b>{r.outgoing.name}</b> {uiText("to accept…")}</span>
+          <Button size="sm" onClick={() => remote.cancelOutgoing()}>{uiText("Cancel")}</Button>
         </div>
       )}
 
@@ -47,10 +48,10 @@ export function RemoteLayer() {
         <div className="remote-pill live" role="alert">
           <span className="rec-dot" />
           <span>
-            <b>{r.active.peerName}</b> is {r.active.mode === "control" ? "controlling" : "viewing"} your screen
+            <b>{r.active.peerName}</b> {uiText("is")} {r.active.mode === "control" ? uiText("controlling") : uiText("viewing")} {uiText("your screen")}
           </span>
           <Button variant="danger" size="sm" icon={<Square size={12} fill="currentColor" />} onClick={() => remote.end()}>
-            Stop
+            {uiText("Stop")}
           </Button>
         </div>
       )}
@@ -59,9 +60,9 @@ export function RemoteLayer() {
         <div className="remote-stage">
           <div className="remote-bar">
             <span>
-              {r.active.mode === "control" ? "Controlling" : "Viewing"} <b>{r.active.peerName}'s</b> computer
+              {uiText(r.active.mode === "control" ? "Controlling {0}'s computer" : "Viewing {0}'s computer", { 0: r.active.peerName })}
             </span>
-            <Button variant="danger" size="sm" onClick={() => remote.end()}>Disconnect</Button>
+            <Button variant="danger" size="sm" onClick={() => remote.end()}>{uiText("Disconnect")}</Button>
           </div>
           {r.active.video ? (
             <TrackView
@@ -70,7 +71,7 @@ export function RemoteLayer() {
               onReady={r.active.mode === "control" ? captureInput : undefined}
             />
           ) : (
-            <p className="muted-msg">Waiting for {r.active.peerName}'s screen…</p>
+            <p className="muted-msg">{uiText("Waiting for {0}'s screen…", { 0: r.active.peerName })}</p>
           )}
         </div>
       )}

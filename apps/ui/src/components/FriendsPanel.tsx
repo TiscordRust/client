@@ -1,3 +1,4 @@
+import { t as uiText } from "../lib/i18n";
 import { Volume2, Ban, Check, Copy, MessageSquare, MonitorUp, MoreHorizontal, Phone, Star, User as UserIcon, UserMinus, UserPlus, Users, Video, X } from "lucide-react";
 import { useState } from "react";
 import { activityLabel } from "../lib/activity";
@@ -45,7 +46,7 @@ export function FriendsPanel({
     setBusy(true);
     try {
       const r = await api<{ status: string }>("/friends", "POST", { username: u });
-      toast(r.status === "accepted" ? `You and ${u} are now friends` : `Friend request sent to ${u}`);
+      toast(r.status === "accepted" ? uiText("You and {0} are now friends", { 0: u }) : uiText("Friend request sent to {0}", { 0: u }));
       setName("");
       reload();
       if (r.status === "accepted") setTab("all");
@@ -75,24 +76,24 @@ export function FriendsPanel({
           openContextMenu(e, [
             { kind: "header", label: f.username },
             {
-              label: "View Profile",
+              label: uiText("View Profile"),
               icon: <UserIcon size={14} strokeWidth={1.8} />,
               onSelect: () => onOpenProfile(f, { x: e.clientX, y: e.clientY }),
             },
             {
-              label: "Send Message",
+              label: uiText("Send Message"),
               icon: <MessageSquare size={14} strokeWidth={1.8} />,
               onSelect: () => onOpenDm({ id: f.id, username: f.username, avatar_updated_at: f.avatar_updated_at }),
             },
             ...(f.online
               ? [
                   {
-                    label: "Voice Call",
+                    label: uiText("Voice Call"),
                     icon: <Phone size={14} strokeWidth={1.8} />,
                     onSelect: () => void callEngine.start(f.id, f.username, f.avatar_updated_at, false),
                   },
                   {
-                    label: "Video Call",
+                    label: uiText("Video Call"),
                     icon: <Video size={14} strokeWidth={1.8} />,
                     onSelect: () => void callEngine.start(f.id, f.username, f.avatar_updated_at, true),
                   },
@@ -101,7 +102,7 @@ export function FriendsPanel({
             ...(mutual && f.online
               ? [
                   {
-                    label: "Ask to Remote Desktop",
+                    label: uiText("Ask to Remote Desktop"),
                     icon: <MonitorUp size={14} strokeWidth={1.8} />,
                     onSelect: () => void remote.request(f.id, f.username),
                   },
@@ -109,35 +110,35 @@ export function FriendsPanel({
               : []),
             "separator",
             {
-              label: f.close ? (f.close_back ? "Remove Close Friend" : "Cancel Close Friend Request") : f.close_back ? "Accept Close Friend Request" : "Send Close Friend Request",
+              label: f.close ? (f.close_back ? uiText("Remove Close Friend") : uiText("Cancel Close Friend Request")) : f.close_back ? uiText("Accept Close Friend Request") : uiText("Send Close Friend Request"),
               icon: <Star size={14} strokeWidth={1.8} />,
               onSelect: () => act(api(`/friends/${f.id}/close`, "PUT", { close: !f.close })),
             },
             {
-              label: "Copy Profile Link",
+              label: uiText("Copy Profile Link"),
               icon: <Copy size={14} />,
               onSelect: () => void copyInternalLink(profileLink(f.id)),
             },
             {
-              label: "Copy Username",
+              label: uiText("Copy Username"),
               icon: <Copy size={14} strokeWidth={1.8} />,
               onSelect: () => {
                 void navigator.clipboard?.writeText(f.username);
-                toast("Username copied");
+                toast(uiText("Username copied"));
               },
             },
             "separator",
             {
-              label: "Remove Friend",
+              label: uiText("Remove Friend"),
               icon: <UserMinus size={14} strokeWidth={1.8} />,
               destructive: true,
-              onSelect: () => act(api(`/friends/${f.id}`, "DELETE"), `Removed ${f.username}`),
+              onSelect: () => act(api(`/friends/${f.id}`, "DELETE"), uiText("Removed {0}", { 0: f.username })),
             },
             {
-              label: "Block User",
+              label: uiText("Block User"),
               icon: <Ban size={14} strokeWidth={1.8} />,
               destructive: true,
-              onSelect: () => act(api(`/blocks/${f.id}`, "POST"), `Blocked ${f.username}`),
+              onSelect: () => act(api(`/blocks/${f.id}`, "POST"), uiText("Blocked {0}", { 0: f.username })),
             },
           ])
         }
@@ -153,10 +154,10 @@ export function FriendsPanel({
           <Avatar name={f.username} userId={f.id} avatarUpdatedAt={f.avatar_updated_at} size={38} online={f.online} presenceStatus={f.presence_status} />
           <div className="f-info">
             <div className="f-name">
-              <b title={f.username} dir="auto">{f.username}</b>
+              <b data-tooltip={f.username} dir="auto">{f.username}</b>
               {f.close && (
-                <span className="friend-star" title={mutual ? "Close Friend" : "Waiting for Close Friend confirmation"}>
-                  <Star size={14} fill={mutual ? "currentColor" : "none"} aria-label={mutual ? "Close Friend" : "Close Friend pending"} />
+                <span className="friend-star" data-tooltip={mutual ? uiText("Close Friend") : uiText("Waiting for Close Friend confirmation")}>
+                  <Star size={14} fill={mutual ? "currentColor" : "none"} aria-label={mutual ? uiText("Close Friend") : uiText("Close Friend pending")} />
                 </span>
               )}
               {unread > 0 && <span className="badge">{unread > 99 ? "99+" : unread}</span>}
@@ -164,23 +165,23 @@ export function FriendsPanel({
             {f.online && f.voice && (
               <small className="game-line friend-voice">
                 <Volume2 size={14} />
-                <span title={`${f.voice.guild_name} / ${f.voice.channel_name}`}><span className="friend-guild">{f.voice.guild_name} / </span><b>{f.voice.channel_name}</b></span>
+                <span data-tooltip={`${f.voice.guild_name} / ${f.voice.channel_name}`}><span className="friend-guild">{f.voice.guild_name} / </span><b>{f.voice.channel_name}</b></span>
               </small>
             )}
             {f.online && f.activity ? (
               <small className="game-line">
                 <img className="game-mini-ico" src={gameIconUrl(f.activity.game_id)} alt="" />
-                <span title={activityLabel(f.activity)}>{activityLabel(f.activity, true)}</span>
+                <span data-tooltip={activityLabel(f.activity)}>{activityLabel(f.activity, true)}</span>
               </small>
             ) : !(f.online && f.voice) && (
               <small>
                 {f.close && !f.close_back
-                  ? "Waiting for them to mark you as Close Friend"
+                  ? uiText("Waiting for them to mark you as Close Friend")
                   : f.status_text
                     ? f.status_text
                     : f.online
-                      ? "Online"
-                      : "Offline"}
+                      ? uiText("Online")
+                      : uiText("Offline")}
               </small>
             )}
           </div>
@@ -191,15 +192,15 @@ export function FriendsPanel({
         <div className="f-actions">
           {f.online && f.voice && (
             <Button size="sm" variant="primary" icon={<Volume2 size={16} />} className="friend-join"
-              aria-label={`Join ${f.voice.channel_name}`}
-              title={`Join ${f.voice.guild_name} / ${f.voice.channel_name}`}
-              onClick={() => onJoinVoice(f.voice!)}>Join</Button>
+              aria-label={uiText("Join {0}", { 0: f.voice.channel_name })}
+              data-tooltip={uiText("Join {0} / {1}", { 0: f.voice.guild_name, 1: f.voice.channel_name })}
+              onClick={() => onJoinVoice(f.voice!)}>{uiText("Join")}</Button>
           )}
           <Button
             size="sm"
             variant="ghost"
-            title="Send message"
-            aria-label={`Message ${f.username}`}
+            data-tooltip={uiText("Send message")}
+            aria-label={uiText("Message {0}", { 0: f.username })}
             icon={<MessageSquare size={17} strokeWidth={1.8} />}
             onClick={() => onOpenDm({ id: f.id, username: f.username, avatar_updated_at: f.avatar_updated_at })}
           />
@@ -209,8 +210,8 @@ export function FriendsPanel({
               variant="ghost"
               className="friend-call"
               icon={<Phone size={17} strokeWidth={1.8} />}
-              title={`Call ${f.username}`}
-              aria-label={`Call ${f.username}`}
+              data-tooltip={uiText("Call {0}", { 0: f.username })}
+              aria-label={uiText("Call {0}", { 0: f.username })}
               onClick={() => void callEngine.start(f.id, f.username, f.avatar_updated_at, false)}
             />
           )}
@@ -219,34 +220,34 @@ export function FriendsPanel({
               size="sm"
               variant="ghost"
               className="friend-remote"
-              title="Ask to Remote Desktop"
-              aria-label={`Ask ${f.username} for remote desktop access`}
+              data-tooltip={uiText("Ask to Remote Desktop")}
+              aria-label={uiText("Ask {0} for remote desktop access", { 0: f.username })}
               icon={<MonitorUp size={17} strokeWidth={1.8} />}
               onClick={() => void remote.request(f.id, f.username)}
             />
           )}
           <DropdownMenu
             trigger={
-              <Button size="sm" variant="ghost" icon={<MoreHorizontal size={16} strokeWidth={1.8} />} aria-label={`More options for ${f.username}`} />
+              <Button size="sm" variant="ghost" icon={<MoreHorizontal size={16} strokeWidth={1.8} />} aria-label={uiText("More options for {0}", { 0: f.username })} />
             }
             items={[
               {
-                label: f.close ? (f.close_back ? "Remove Close Friend" : "Cancel Close Friend Request") : f.close_back ? "Accept Close Friend Request" : "Send Close Friend Request",
+                label: f.close ? (f.close_back ? uiText("Remove Close Friend") : uiText("Cancel Close Friend Request")) : f.close_back ? uiText("Accept Close Friend Request") : uiText("Send Close Friend Request"),
                 icon: <Star size={14} strokeWidth={1.8} />,
                 onSelect: () => act(api(`/friends/${f.id}/close`, "PUT", { close: !f.close })),
               },
               "separator",
               {
-                label: "Remove friend",
+                label: uiText("Remove friend"),
                 icon: <UserMinus size={14} strokeWidth={1.8} />,
                 destructive: true,
-                onSelect: () => act(api(`/friends/${f.id}`, "DELETE"), `Removed ${f.username}`),
+                onSelect: () => act(api(`/friends/${f.id}`, "DELETE"), uiText("Removed {0}", { 0: f.username })),
               },
               {
-                label: "Block user",
+                label: uiText("Block user"),
                 icon: <Ban size={14} strokeWidth={1.8} />,
                 destructive: true,
-                onSelect: () => act(api(`/blocks/${f.id}`, "POST"), `Blocked ${f.username}`),
+                onSelect: () => act(api(`/blocks/${f.id}`, "POST"), uiText("Blocked {0}", { 0: f.username })),
               },
             ]}
           />
@@ -263,23 +264,23 @@ export function FriendsPanel({
       <header className="view-head">
         <div className="head-title">
           <Users size={18} strokeWidth={1.8} />
-          <h2>Friends</h2>
+          <h2>{uiText("Friends")}</h2>
         </div>
-        <div className="tab-strip" role="tablist" aria-label="Friends filter">
+        <div className="tab-strip" role="tablist" aria-label={uiText("Friends filter")}>
           <button type="button" role="tab" aria-selected={tab === "online"} className={"tab-pill" + (tab === "online" ? " active" : "")} onClick={() => setTab("online")}>
-            Online <span className="tab-count">{online.length}</span>
+            {uiText("Online")} <span className="tab-count">{online.length}</span>
           </button>
           <button type="button" role="tab" aria-selected={tab === "all"} className={"tab-pill" + (tab === "all" ? " active" : "")} onClick={() => setTab("all")}>
-            All <span className="tab-count">{data.friends.length}</span>
+            {uiText("All")} <span className="tab-count">{data.friends.length}</span>
           </button>
           <button type="button" role="tab" aria-selected={tab === "pending"} className={"tab-pill" + (tab === "pending" ? " active" : "")} onClick={() => setTab("pending")}>
-            Pending {pendingCount > 0 && <span className="badge">{pendingCount}</span>}
+            {uiText("Pending")} {pendingCount > 0 && <span className="badge">{pendingCount}</span>}
           </button>
           <button type="button" role="tab" aria-selected={tab === "blocked"} className={"tab-pill" + (tab === "blocked" ? " active" : "")} onClick={() => setTab("blocked")}>
-            Blocked {data.blocked.length > 0 && <span className="tab-count">{data.blocked.length}</span>}
+            {uiText("Blocked")} {data.blocked.length > 0 && <span className="tab-count">{data.blocked.length}</span>}
           </button>
           <Button size="sm" variant={tab === "add" ? "primary" : "secondary"} icon={<UserPlus size={15} strokeWidth={1.8} />} onClick={() => setTab("add")}>
-            Add Friend
+            {uiText("Add Friend")}
           </Button>
         </div>
       </header>
@@ -287,18 +288,18 @@ export function FriendsPanel({
       <div className="friends-body">
         {tab === "add" && (
           <div className="add-friend-card">
-            <h3>Add a Friend</h3>
-            <p>Enter their Tiscord username to send a friend request. Use the star to send a Close Friend request. Review requests in Pending.</p>
+            <h3>{uiText("Add a Friend")}</h3>
+            <p>{uiText("Enter their Tiscord username to send a friend request. Use the star to send a Close Friend request. Review requests in Pending.")}</p>
             <form className="add-friend-form" onSubmit={(e) => { e.preventDefault(); void add(); }}>
               <Input
                 size="lg"
-                placeholder="Enter a username (e.g. alice)"
+                placeholder={uiText("Enter a username (e.g. alice)")}
                 value={name}
                 onValueChange={setName}
                 autoFocus
               />
               <Button type="submit" variant="primary" size="lg" loading={busy} disabled={!name.trim()}>
-                Send Request
+                {uiText("Send Request")}
               </Button>
             </form>
           </div>
@@ -308,12 +309,12 @@ export function FriendsPanel({
           list.length > 0 ? (
             <div className="friends-layout">
               <div className="f-list">
-                <div className="f-sec">{tab === "all" ? "All friends" : "Online"} &middot; {list.length}</div>
+                <div className="f-sec">{tab === "all" ? uiText("All friends") : uiText("Online")} &middot; {list.length}</div>
                 {list.map(renderFriend)}
               </div>
               {active.length > 0 && (
                 <aside className="active-now">
-                  <h3>Active Now</h3>
+                  <h3>{uiText("Active Now")}</h3>
                   {active.map(f => (
                     <button key={f.id} type="button" className="activity-card"
                       onClick={() => f.voice ? onJoinVoice(f.voice) : onOpenDm(f)}>
@@ -321,10 +322,10 @@ export function FriendsPanel({
                       <div>
                         <b>{f.username}</b>
                         {f.voice && <small>{f.voice.guild_name}</small>}
-                        {f.activity && <small title={activityLabel(f.activity)}>{activityLabel(f.activity, true)}</small>}
+                        {f.activity && <small data-tooltip={activityLabel(f.activity)}>{activityLabel(f.activity, true)}</small>}
                       </div>
                       {f.activity && <img src={gameIconUrl(f.activity.game_id)} alt="" />}
-                      {f.voice && <span><Volume2 size={15} /><b>{f.voice.channel_name}</b> Join</span>}
+                      {f.voice && <span><Volume2 size={15} /><b>{f.voice.channel_name}</b> {uiText("Join")}</span>}
                     </button>
                   ))}
                 </aside>
@@ -333,10 +334,10 @@ export function FriendsPanel({
           ) : (
             <div className="empty-state">
               <Users size={36} strokeWidth={1.5} />
-              <h3>{tab === "online" ? "No friends online right now" : "No friends yet"}</h3>
-              <p>Add someone by username to start direct messaging or share your screen with Remote Desktop.</p>
+              <h3>{tab === "online" ? uiText("No friends online right now") : uiText("No friends yet")}</h3>
+              <p>{uiText("Add someone by username to start direct messaging or share your screen with Remote Desktop.")}</p>
               <Button variant="primary" icon={<UserPlus size={16} strokeWidth={1.8} />} onClick={() => setTab("add")}>
-                Add Friend
+                {uiText("Add Friend")}
               </Button>
             </div>
           )
@@ -345,49 +346,49 @@ export function FriendsPanel({
         {tab === "pending" && (
           pendingCount > 0 ? (
             <div className="f-list">
-              {pendingClose.length > 0 && <div className="f-sec">Close Friend Requests</div>}
+              {pendingClose.length > 0 && <div className="f-sec">{uiText("Close Friend Requests")}</div>}
               {pendingClose.map(f => (
                 <div className="f-row" key={f.id}>
                   <Avatar name={f.username} size={38} />
                   <div className="f-info">
                     <b>{f.username}</b>
-                    <small>{f.close ? "Request sent" : "Wants to become Close Friends"}. Remote Desktop still requires consent for each session.</small>
+                    <small>{f.close ? uiText("Request sent") : uiText("Wants to become Close Friends")}{uiText(". Remote Desktop still requires consent for each session.")}</small>
                   </div>
                   <div className="f-actions">
-                    {!f.close && <Button size="sm" variant="primary" onClick={() => act(api("/friends/" + f.id + "/close", "PUT", { close: true }))}>Accept</Button>}
-                    <Button size="sm" variant="ghost" onClick={() => act(api("/friends/" + f.id + "/close", "PUT", { close: false }))}>{f.close ? "Cancel" : "Decline"}</Button>
+                    {!f.close && <Button size="sm" variant="primary" onClick={() => act(api("/friends/" + f.id + "/close", "PUT", { close: true }))}>{uiText("Accept")}</Button>}
+                    <Button size="sm" variant="ghost" onClick={() => act(api("/friends/" + f.id + "/close", "PUT", { close: false }))}>{f.close ? uiText("Cancel") : uiText("Decline")}</Button>
                   </div>
                 </div>
               ))}
-              {data.incoming.length > 0 && <div className="f-sec">Incoming Requests — {data.incoming.length}</div>}
+              {data.incoming.length > 0 && <div className="f-sec">{uiText("Incoming Requests —")} {data.incoming.length}</div>}
               {data.incoming.map((r) => (
                 <div className="f-row" key={r.id}>
                   <Avatar name={r.username} size={38} />
                   <div className="f-info">
                     <b>{r.username}</b>
-                    <small>Incoming friend request</small>
+                    <small>{uiText("Incoming friend request")}</small>
                   </div>
                   <div className="f-actions">
-                    <Button size="sm" variant="primary" icon={<Check size={15} strokeWidth={2} />} onClick={() => act(api(`/friends/${r.id}/accept`, "POST"), `You and ${r.username} are now friends`)}>
-                      Accept
+                    <Button size="sm" variant="primary" icon={<Check size={15} strokeWidth={2} />} onClick={() => act(api(`/friends/${r.id}/accept`, "POST"), uiText("You and {0} are now friends", { 0: r.username }))}>
+                      {uiText("Accept")}
                     </Button>
-                    <Button size="sm" variant="ghost" icon={<X size={15} strokeWidth={2} />} onClick={() => act(api(`/friends/${r.id}`, "DELETE"), `Declined ${r.username}`)}>
-                      Decline
+                    <Button size="sm" variant="ghost" icon={<X size={15} strokeWidth={2} />} onClick={() => act(api(`/friends/${r.id}`, "DELETE"), uiText("Declined {0}", { 0: r.username }))}>
+                      {uiText("Decline")}
                     </Button>
                   </div>
                 </div>
               ))}
-              {data.outgoing.length > 0 && <div className="f-sec">Sent Requests — {data.outgoing.length}</div>}
+              {data.outgoing.length > 0 && <div className="f-sec">{uiText("Sent Requests —")} {data.outgoing.length}</div>}
               {data.outgoing.map((r) => (
                 <div className="f-row" key={r.id}>
                   <Avatar name={r.username} size={38} />
                   <div className="f-info">
                     <b>{r.username}</b>
-                    <small>Pending approval</small>
+                    <small>{uiText("Pending approval")}</small>
                   </div>
                   <div className="f-actions">
-                    <Button size="sm" variant="ghost" icon={<X size={15} strokeWidth={2} />} onClick={() => act(api(`/friends/${r.id}`, "DELETE"), `Cancelled request to ${r.username}`)}>
-                      Cancel
+                    <Button size="sm" variant="ghost" icon={<X size={15} strokeWidth={2} />} onClick={() => act(api(`/friends/${r.id}`, "DELETE"), uiText("Cancelled request to {0}", { 0: r.username }))}>
+                      {uiText("Cancel")}
                     </Button>
                   </div>
                 </div>
@@ -396,8 +397,8 @@ export function FriendsPanel({
           ) : (
             <div className="empty-state">
               <Check size={36} strokeWidth={1.5} />
-              <h3>No pending requests</h3>
-              <p>Incoming and outgoing friend requests will appear here.</p>
+              <h3>{uiText("No pending requests")}</h3>
+              <p>{uiText("Incoming and outgoing friend requests will appear here.")}</p>
             </div>
           )
         )}
@@ -410,11 +411,11 @@ export function FriendsPanel({
                   <Avatar name={b.username} size={38} />
                   <div className="f-info">
                     <b>{b.username}</b>
-                    <small>Blocked user</small>
+                    <small>{uiText("Blocked user")}</small>
                   </div>
                   <div className="f-actions">
-                    <Button size="sm" onClick={() => act(api(`/blocks/${b.id}`, "DELETE"), `Unblocked ${b.username}`)}>
-                      Unblock
+                    <Button size="sm" onClick={() => act(api(`/blocks/${b.id}`, "DELETE"), uiText("Unblocked {0}", { 0: b.username }))}>
+                      {uiText("Unblock")}
                     </Button>
                   </div>
                 </div>
@@ -423,8 +424,8 @@ export function FriendsPanel({
           ) : (
             <div className="empty-state">
               <Ban size={36} strokeWidth={1.5} />
-              <h3>No blocked users</h3>
-              <p>Users you block can't send you friend requests or messages.</p>
+              <h3>{uiText("No blocked users")}</h3>
+              <p>{uiText("Users you block can't send you friend requests or messages.")}</p>
             </div>
           )
         )}

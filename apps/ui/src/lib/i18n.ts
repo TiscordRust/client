@@ -1,3 +1,4 @@
+import faUI from "./faUI.json";
 import { useSyncExternalStore } from "react";
 
 export type Locale = "en" | "fa";
@@ -84,8 +85,9 @@ const en = {
 export type TranslationKey = keyof typeof en;
 
 const fa: Record<TranslationKey, string> = {
+  ...faUI,
   "app.skipToContent": "پرش به محتوای اصلی",
-  "app.tagline": "گفت‌وگوی صوتی و متنی سریع و سبک با کنترل ریموت دوستان نزدیک.",
+  "app.tagline": "گفت‌وگوی صوتی و متنی با دوستان و امکان کنترل از راه دور با اجازهٔ آن‌ها.",
   "app.connecting": "در حال اتصال…",
   "auth.login": "ورود",
   "auth.loginTab": "ورود",
@@ -157,7 +159,10 @@ const fa: Record<TranslationKey, string> = {
 
 const dictionaries: Record<Locale, Partial<Record<TranslationKey, string>>> = { en, fa };
 
-export const translationKeys = Object.keys(en) as TranslationKey[];
+export const translationKeys = [...Object.keys(en), ...Object.keys(faUI)];
+export function formatLocale() {
+  return getLocale() === "fa" ? "fa-IR" : "en-US";
+}
 
 let currentLocale: Locale = (() => {
   try { return localStorage.getItem(STORAGE_KEY) === "fa" ? "fa" : "en"; }
@@ -198,11 +203,12 @@ export function useLocale(): Locale {
 /** Translates a key in the active locale with automatic fallback to English and placeholder interpolation. */
 export function t(key: TranslationKey | string, vars?: Record<string, string | number>, locale: Locale = currentLocale): string {
   const dict = dictionaries[locale] ?? en;
-  let template = (dict as Record<string, string | undefined>)[key] ?? (en as Record<string, string | undefined>)[key] ?? key;
-  if (vars) {
-    for (const [k, v] of Object.entries(vars)) {
-      template = template.replaceAll(`{${k}}`, () => String(v));
-    }
-  }
-  return template;
+  const template = Object.hasOwn(dict, key) ? (dict as Record<string, string>)[key] : key;
+  if (!vars) return template;
+  // Substitute once so a username containing another placeholder stays literal.
+  return template.replace(/\{(\w+)\}/g, (token, k: string) => {
+    if (!Object.hasOwn(vars, k)) return token;
+    const value = String(vars[k]);
+    return locale === "fa" && /[\s@#:/]/.test(value) ? "\u2068" + value + "\u2069" : value;
+  });
 }

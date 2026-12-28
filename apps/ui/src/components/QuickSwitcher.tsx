@@ -1,3 +1,4 @@
+import { t as localize } from "../lib/i18n";
 import { Hash, MessageSquare, Search, Server, Users, Volume2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -121,7 +122,7 @@ export function QuickSwitcher({
         className="quick-switcher"
         role="dialog"
         aria-modal="true"
-        aria-label="Quick Switcher"
+        aria-label={localize("Quick Switcher")}
       >
         <div className="quick-switcher-input-wrap">
           <Search size={16} strokeWidth={2} />
@@ -133,8 +134,8 @@ export function QuickSwitcher({
             aria-activedescendant={results[activeIdx] ? "switch-" + activeIdx : undefined}
             type="text"
             className="quick-switcher-input"
-            placeholder="Where would you like to go? (channels, servers, DMs…)"
-            aria-label="Search servers, channels, and direct messages"
+            placeholder={localize("Where would you like to go? (channels, servers, DMs…)")}
+            aria-label={localize("Search servers, channels, and direct messages")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -150,11 +151,11 @@ export function QuickSwitcher({
               }
             }}
           />
-          <kbd className="quick-switcher-kbd">Esc</kbd>
+          <kbd className="quick-switcher-kbd">{localize("Esc")}</kbd>
         </div>
-        <div id="switch-results" className="quick-switcher-list" role="listbox" aria-label="Quick switcher results">
+        <div id="switch-results" className="quick-switcher-list" role="listbox" aria-label={localize("Quick switcher results")}>
           {results.length === 0 ? (
-            <div className="quick-switcher-empty">No matching channels, servers, or conversations.</div>
+            <div className="quick-switcher-empty">{localize("No matching channels, servers, or conversations.")}</div>
           ) : (
             results.map((item, idx) => (
               <button
@@ -178,9 +179,9 @@ export function QuickSwitcher({
           )}
         </div>
         <div className="quick-switcher-foot">
-          <span>↑↓ Navigate</span>
-          <span>↵ Jump</span>
-          <span>Ctrl+K Toggle</span>
+          <span>{localize("↑↓ Navigate")}</span>
+          <span>{localize("↵ Jump")}</span>
+          <span>{localize("Ctrl+K Toggle")}</span>
         </div>
       </div>
     </div>

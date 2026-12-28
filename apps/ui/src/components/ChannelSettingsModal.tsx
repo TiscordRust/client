@@ -1,3 +1,4 @@
+import { t as uiText } from "../lib/i18n";
 // Channel Settings (name, category, voice user_limit/bitrate/password, role and member permissions)
 // + Channel Category create/rename dialog.
 import { Copy, Eye, EyeOff, Link2, Lock, Plus, Shield, SlidersHorizontal, Trash2 } from "lucide-react";
@@ -18,24 +19,24 @@ import { toast } from "../lib/toast";
 import { Button, Input, LimitSlider, Modal, Select } from "./ui";
 
 const BITRATE_OPTIONS = [
-  { value: "32000", label: "32 kbps (Low / Data Saver)" },
-  { value: "64000", label: "64 kbps (Standard)" },
-  { value: "96000", label: "96 kbps (Clear Voice)" },
-  { value: "128000", label: "128 kbps (High Quality)" },
-  { value: "256000", label: "256 kbps (Studio)" },
-  { value: "384000", label: "384 kbps (Maximum / Music)" },
+  { value: "32000", get label() { return uiText("32 kbps (Low / Data Saver)"); } },
+  { value: "64000", get label() { return uiText("64 kbps (Standard)"); } },
+  { value: "96000", get label() { return uiText("96 kbps (Clear Voice)"); } },
+  { value: "128000", get label() { return uiText("128 kbps (High Quality)"); } },
+  { value: "256000", get label() { return uiText("256 kbps (Studio)"); } },
+  { value: "384000", get label() { return uiText("384 kbps (Maximum / Music)"); } },
 ];
 
 const SLOWMODE_OPTIONS = [
-  { value: "0", label: "Off" },
-  { value: "5", label: "5 seconds" },
-  { value: "10", label: "10 seconds" },
-  { value: "30", label: "30 seconds" },
-  { value: "60", label: "1 minute" },
-  { value: "300", label: "5 minutes" },
-  { value: "900", label: "15 minutes" },
-  { value: "3600", label: "1 hour" },
-  { value: "21600", label: "6 hours" },
+  { value: "0", get label() { return uiText("Off"); } },
+  { value: "5", get label() { return uiText("5 seconds"); } },
+  { value: "10", get label() { return uiText("10 seconds"); } },
+  { value: "30", get label() { return uiText("30 seconds"); } },
+  { value: "60", get label() { return uiText("1 minute"); } },
+  { value: "300", get label() { return uiText("5 minutes"); } },
+  { value: "900", get label() { return uiText("15 minutes"); } },
+  { value: "3600", get label() { return uiText("1 hour"); } },
+  { value: "21600", get label() { return uiText("6 hours"); } },
 ];
 
 export function ChannelSettingsModal({
@@ -112,7 +113,7 @@ export function ChannelSettingsModal({
         else if (password.trim()) body.password = password.trim();
       }
       await api(`/guilds/${guild.id}/channels/${channel.id}`, "PATCH", body);
-      toast("Channel settings saved");
+      toast(uiText("Channel settings saved"));
       onSaved();
       onClose();
     } catch (e) {
@@ -133,7 +134,7 @@ export function ChannelSettingsModal({
       setWebhooks((prev) => [created, ...prev]);
       setWhName("");
       setWhAvatar("");
-      toast(`Created webhook "${created.name}"`);
+      toast(uiText("Created webhook \"{0}\"", { 0: created.name }));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -147,7 +148,7 @@ export function ChannelSettingsModal({
     try {
       await api(`/webhooks/${wh.id}`, "DELETE");
       setWebhooks((prev) => prev.filter((x) => x.id !== wh.id));
-      toast("Webhook deleted");
+      toast(uiText("Webhook deleted"));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -156,21 +157,21 @@ export function ChannelSettingsModal({
   }
 
   return (
-    <Modal open={!!channel && !!guild} onClose={onClose} title={channel ? `Channel Settings — ${channel.name}` : "Channel Settings"} size="lg">
+    <Modal open={!!channel && !!guild} onClose={onClose} title={channel ? uiText("Channel Settings — {0}", { 0: channel.name }) : uiText("Channel Settings")} size="lg">
       {channel && (
         <div className="set-layout">
           <nav className="set-nav">
             <button type="button" className={"set-nav-item" + (tab === "general" ? " active" : "")} onClick={() => setTab("general")}>
               <SlidersHorizontal size={15} strokeWidth={1.8} />
-              <span>Overview</span>
+              <span>{uiText("Overview")}</span>
             </button>
             <button type="button" className={"set-nav-item" + (tab === "overrides" ? " active" : "")} onClick={() => setTab("overrides")}>
               <Shield size={15} strokeWidth={1.8} />
-              <span>Permissions</span>
+              <span>{uiText("Permissions")}</span>
             </button>
             <button type="button" className={"set-nav-item" + (tab === "webhooks" ? " active" : "")} onClick={() => setTab("webhooks")}>
               <Link2 size={15} strokeWidth={1.8} />
-              <span>Webhooks</span>
+              <span>{uiText("Webhooks")}</span>
             </button>
           </nav>
 
@@ -178,18 +179,18 @@ export function ChannelSettingsModal({
             {tab === "general" ? (
               <div className="set-section">
                 <div className="field">
-                  <label htmlFor="ch-edit-name">Channel Name</label>
+                  <label htmlFor="ch-edit-name">{uiText("Channel Name")}</label>
                   <Input id="ch-edit-name" maxLength={64} value={name} onValueChange={setName} />
                 </div>
 
                 <div className="field">
-                  <label>Category</label>
+                  <label>{uiText("Category")}</label>
                   <Select
-                    aria-label="Channel category"
+                    aria-label={uiText("Channel category")}
                     value={categoryId || "__none__"}
                     onValueChange={(v) => setCategoryId(v === "__none__" ? "" : v)}
                     items={[
-                      { value: "__none__", label: "No Category (Uncategorized)" },
+                      { value: "__none__", label: uiText("No Category (Uncategorized)") },
                       ...categories.map((c) => ({ value: c.id, label: c.name })),
                     ]}
                   />
@@ -197,9 +198,9 @@ export function ChannelSettingsModal({
 
                 {channel.kind === "text" && (
                   <div className="field">
-                    <label>Slowmode</label>
-                    <Select aria-label="Slowmode interval" value={slowmodeSecs} onValueChange={setSlowmodeSecs} items={SLOWMODE_OPTIONS} />
-                    <div className="set-hint">Limits how often regular members can send messages in this channel. Moderators bypass slowmode.</div>
+                    <label>{uiText("Slowmode")}</label>
+                    <Select aria-label={uiText("Slowmode interval")} value={slowmodeSecs} onValueChange={setSlowmodeSecs} items={SLOWMODE_OPTIONS} />
+                    <div className="set-hint">{uiText("Limits how often regular members can send messages in this channel. Moderators bypass slowmode.")}</div>
                   </div>
                 )}
 
@@ -207,10 +208,10 @@ export function ChannelSettingsModal({
                   <>
                     <div className="set-grid-2">
                       <div className="field">
-                        <label htmlFor="ch-user-limit">User Limit</label>
+                        <label htmlFor="ch-user-limit">{uiText("User Limit")}</label>
                         <LimitSlider
                           id="ch-user-limit"
-                          zeroLabel="Unlimited"
+                          zeroLabel={uiText("Unlimited")}
                           min={0}
                           max={99}
                           value={userLimit}
@@ -218,23 +219,23 @@ export function ChannelSettingsModal({
                         />
                       </div>
                       <div className="field">
-                        <label>Audio Bitrate</label>
-                        <Select aria-label="Voice bitrate" value={bitrate} onValueChange={setBitrate} items={BITRATE_OPTIONS} />
+                        <label>{uiText("Audio Bitrate")}</label>
+                        <Select aria-label={uiText("Voice bitrate")} value={bitrate} onValueChange={setBitrate} items={BITRATE_OPTIONS} />
                       </div>
                     </div>
 
                     <div className="field channel-password">
                       <label htmlFor="ch-pw">
-                        <Lock size={15} /> Channel Password
-                        <small>{clearPassword ? "Removing" : password || channel.has_password ? "Protected" : "Open"}</small>
+                        <Lock size={15} /> {uiText("Channel Password")}
+                        <small>{clearPassword ? uiText("Removing") : password || channel.has_password ? uiText("Protected") : uiText("Open")}</small>
                       </label>
                       <div className="password-entry">
                         <Input id="ch-pw" type={showPassword ? "text" : "password"}
-                          placeholder={channel.has_password ? "Leave blank to keep current password" : "Set a password to restrict access"}
+                          placeholder={channel.has_password ? uiText("Leave blank to keep current password") : uiText("Set a password to restrict access")}
                           value={password}
                           onValueChange={v => { setPassword(v); if (v) setClearPassword(false); }}
                         />
-                        <Button size="sm" variant="ghost" aria-label={showPassword ? "Hide password" : "Show password"}
+                        <Button size="sm" variant="ghost" aria-label={showPassword ? uiText("Hide password") : uiText("Show password")}
                           icon={showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                           onClick={() => setShowPassword(!showPassword)} />
                       </div>
@@ -247,7 +248,7 @@ export function ChannelSettingsModal({
                             setPassword("");
                           }}
                         >
-                          {clearPassword ? "Password will be removed on Save" : "Remove existing password"}
+                          {clearPassword ? uiText("Password will be removed on Save") : uiText("Remove existing password")}
                         </Button>
                       )}
                     </div>
@@ -255,9 +256,9 @@ export function ChannelSettingsModal({
                 )}
 
                 <div className="ui-dialog-actions">
-                  <Button variant="ghost" onClick={onClose}>Cancel</Button>
+                  <Button variant="ghost" onClick={onClose}>{uiText("Cancel")}</Button>
                   <Button variant="primary" loading={busy} disabled={!name.trim()} onClick={() => void saveGeneral()}>
-                    Save Changes
+                    {uiText("Save Changes")}
                   </Button>
                 </div>
               </div>
@@ -267,34 +268,34 @@ export function ChannelSettingsModal({
               <div className="set-section">
                 {guild?.is_encrypted ? (
                   <div className="info-banner">
-                    <span>External webhooks are disabled because they cannot send messages with device keys.</span>
+                    <span>{uiText("External webhooks are disabled because they cannot send messages with device keys.")}</span>
                   </div>
                 ) : (
                   <>
                     <p className="set-hint">
-                      Incoming webhooks accept native Tiscord/Stoat JSON, Discord webhook payloads (<code>embeds</code>, <code>username</code>, <code>avatar_url</code>), and direct GitHub repository webhooks!
+                      {uiText("Incoming webhooks accept native Tiscord/Stoat JSON, Discord webhook payloads (")}<code>embeds</code>, <code>username</code>, <code>avatar_url</code>{uiText("), and direct GitHub repository webhooks!")}
                     </p>
                     <form className="modal-stack" onSubmit={(e) => { e.preventDefault(); void createWebhook(); }}>
                       <div className="set-grid-2">
                         <div className="field">
-                          <label htmlFor="wh-name-in">Webhook Name</label>
-                          <Input id="wh-name-in" placeholder="e.g. GitHub CI, Grafana Alerts" maxLength={32} value={whName} onValueChange={setWhName} />
+                          <label htmlFor="wh-name-in">{uiText("Webhook Name")}</label>
+                          <Input id="wh-name-in" placeholder={uiText("e.g. GitHub CI, Grafana Alerts")} maxLength={32} value={whName} onValueChange={setWhName} />
                         </div>
                         <div className="field">
-                          <label htmlFor="wh-av-in">Avatar URL (optional)</label>
+                          <label htmlFor="wh-av-in">{uiText("Avatar URL (optional)")}</label>
                           <Input id="wh-av-in" placeholder="https://..." maxLength={512} value={whAvatar} onValueChange={setWhAvatar} />
                         </div>
                       </div>
                       <div>
                         <Button type="submit" size="sm" variant="primary" loading={whBusy} disabled={!whName.trim()} icon={<Plus size={14} />}>
-                          Create Webhook
+                          {uiText("Create Webhook")}
                         </Button>
                       </div>
                     </form>
 
                     <div className="modal-stack" style={{ marginTop: 10 }}>
                       {webhooks.length === 0 ? (
-                        <p className="side-empty">No webhooks configured for this channel yet.</p>
+                        <p className="side-empty">{uiText("No webhooks configured for this channel yet.")}</p>
                       ) : (
                         webhooks.map((wh) => {
                           const base = getServer(guild?._nodeId) || window.location.origin;
@@ -314,10 +315,10 @@ export function ChannelSettingsModal({
                                   icon={<Copy size={13} />}
                                   onClick={() => {
                                     void navigator.clipboard?.writeText(url);
-                                    toast("Webhook URL copied");
+                                    toast(uiText("Webhook URL copied"));
                                   }}
                                 >
-                                  Copy URL
+                                  {uiText("Copy URL")}
                                 </Button>
                                 <Button
                                   size="sm"
@@ -363,7 +364,7 @@ export function CategoryDialog({
     try {
       await api(`/guilds/${guild.id}/categories`, "POST", { name: name.trim() });
       setName("");
-      toast("Category created");
+      toast(uiText("Category created"));
       onDone();
       onClose();
     } catch (e) {
@@ -374,15 +375,15 @@ export function CategoryDialog({
   }
 
   return (
-    <Modal open={open && !!guild} onClose={onClose} title="Create Channel Category" size="sm">
+    <Modal open={open && !!guild} onClose={onClose} title={uiText("Create Channel Category")} size="sm">
       <form className="modal-stack" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <div className="field">
-          <label htmlFor="cat-name-input">Category Name</label>
-          <Input id="cat-name-input" placeholder="e.g. Gaming, Staff Only, Voice Rooms" maxLength={64} value={name} onValueChange={setName} autoFocus />
+          <label htmlFor="cat-name-input">{uiText("Category Name")}</label>
+          <Input id="cat-name-input" placeholder={uiText("e.g. Gaming, Staff Only, Voice Rooms")} maxLength={64} value={name} onValueChange={setName} autoFocus />
         </div>
         <div className="ui-dialog-actions">
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" loading={busy} disabled={!name.trim()}>Create</Button>
+          <Button variant="ghost" onClick={onClose}>{uiText("Cancel")}</Button>
+          <Button type="submit" variant="primary" loading={busy} disabled={!name.trim()}>{uiText("Create")}</Button>
         </div>
       </form>
     </Modal>

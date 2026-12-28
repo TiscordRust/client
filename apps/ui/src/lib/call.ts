@@ -1,3 +1,4 @@
+import { t as localize } from "./i18n";
 // 1-on-1 Direct Message voice & video call engine powered by LiveKit.
 import {
   type Participant,
@@ -118,14 +119,14 @@ class CallEngine {
       void this.syncMic();
     });
     subscribeSettings(previous => void this.applySettings(previous).catch(e =>
-      this.set({ notice: e instanceof Error ? e.message : "Could not apply call settings" })));
+      this.set({ notice: e instanceof Error ? e.message : localize("Could not apply call settings") })));
 
     onAnyNode("call.incoming", (d: IncomingCall, nodeId: string) => {
       if (!this.showIncoming(d, nodeId) || notificationMode(nodeId, "dm", d.from_id) === "mute") return;
       if (!pushEnabled(nodeId, nodeManager.getNode(nodeId)?.user?.id ?? "")) {
         notifyDesktop(
-          `${d.from} is calling…`,
-          d.video ? "Incoming video call on Tiscord" : "Incoming voice call on Tiscord", undefined, "call",
+          localize("{0} is calling…", { 0: d.from }),
+          d.video ? localize("Incoming video call on Tiscord") : localize("Incoming voice call on Tiscord"), undefined, "call",
         );
       }
     });
@@ -151,7 +152,7 @@ class CallEngine {
         stopRingtone();
         playActionSound("decline");
         voice.setDirectCall(false);
-        this.set({ outgoing: null, notice: `${this.snap.outgoing.peerName} declined the call` });
+        this.set({ outgoing: null, notice: localize("{0} declined the call", { 0: this.snap.outgoing.peerName }) });
       }
     });
 
@@ -165,11 +166,11 @@ class CallEngine {
       if (this.snap.incoming?.nodeId === nodeId) this.missed(d.id);
       if (this.snap.outgoing?.id === d.id && this.connectingId !== d.id) {
         playActionSound("missed");
-        void this.teardown("No answer");
+        void this.teardown(localize("No answer"));
         return;
       }
       if (this.connectingId === d.id || this.snap.outgoing?.id === d.id || this.snap.active?.id === d.id) {
-        void this.teardown("Call ended");
+        void this.teardown(localize("Call ended"));
       }
     });
   }
@@ -193,7 +194,7 @@ class CallEngine {
     if (incoming?.id !== id) return;
     stopRingtone();
     const muted = incoming.nodeId && notificationMode(incoming.nodeId, "dm", incoming.from_id) === "mute";
-    this.set({ incoming: null, ...(!muted && { notice: "Missed call from " + incoming.from }) });
+    this.set({ incoming: null, ...(!muted && { notice: localize("Missed call from ") + incoming.from }) });
     if (!muted) playActionSound("missed");
   }
 
@@ -228,12 +229,12 @@ class CallEngine {
       startRingtone("outgoing");
       window.setTimeout(() => {
         if (this.snap.outgoing?.id !== r.id || this.connectingId === r.id) return;
-        this.set({ notice: "No answer" });
+        this.set({ notice: localize("No answer") });
         void this.cancelOutgoing(true);
       }, 45_000);
     } catch (e) {
       voice.setDirectCall(false);
-      this.set({ notice: e instanceof Error ? e.message : "Could not start call" });
+      this.set({ notice: e instanceof Error ? e.message : localize("Could not start call") });
     } finally {
       this.dialing = false;
     }
@@ -272,7 +273,7 @@ class CallEngine {
       }
     } catch (e) {
       if (accept) voice.setDirectCall(false);
-      this.set({ notice: e instanceof Error ? e.message : "Could not answer call" });
+      this.set({ notice: e instanceof Error ? e.message : localize("Could not answer call") });
     } finally {
       if (accept) this.dialing = false;
     }
@@ -414,7 +415,7 @@ class CallEngine {
     } catch (e) {
       if (this.connectingId !== id) return;
       void this.callApi(nodeId, `/calls/${id}/end`, "POST").catch(() => {});
-      await this.teardown(e instanceof Error ? e.message : "Could not connect call");
+      await this.teardown(e instanceof Error ? e.message : localize("Could not connect call"));
     } finally {
       if (this.connectingId === id) this.connectingId = undefined;
     }
@@ -489,7 +490,7 @@ class CallEngine {
       }
       this.refresh();
     }).catch(e => {
-      if (this.room === room) this.set({ notice: e instanceof Error ? e.message : "Could not update microphone" });
+      if (this.room === room) this.set({ notice: e instanceof Error ? e.message : localize("Could not update microphone") });
     });
     return this.micQueue;
   }

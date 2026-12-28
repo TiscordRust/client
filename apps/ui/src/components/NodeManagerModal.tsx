@@ -1,3 +1,4 @@
+import { t as uiText } from "../lib/i18n";
 import { ArrowRightLeft, Check, Globe, KeyRound, LogIn, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { type AuthResult, nodeApi } from "../lib/api";
@@ -8,11 +9,11 @@ import { Avatar } from "./Avatar";
 import { Button, Input, Modal, Segmented } from "./ui";
 
 const STATUS_META: Record<NodeConnStatus, { label: string; cls: string }> = {
-  online: { label: "Online", cls: "online" },
-  connecting: { label: "Connecting…", cls: "connecting" },
-  auth_required: { label: "Sign in required", cls: "warn" },
-  offline: { label: "Offline", cls: "offline" },
-  idle: { label: "Idle", cls: "offline" },
+  online: { get label() { return uiText("Online"); }, cls: "online" },
+  connecting: { get label() { return uiText("Connecting…"); }, cls: "connecting" },
+  auth_required: { get label() { return uiText("Sign in required"); }, cls: "warn" },
+  offline: { get label() { return uiText("Offline"); }, cls: "offline" },
+  idle: { get label() { return uiText("Idle"); }, cls: "offline" },
 };
 
 export function NodeManagerModal({
@@ -69,10 +70,10 @@ export function NodeManagerModal({
       setUsername("");
       setPassword("");
       setAuthNodeId(null);
-      toast(`Connected to ${nodeManager.nodeDisplayName(authNode)} as ${res.user.username}`);
+      toast(uiText("Connected to {0} as {1}", { 0: nodeManager.nodeDisplayName(authNode), 1: res.user.username }));
       onNodesChanged();
     } catch (e) {
-      setAuthErr(e instanceof Error ? e.message : "Authentication failed");
+      setAuthErr(e instanceof Error ? e.message : uiText("Authentication failed"));
     } finally {
       setAuthBusy(false);
     }
@@ -85,27 +86,27 @@ export function NodeManagerModal({
     try {
       await onKeyAuthNode(node.id, username.trim() || node.user?.username || undefined);
       setAuthNodeId(null);
-      toast(`Signed into ${nodeManager.nodeDisplayName(node)} with your Cryptographic Identity`);
+      toast(uiText("Signed into {0} with your Cryptographic Identity", { 0: nodeManager.nodeDisplayName(node) }));
       onNodesChanged();
     } catch (e) {
-      setAuthErr(e instanceof Error ? e.message : "Key authentication failed");
+      setAuthErr(e instanceof Error ? e.message : uiText("Key authentication failed"));
     } finally {
       setAuthBusy(false);
     }
   }
 
   return (
-    <Modal open={open} onClose={() => { setPassword(""); setAuthNodeId(null); onClose(); }} title="Connected accounts" size="md">
+    <Modal open={open} onClose={() => { setPassword(""); setAuthNodeId(null); onClose(); }} title={uiText("Connected accounts")} size="md">
       <div className="acct-modal">
         <form className="acct-add-box" onSubmit={e => { e.preventDefault(); void connect(); }}>
           <div className="acct-add-head">
-            <span className="acct-add-label">Add a community</span>
-            <small className="acct-add-hint">Enter the URL of another self-hosted Tiscord installation.</small>
+            <span className="acct-add-label">{uiText("Add a community")}</span>
+            <small className="acct-add-hint">{uiText("Enter the URL of another self-hosted Tiscord installation.")}</small>
           </div>
           <div className="acct-add-row">
             <Input
-              aria-label="Community URL"
-              placeholder="https://chat.example.com"
+              aria-label={uiText("Community URL")}
+              dir="ltr" placeholder="https://chat.example.com"
               value={urlInput}
               onValueChange={setUrlInput}
             />
@@ -116,13 +117,13 @@ export function NodeManagerModal({
               disabled={!urlInput.trim() || authBusy}
               icon={<Plus size={15} strokeWidth={2.2} />}
             >
-              Add
+              {uiText("Add")}
             </Button>
           </div>
         </form>
 
         <div className="acct-section-head">
-          <span>Your accounts</span>
+          <span>{uiText("Your accounts")}</span>
           <span className="acct-count">{nodes.length}</span>
         </div>
 
@@ -162,18 +163,18 @@ export function NodeManagerModal({
                         <Globe size={18} strokeWidth={1.8} />
                       </div>
                     )}
-                    <span className={`acct-dot ${st.cls}`} title={st.label} />
+                    <span className={`acct-dot ${st.cls}`} data-tooltip={st.label} />
                   </div>
 
                   <div className="acct-card-info">
                     <div className="acct-card-title">
-                      <strong className="acct-user">{n.user?.username ?? "Not signed in"}</strong>
+                      <strong className="acct-user">{n.user?.username ?? uiText("Not signed in")}</strong>
                       <span className="acct-sep" aria-hidden="true">·</span>
                       <span className="acct-node-name">{displayName}</span>
                       {n.countryCode && <span className="node-cc-pill">{n.countryCode}</span>}
                       {isActive && (
                         <span className="acct-active-pill">
-                          <Check size={11} strokeWidth={2.6} /> Active
+                          <Check size={11} strokeWidth={2.6} /> {uiText("Active")}
                         </span>
                       )}
                     </div>
@@ -185,13 +186,13 @@ export function NodeManagerModal({
                       {n.status === "online" && n.latencyMs != null && (
                         <>
                           <span className="acct-sep" aria-hidden="true">·</span>
-                          <span>{n.latencyMs} ms</span>
+                          <span>{n.latencyMs} {uiText("ms")}</span>
                         </>
                       )}
                       {guildCount > 0 && (
                         <>
                           <span className="acct-sep" aria-hidden="true">·</span>
-                          <span>{guildCount} {guildCount === 1 ? "server" : "servers"}</span>
+                          <span>{guildCount} {guildCount === 1 ? uiText("server") : uiText("servers")}</span>
                         </>
                       )}
                     </div>
@@ -209,7 +210,7 @@ export function NodeManagerModal({
                             onNodesChanged();
                           }}
                         >
-                          Switch
+                          {uiText("Switch")}
                         </Button>
                       )}
                       {needsAuth && (
@@ -223,7 +224,7 @@ export function NodeManagerModal({
                             setAuthErr("");
                           }}
                         >
-                          Sign in
+                          {uiText("Sign in")}
                         </Button>
                       )}
                       {nodes.length > 1 && (
@@ -232,11 +233,11 @@ export function NodeManagerModal({
                           variant="ghost"
                           className="acct-remove-btn"
                           icon={<Trash2 size={14} />}
-                          aria-label={`Disconnect ${displayName}`}
-                          title={`Disconnect ${displayName}`}
+                          aria-label={uiText("Disconnect {0}", { 0: displayName })}
+                          data-tooltip={uiText("Disconnect {0}", { 0: displayName })}
                           onClick={() => {
                             nodeManager.removeNode(n.id);
-                            toast(`Disconnected "${displayName}"`);
+                            toast(uiText("Disconnected \"{0}\"", { 0: displayName }));
                             onNodesChanged();
                           }}
                         />
@@ -256,13 +257,13 @@ export function NodeManagerModal({
                         <div className="node-keyauth-info">
                           <KeyRound size={15} strokeWidth={2} />
                           <div>
-                            <strong>1-Click Unified Identity Sign-In</strong>
-                            <small>Authenticate with your local cryptographic key — no password shared with this node.</small>
+                            <strong>{uiText("1-Click Unified Identity Sign-In")}</strong>
+                            <small>{uiText("Authenticate with your local cryptographic key — no password shared with this node.")}</small>
                           </div>
                         </div>
                         <div className="srv-upload-row">
                           <Input
-                            placeholder="Preferred username (for first-time signup)"
+                            placeholder={uiText("Preferred username (for first-time signup)")}
                             value={username}
                             onValueChange={setUsername}
                           />
@@ -272,7 +273,7 @@ export function NodeManagerModal({
                             loading={authBusy}
                             onClick={() => void submitKeyAuth(n)}
                           >
-                            Sign in with Key
+                            {uiText("Sign in with Key")}
                           </Button>
                         </div>
                       </div>
@@ -280,10 +281,10 @@ export function NodeManagerModal({
 
                     <Segmented
                       block
-                      aria-label="Password login or register"
+                      aria-label={uiText("Password login or register")}
                       items={[
-                        { value: "login", label: "Password Login" },
-                        { value: "register", label: "Create Account" },
+                        { value: "login", label: uiText("Password Login") },
+                        { value: "register", label: uiText("Create Account") },
                       ]}
                       value={authMode}
                       onValueChange={(v) => {
@@ -298,18 +299,18 @@ export function NodeManagerModal({
                         void submitPasswordAuth();
                       }}
                     >
-                      <Input placeholder="Username" value={username} onValueChange={setUsername} />
+                      <Input placeholder={uiText("Username")} value={username} onValueChange={setUsername} />
                       <Input
                         type="password"
-                        placeholder={authMode === "register" ? "Password (8+ chars)" : "Password"}
+                        placeholder={authMode === "register" ? uiText("Password (8+ chars)") : uiText("Password")}
                         value={password}
                         onValueChange={setPassword}
                       />
                       {authErr && <p className="err-msg">{authErr}</p>}
                       <div className="ui-dialog-actions">
-                        <Button size="sm" variant="ghost" onClick={() => setAuthNodeId(null)}>Cancel</Button>
+                        <Button size="sm" variant="ghost" onClick={() => setAuthNodeId(null)}>{uiText("Cancel")}</Button>
                         <Button type="submit" size="sm" variant="primary" loading={authBusy} disabled={!username.trim() || !password}>
-                          {authMode === "login" ? "Log in" : "Register"}
+                          {authMode === "login" ? uiText("Log in") : uiText("Register")}
                         </Button>
                       </div>
                     </form>

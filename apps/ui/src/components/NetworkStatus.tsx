@@ -1,3 +1,4 @@
+import { t as uiText } from "../lib/i18n";
 import type { Room } from "livekit-client";
 import { Signal, SignalLow, SignalMedium, SignalZero, WifiOff } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -33,12 +34,12 @@ async function sample(room: Room) {
 }
 
 type Reading = Awaited<ReturnType<typeof sample>>;
-const ms = (n?: number | null) => n == null ? "—" : n + " ms";
+const ms = (n?: number | null) => n == null ? "—" : n + " " + uiText("ms");
 
 export function NetworkStatus({ room, nodeId }: { room?: Room | null; nodeId?: string | null }) {
   const { nodes, activeNodeId } = useNodes();
   const node = nodes.find(n => n.id === (nodeId ?? activeNodeId));
-  const gateway = node?.status === "auth_required" ? "Sign in required" : node?.status ?? "Offline";
+  const gateway = node?.status === "auth_required" ? uiText("Sign in required") : node?.status ?? uiText("Offline");
   const [open, setOpen] = useState(false);
   const [history, setHistory] = useState<Reading[]>([]);
   useEffect(() => {
@@ -68,39 +69,39 @@ export function NetworkStatus({ room, nodeId }: { room?: Room | null; nodeId?: s
   const points = history.flatMap(h => h.rtt === undefined ? [] : [h.rtt]);
   const peak = Math.max(100, ...points);
   const rate = (key: "up" | "down") => last && prev && last[key] >= prev[key] && last.time > prev.time
-    ? Math.round((last[key] - prev[key]) * 8 / (last.time - prev.time)) + " kbps" : "—";
+    ? Math.round((last[key] - prev[key]) * 8 / (last.time - prev.time)) + " " + uiText("kbps") : "—";
 
   return <>
-    <button className="ico-btn network-btn" type="button" style={{ color }} aria-label="Network status"
-      title={`Network status · ${last?.rtt == null ? "Server" : "Media"} ${ms(ping)}`} onClick={() => setOpen(true)}>
+    <button className="ico-btn network-btn" type="button" style={{ color }} aria-label={uiText("Network status")}
+      data-tooltip={uiText("Network status · {0} {1}", { 0: uiText(last?.rtt == null ? "Server" : "Media"), 1: ms(ping) })} onClick={() => setOpen(true)}>
       <Icon size={20} strokeWidth={2.5} />
     </button>
-    {open && createPortal(<Modal open title="Network status" size="sm" onClose={() => setOpen(false)}>
+    {open && createPortal(<Modal open title={uiText("Network status")} size="sm" onClose={() => setOpen(false)}>
       <div className="modal-stack">
         <div className="network-title" style={{ color }}>
-          <Icon size={22} /> {room ? last?.state ?? "Connecting" : gateway}
-          {last && <span> · {last.quality} quality</span>}
+          <Icon size={22} /> {uiText(room ? last?.state ?? "Connecting" : gateway)}
+          {last && <span> · {uiText(last.quality)} {uiText("quality")}</span>}
         </div>
-        {points.length > 1 && <svg viewBox="0 0 300 55" role="img" aria-label="Recent media round-trip time" className="network-chart">
+        {points.length > 1 && <svg viewBox="0 0 300 55" role="img" aria-label={uiText("Recent media round-trip time")} className="network-chart">
           <polyline fill="none" stroke={color} strokeWidth="2" points={points.map((v, i) => `${i * 300 / (points.length - 1)},${51 - 47 * v / peak}`).join(" ")} />
         </svg>}
         <dl className="network-details">
           {node && <>
-            <dt>Server</dt><dd>{nodeManager.nodeDisplayName(node)}</dd>
-            <dt>Version</dt><dd>{nodeManager.nodeVersionLabel(node)}</dd>
-            {node.region && <><dt>Region</dt><dd>{node.region}</dd></>}
-            <dt>Gateway</dt><dd>{gateway}</dd>
-            <dt>Server latency</dt><dd>{ms(node.latencyMs)}</dd>
+            <dt>{uiText("Server")}</dt><dd>{nodeManager.nodeDisplayName(node)}</dd>
+            <dt>{uiText("Version")}</dt><dd>{nodeManager.nodeVersionLabel(node)}</dd>
+            {node.region && <><dt>{uiText("Region")}</dt><dd>{node.region}</dd></>}
+            <dt>{uiText("Gateway")}</dt><dd>{uiText(gateway)}</dd>
+            <dt>{uiText("Server latency")}</dt><dd>{ms(node.latencyMs)}</dd>
           </>}
           {room && <>
-            <dt>Media round trip</dt><dd>{ms(last?.rtt)}</dd>
-            <dt>Recent average</dt><dd>{ms(points.length ? Math.round(points.reduce((sum, n) => sum + n, 0) / points.length) : null)}</dd>
-            <dt>Incoming jitter</dt><dd>{ms(last?.jitter)}</dd>
-            <dt>Incoming packet loss</dt><dd>{last && last.received + last.lost ? (100 * last.lost / (last.received + last.lost)).toFixed(2) + "%" : "—"}</dd>
-            <dt>Upload / download</dt><dd>{rate("up")} / {rate("down")}</dd>
+            <dt>{uiText("Media round trip")}</dt><dd>{ms(last?.rtt)}</dd>
+            <dt>{uiText("Recent average")}</dt><dd>{ms(points.length ? Math.round(points.reduce((sum, n) => sum + n, 0) / points.length) : null)}</dd>
+            <dt>{uiText("Incoming jitter")}</dt><dd>{ms(last?.jitter)}</dd>
+            <dt>{uiText("Incoming packet loss")}</dt><dd>{last && last.received + last.lost ? (100 * last.lost / (last.received + last.lost)).toFixed(2) + "%" : "—"}</dd>
+            <dt>{uiText("Upload / download")}</dt><dd>{rate("up")} / {rate("down")}</dd>
           </>}
         </dl>
-        <p className="set-hint">{room ? "Media updates every 2 seconds. A dash means no sample is available." : "Server latency is measured by periodic connection checks."}</p>
+        <p className="set-hint">{room ? uiText("Media updates every 2 seconds. A dash means no sample is available.") : uiText("Server latency is measured by periodic connection checks.")}</p>
       </div>
     </Modal>, document.body)}
   </>;

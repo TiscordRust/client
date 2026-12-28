@@ -1,3 +1,4 @@
+import { t as uiText } from "../lib/i18n";
 // Pinned Messages drawer & right-hand Message Thread side panel.
 import { scrollBehavior } from "../lib/motion";
 import { MessageSquareText, Pin, SendHorizontal, Trash2, X } from "lucide-react";
@@ -30,10 +31,10 @@ async function decodePin(
 ): Promise<PinnedMessage> {
   if (p.legacy_plaintext && !p.encryption_version) return p;
   if (!p.encryption_version && !isEncrypted && !e2eeManager.requiresEncryption(nodeId,guildId)) return p;
-  if (!nodeId || !p.encryption_version) return { ...p, content: "Unverified plaintext in encrypted channel" };
+  if (!nodeId || !p.encryption_version) return { ...p, content: uiText("Unverified plaintext in encrypted channel") };
   const res = await e2eeManager.decryptMessageContent(nodeId, channelId, p.id, p.content, p.author_id, p.sender_device_id, p.e2ee_epoch, "text", guildId);
   if (!res.ok) {
-    return { ...p, content: `🔒 Locked message (${res.reason})` };
+    return { ...p, content: uiText("🔒 Locked message ({0})", { 0: res.reason }) };
   }
   return {
     ...p,
@@ -50,7 +51,7 @@ async function decodeThreadMsg(
 ): Promise<ThreadMessage> {
   if (m.legacy_plaintext && !m.encryption_version) return m;
   if (!m.encryption_version && !isEncrypted && !e2eeManager.requiresEncryption(nodeId,thread.guild_id)) return m;
-  if (!nodeId || !m.encryption_version) return { ...m, content: "Unverified plaintext in encrypted thread" };
+  if (!nodeId || !m.encryption_version) return { ...m, content: uiText("Unverified plaintext in encrypted thread") };
   const res = await e2eeManager.decryptMessageContent(
     nodeId,
     thread.channel_id,
@@ -62,7 +63,7 @@ async function decodeThreadMsg(
     thread.id,
   );
   if (!res.ok) {
-    return { ...m, content: `🔒 Locked message (${res.reason})` };
+    return { ...m, content: uiText("🔒 Locked message ({0})", { 0: res.reason }) };
   }
   return { ...m, author: res.payload.senderName ?? m.author_id, content: res.payload.text };
 }
@@ -127,21 +128,21 @@ export function PinsDrawer({
     try {
       await api(`/channels/${channelId}/pins/${id}`, "DELETE");
       setPins((prev) => prev.filter((p) => p.id !== id));
-      toast("Message unpinned");
+      toast(uiText("Message unpinned"));
     } catch (e) {
       toast((e as Error).message, "error");
     }
   }
 
   return (
-    <div className="pins-popover" role="dialog" aria-label="Pinned messages">
+    <div className="pins-popover" role="dialog" aria-label={uiText("Pinned messages")}>
       <div className="pins-head">
         <div className="pins-title">
           <Pin size={15} strokeWidth={2} />
-          <span>Pinned Messages</span>
+          <span>{uiText("Pinned Messages")}</span>
           <small>{pins.length}</small>
         </div>
-        <button type="button" className="ui-close" aria-label="Close pins" onClick={onClose}>
+        <button type="button" className="ui-close" aria-label={uiText("Close pins")} onClick={onClose}>
           <X size={15} strokeWidth={2} />
         </button>
       </div>
@@ -149,7 +150,7 @@ export function PinsDrawer({
         {loading ? (
           <div className="search-empty"><Spinner size={18} /></div>
         ) : pins.length === 0 ? (
-          <div className="search-empty">No pinned messages in this channel yet.</div>
+          <div className="search-empty">{uiText("No pinned messages in this channel yet.")}</div>
         ) : (
           pins.map((p) => (
             <div className="pin-card" key={p.id}>
@@ -166,10 +167,10 @@ export function PinsDrawer({
                       onClose();
                     }}
                   >
-                    Jump
+                    {uiText("Jump")}
                   </button>
                   {canManagePins && (
-                    <ActionButton type="button" className="toast-x" title="Unpin" aria-label="Unpin message" onClick={() => unpin(p.id)}>
+                    <ActionButton type="button" className="toast-x" data-tooltip={uiText("Unpin")} aria-label={uiText("Unpin message")} onClick={() => unpin(p.id)}>
                       <Trash2 size={12} strokeWidth={1.8} />
                     </ActionButton>
                   )}
@@ -284,18 +285,18 @@ export function ThreadPanel({
   }
 
   return (
-    <aside className="thread-pane" aria-label={`Thread ${thread.name}`}>
+    <aside className="thread-pane" aria-label={uiText("Thread {0}", { 0: thread.name })}>
       <header className="thread-head">
         <div className="thread-title">
           <MessageSquareText size={16} strokeWidth={1.8} />
           <div className="thread-title-meta">
             <b>{thread.name}</b>
             <small>
-              {msgs.length} {msgs.length === 1 ? "reply" : "replies"}
+              {msgs.length} {msgs.length === 1 ? uiText("reply") : uiText("replies")}
             </small>
           </div>
         </div>
-        <button type="button" className="ui-close" aria-label="Close thread" onClick={onClose}>
+        <button type="button" className="ui-close" aria-label={uiText("Close thread")} onClick={onClose}>
           <X size={16} strokeWidth={2} />
         </button>
       </header>
@@ -304,7 +305,7 @@ export function ThreadPanel({
         {loading ? (
           <div className="search-empty"><Spinner size={20} /></div>
         ) : msgs.length === 0 ? (
-          <div className="search-empty">No replies in this thread yet. Start the discussion below.</div>
+          <div className="search-empty">{uiText("No replies in this thread yet. Start the discussion below.")}</div>
         ) : (
           msgs.map((m) => {
             const avVer = m.author_id in avatarVersions ? avatarVersions[m.author_id] : m.author_avatar_updated_at;
@@ -328,8 +329,8 @@ export function ThreadPanel({
       <form className="thread-composer" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <MentionEditor
           users={members}
-          placeholder={`Reply in ${thread.name}…`}
-          aria-label="Thread reply"
+          placeholder={uiText("Reply in {0}…", { 0: thread.name })}
+          aria-label={uiText("Thread reply")}
           aria-invalid={count.over}
           value={draft}
           rows={1}
@@ -345,7 +346,7 @@ export function ThreadPanel({
           loading={sending}
           disabled={!draft.trim() || count.over}
           icon={<SendHorizontal size={14} strokeWidth={1.8} />}
-          aria-label="Send thread reply"
+          aria-label={uiText("Send thread reply")}
         />
       </form>
       <div className="thread-message-count"><MessageCount count={count} /></div>

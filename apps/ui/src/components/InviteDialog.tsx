@@ -1,10 +1,11 @@
+import { t as uiText } from "../lib/i18n";
 import { streamerMode, useStreamerMode } from "../lib/streamerMode";
 import { Check, Copy, Hash, Volume2 } from "lucide-react";
 import { useState } from "react";
 import { nodeApi, type Guild, type Friend, type Channel } from "../lib/api";
 import { dmGroupIdFor, e2eeManager } from "../lib/crypto/e2eeManager";
 import { inviteLink, nodeManager } from "../lib/nodes";
-import { serverLink } from "../lib/internalLinks";
+import { serverLink, showCopyLink } from "../lib/internalLinks";
 import { toast } from "../lib/toast";
 import { Avatar } from "./Avatar";
 import { Button, Input, Modal } from "./ui";
@@ -12,10 +13,10 @@ import { Button, Input, Modal } from "./ui";
 export async function copyInvite(link: string) {
   try {
     await navigator.clipboard.writeText(link);
-    toast("Invite link copied");
+    toast(uiText("Invite link copied"));
   } catch {
-    if (streamerMode.isActive()) return toast("Unable to copy invite", "error");
-    window.prompt("Copy this invite link", link);
+    if (streamerMode.isActive()) return toast(uiText("Unable to copy invite"), "error");
+    showCopyLink(link);
   }
 }
 
@@ -50,16 +51,16 @@ export function InviteDialog({ guild, channel, friends, onClose, membersOnly }: 
   }
 
   return (
-    <Modal open onClose={onClose} title={`Invite friends to ${guild.name}`} size="sm">
+    <Modal open onClose={onClose} title={uiText("Invite friends to {server}", { server: guild.name })} size="sm">
       <div className="modal-stack">
         {channel && <div className="invite-target">
           {channel.kind === "voice" ? <Volume2 size={17} /> : <Hash size={17} />}
           <b>{channel.name}</b>
         </div>}
         {friends.length > 0 && <>
-          <Input aria-label="Search friends" placeholder="Search friends" value={query} onValueChange={setQuery} />
+          <Input aria-label={uiText("Search friends")} placeholder={uiText("Search friends")} value={query} onValueChange={setQuery} />
           <div className="invite-list">
-            {!matches.length && <small className="set-hint">No matching friends</small>}
+            {!matches.length && <small className="set-hint">{uiText("No matching friends")}</small>}
             {matches.map(f => (
               <div key={f.id}>
                 <Avatar name={f.username} userId={f.id} avatarUpdatedAt={f.avatar_updated_at} online={f.online} size={30} />
@@ -67,17 +68,17 @@ export function InviteDialog({ guild, channel, friends, onClose, membersOnly }: 
                 <Button size="sm" loading={status[f.id] === "sending"} disabled={!!status[f.id]}
                   icon={status[f.id] === "sent" ? <Check size={14} /> : undefined}
                   onClick={() => void send(f)}>
-                  {status[f.id] === "sent" ? "Sent" : "Invite"}
+                  {status[f.id] === "sent" ? uiText("Sent") : uiText("Invite")}
                 </Button>
               </div>
             ))}
           </div>
         </>}
         <div className="invite-copy">
-          <input aria-label="Invite link" readOnly value={hidden ? "••••" : link} onFocus={e => e.currentTarget.select()} />
-          <Button variant="primary" icon={<Copy size={15} />} onClick={() => copyInvite(link)}>Copy</Button>
+          <input aria-label={uiText("Invite link")} readOnly value={hidden ? "••••" : link} onFocus={e => e.currentTarget.select()} />
+          <Button variant="primary" icon={<Copy size={15} />} onClick={() => copyInvite(link)}>{uiText("Copy")}</Button>
         </div>
-        <small className="set-hint">{membersOnly ? "Only server members with access can join this channel." : "Anyone with this permanent link can join the server. Channel permissions still apply."}</small>
+        <small className="set-hint">{membersOnly ? uiText("Only server members with access can join this channel.") : uiText("Anyone with this permanent link can join the server. Channel permissions still apply.")}</small>
       </div>
     </Modal>
   );

@@ -4,6 +4,22 @@ All notable changes to Tiscord are documented in this file.
 
 ## [Unreleased]
 
+## [0.5.6] - 2026-12-28 (Stable)
+
+### Added
+- A bundled emoji font and bilingual picker with skin tones and suggestions based on recent and frequent use.
+- Custom tooltips, text editing menus, attachment playback controls and inline audio volume.
+
+### Changed
+- Expanded Persian translations and improved right-to-left layouts across chat, settings and server management.
+- Refined sliders, role editing and server icon controls for desktop and touch.
+
+### Fixed
+- Automatic idle now clears on activity or reconnect. Manual idle selections are remembered locally for each account and server.
+
+### Asset notice
+- See apps/ui/public/emoji-notices.txt for emoji artwork and metadata terms. The included Apple artwork is not licensed for commercial use.
+
 ## [0.5.5] - 2026-12-28 (Stable)
 
 ### Added
