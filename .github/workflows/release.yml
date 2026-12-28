@@ -82,7 +82,7 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.tag }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -133,7 +133,7 @@ jobs:
         run: npm ci
 
       - name: Build & upload Tauri bundles
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -146,7 +146,7 @@ jobs:
           releaseName: "Tiscord ${{ needs.prepare.outputs.tag }}"
           releaseDraft: true
           prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
-          includeUpdaterJson: true
+          uploadUpdaterJson: true
           args: ${{ steps.sync-ver.outputs.args }}
 
   publish:
