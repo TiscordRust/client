@@ -1,3 +1,4 @@
+import { t as uiText } from "../lib/i18n";
 import { Ban, Check, Crown, Lock, Shield } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
@@ -59,7 +60,7 @@ export function CreateGroupDmModal({
         member_ids: [...picked],
         is_encrypted: encrypted,
       });
-      toast(`Created group "${grp.name}"`);
+      toast(uiText("Created group \"{0}\"", { 0: grp.name }));
       onCreated(grp);
     } catch (e) {
       toast((e as Error).message, "error");
@@ -69,13 +70,13 @@ export function CreateGroupDmModal({
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="New Group DM" size="sm">
+    <Modal open={open} onClose={onClose} title={uiText("New Group DM")} size="sm">
       <form className="modal-stack" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <div className="field">
-          <label htmlFor="gdm-name-in">Group Name (optional)</label>
+          <label htmlFor="gdm-name-in">{uiText("Group Name (optional)")}</label>
           <Input
             id="gdm-name-in"
-            placeholder="Defaults to member names…"
+            placeholder={uiText("Defaults to member names…")}
             maxLength={64}
             value={name}
             onValueChange={setName}
@@ -83,9 +84,9 @@ export function CreateGroupDmModal({
           />
         </div>
         <div className="field">
-          <label>Select Friends ({picked.size} selected)</label>
+          <label>{uiText("Select Friends (")}{picked.size} {uiText("selected)")}</label>
           {friends.length === 0 ? (
-            <p className="set-hint">Add friends first to create a group DM.</p>
+            <p className="set-hint">{uiText("Add friends first to create a group DM.")}</p>
           ) : (
             <div className="gdm-friend-pick">
               {friends.map((f) => {
@@ -116,9 +117,9 @@ export function CreateGroupDmModal({
           )}
         </div>
         <div className="ui-dialog-actions">
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="ghost" onClick={onClose}>{uiText("Cancel")}</Button>
           <Button type="submit" variant="primary" loading={busy} disabled={picked.size === 0}>
-            Create Group ({picked.size + 1})
+            {uiText("Create Group (")}{picked.size + 1})
           </Button>
         </div>
       </form>
@@ -148,7 +149,7 @@ export function AddGroupMemberModal({
     setBusyId(friendId);
     try {
       const updated = await api<DmGroup>(`/groups/${group.id}/members`, "POST", { user_id: friendId });
-      toast("Friend added to group");
+      toast(uiText("Friend added to group"));
       onUpdated(updated);
     } catch (e) {
       toast((e as Error).message, "error");
@@ -158,10 +159,10 @@ export function AddGroupMemberModal({
   }
 
   return (
-    <Modal open={open && !!group} onClose={onClose} title={group ? `Add Friend to ${group.name}` : "Add Friend"} size="sm">
+    <Modal open={open && !!group} onClose={onClose} title={group ? uiText("Add Friend to {0}", { 0: group.name }) : uiText("Add Friend")} size="sm">
       <div className="modal-stack">
         {candidates.length === 0 ? (
-          <p className="set-hint">All of your friends are already in this group.</p>
+          <p className="set-hint">{uiText("All of your friends are already in this group.")}</p>
         ) : (
           <div className="gdm-friend-pick">
             {candidates.map((f) => (
@@ -171,14 +172,14 @@ export function AddGroupMemberModal({
                   <span>{f.username}</span>
                 </div>
                 <Button size="sm" variant="primary" loading={busyId === f.id} onClick={() => void add(f.id)}>
-                  Add
+                  {uiText("Add")}
                 </Button>
               </div>
             ))}
           </div>
         )}
         <div className="ui-dialog-actions">
-          <Button variant="ghost" onClick={onClose}>Close</Button>
+          <Button variant="ghost" onClick={onClose}>{uiText("Close")}</Button>
         </div>
       </div>
     </Modal>
@@ -200,13 +201,13 @@ export function RenameDialog({ state, onClose }: { state: RenameState; onClose: 
     }
   }
   return (
-    <Modal open={!!state} onClose={onClose} title={state?.title ?? "Rename"} size="sm">
+    <Modal open={!!state} onClose={onClose} title={state?.title ?? uiText("Rename")} size="sm">
       <form className="modal-stack" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <Input aria-label="New name" placeholder={state?.allowReset ? "Use account name" : "Name"} maxLength={state?.maxLength} value={name} onValueChange={setName} autoFocus />
+        <Input aria-label={uiText("New name")} placeholder={state?.allowReset ? uiText("Use account name") : uiText("Name")} maxLength={state?.maxLength} value={name} onValueChange={setName} autoFocus />
         <div className="ui-dialog-actions">
-          {state?.allowReset && <Button variant="ghost" onClick={() => setName("")}>Reset</Button>}
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" disabled={!state?.allowReset && !name.trim()}>Save</Button>
+          {state?.allowReset && <Button variant="ghost" onClick={() => setName("")}>{uiText("Reset")}</Button>}
+          <Button variant="ghost" onClick={onClose}>{uiText("Cancel")}</Button>
+          <Button type="submit" variant="primary" disabled={!state?.allowReset && !name.trim()}>{uiText("Save")}</Button>
         </div>
       </form>
     </Modal>
@@ -214,10 +215,10 @@ export function RenameDialog({ state, onClose }: { state: RenameState; onClose: 
 }
 
 const BAN_DELETE_RANGES = [
-  { value: "0", label: "Don't delete any messages" },
-  { value: "3600", label: "Previous 1 hour" },
-  { value: "86400", label: "Previous 24 hours" },
-  { value: "604800", label: "Previous 7 days" },
+  { value: "0", get label() { return uiText("Don't delete any messages"); } },
+  { value: "3600", get label() { return uiText("Previous 1 hour"); } },
+  { value: "86400", get label() { return uiText("Previous 24 hours"); } },
+  { value: "604800", get label() { return uiText("Previous 7 days"); } },
 ];
 
 export function BanMemberModal({
@@ -251,7 +252,7 @@ export function BanMemberModal({
       if (delSecs !== "0") qs.set("delete_message_secs", delSecs);
       const res = await api<{ deleted_messages?: number }>(`/guilds/${guild.id}/members/${target.id}?${qs.toString()}`, "DELETE");
       const n = res.deleted_messages ?? 0;
-      toast(n > 0 ? `Banned ${target.username} and removed ${n} message(s)` : `Banned ${target.username}`);
+      toast(n > 0 ? uiText("Banned {0} and removed {1} message(s)", { 0: target.username, 1: n }) : uiText("Banned {0}", { 0: target.username }));
       onDone();
     } catch (e) {
       toast((e as Error).message, "error");
@@ -261,14 +262,14 @@ export function BanMemberModal({
   }
 
   return (
-    <Modal open={!!target && !!guild} onClose={onClose} title={target ? `Ban ${target.username}` : "Ban Member"} size="sm">
+    <Modal open={!!target && !!guild} onClose={onClose} title={target ? uiText("Ban {0}", { 0: target.username }) : uiText("Ban Member")} size="sm">
       <form className="modal-stack" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <p className="set-hint">They will be removed and prevented from rejoining this server until unbanned.</p>
+        <p className="set-hint">{uiText("They will be removed and prevented from rejoining this server until unbanned.")}</p>
         <div className="field">
-          <label htmlFor="ban-reason-in">Reason (optional)</label>
+          <label htmlFor="ban-reason-in">{uiText("Reason (optional)")}</label>
           <Input
             id="ban-reason-in"
-            placeholder="e.g. Repeated spam or rule violation"
+            placeholder={uiText("e.g. Repeated spam or rule violation")}
             maxLength={200}
             value={reason}
             onValueChange={setReason}
@@ -276,13 +277,13 @@ export function BanMemberModal({
           />
         </div>
         <div className="field">
-          <label>Delete Message History</label>
-          <Select aria-label="Delete message history" value={delSecs} onValueChange={setDelSecs} items={BAN_DELETE_RANGES} />
+          <label>{uiText("Delete Message History")}</label>
+          <Select aria-label={uiText("Delete message history")} value={delSecs} onValueChange={setDelSecs} items={BAN_DELETE_RANGES} />
         </div>
         <div className="ui-dialog-actions">
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="ghost" onClick={onClose}>{uiText("Cancel")}</Button>
           <Button type="submit" variant="danger" loading={busy} icon={<Ban size={14} />}>
-            Ban Member
+            {uiText("Ban Member")}
           </Button>
         </div>
       </form>
@@ -328,7 +329,7 @@ export function GuildDialog({
   const effectiveNode = authedNodes.find((n) => n.id === effectiveNodeId) ?? null;
   const activeQuota = effectiveNodeId === activeNodeId ? (targetQuota ?? quota) : targetQuota;
   const canCreate = activeQuota ? activeQuota.can_create_servers : true;
-  const hubName = activeQuota?.primary_guild_name || "the main server";
+  const hubName = activeQuota?.primary_guild_name || uiText("the main server");
   const supportsPqE2ee = effectiveNode ? effectiveNode.capabilities.includes("pq-e2ee-v1") : true;
 
   useEffect(() => {
@@ -386,14 +387,14 @@ export function GuildDialog({
         const existing = nodeManager.findNodeByUrl(parsed.nodeUrl);
         if (existing) {
           if (!existing.token) {
-            toast(`Please sign in to "${nodeManager.nodeDisplayName(existing)}" first`, "error");
+            toast(uiText("Please sign in to \"{0}\" first", { 0: nodeManager.nodeDisplayName(existing) }), "error");
             onOpenNodes(code);
             return;
           }
           joinNodeId = existing.id;
         } else {
           const added = await nodeManager.addNode(parsed.nodeUrl, { activate: false });
-          toast(`Sign in to "${nodeManager.nodeDisplayName(added)}" to complete joining "${parsed.code}"`);
+          toast(uiText("Sign in to \"{0}\" to complete joining \"{1}\"", { 0: nodeManager.nodeDisplayName(added), 1: parsed.code }));
           onOpenNodes(code);
           return;
         }
@@ -435,14 +436,14 @@ export function GuildDialog({
 
   const nodeSelector = authedNodes.length > 1 && (
     <div className="field">
-      <label>Account</label>
+      <label>{uiText("Account")}</label>
       <Select
-        aria-label="Account"
+        aria-label={uiText("Account")}
         value={effectiveNodeId}
         onValueChange={setTargetNodeId}
         items={authedNodes.map((n) => ({
           value: n.id,
-          label: `${n.user?.username ?? "Account"} · ${nodeManager.nodeDisplayName(n)}`,
+          label: `${n.user?.username ?? uiText("Account")} · ${nodeManager.nodeDisplayName(n)}`,
         }))}
       />
     </div>
@@ -453,14 +454,14 @@ export function GuildDialog({
       <div className="quota-banner">
         <Crown size={14} strokeWidth={2} />
         <span>
-          {activeQuota.is_instance_admin ? "Main Server Admin" : `Role in ${hubName}`} · Unlimited servers ({activeQuota.owned_servers_count} owned)
+          {activeQuota.is_instance_admin ? uiText("Main Server Admin") : uiText("Role in {0}", { 0: hubName })} {uiText("· Unlimited servers (")}{activeQuota.owned_servers_count} {uiText("owned)")}
         </span>
       </div>
     ) : activeQuota.can_create_servers ? (
       <div className="quota-banner">
         <Shield size={14} strokeWidth={2} />
         <span>
-          Server Quota: <b>{activeQuota.owned_servers_count} / {activeQuota.max_owned_servers}</b> owned (via {hubName})
+          {uiText("Server Quota:")} <b>{activeQuota.owned_servers_count} / {activeQuota.max_owned_servers}</b> {uiText("owned (via")} {hubName})
         </span>
       </div>
     ) : (
@@ -468,23 +469,23 @@ export function GuildDialog({
         <Lock size={14} strokeWidth={2} />
         <span>
           {activeQuota.max_owned_servers === 0
-            ? `Creating servers is restricted by roles in ${hubName}. You can still join servers using an invite code.`
-            : `Server creation limit reached (${activeQuota.owned_servers_count}/${activeQuota.max_owned_servers}). Ask an admin in ${hubName} for a higher role.`}
+            ? uiText("Creating servers is restricted by roles in {0}. You can still join servers using an invite code.", { 0: hubName })
+            : uiText("Server creation limit reached ({0}/{1}). Ask an admin in {2} for a higher role.", { 0: activeQuota.owned_servers_count, 1: activeQuota.max_owned_servers, 2: hubName })}
         </span>
       </div>
     )
   ) : null;
 
   return (
-    <Modal open={open} onClose={onClose} title="Add a Server" size="sm">
+    <Modal open={open} onClose={onClose} title={uiText("Add a Server")} size="sm">
       <div className="modal-stack">
         <Segmented
           block
-          aria-label="Create, join, or use template"
+          aria-label={uiText("Create, join, or use template")}
           items={[
-            { value: "create", label: "Create" },
-            { value: "join", label: "Join Code" },
-            { value: "template", label: "Use Template" },
+            { value: "create", label: uiText("Create") },
+            { value: "join", label: uiText("Join Code") },
+            { value: "template", label: uiText("Use Template") },
           ]}
           value={tab}
           onValueChange={setTab}
@@ -512,21 +513,21 @@ export function GuildDialog({
             {nodeSelector}
             {quotaBanner}
             <div className="field">
-              <label htmlFor="gname">Server name</label>
-              <Input id="gname" placeholder="e.g. Squad IR, EU Gaming, Private" value={name} onValueChange={setName} disabled={!canCreate} autoFocus />
+              <label htmlFor="gname">{uiText("Server name")}</label>
+              <Input id="gname" placeholder={uiText("e.g. Squad IR, EU Gaming, Private")} value={name} onValueChange={setName} disabled={!canCreate} autoFocus />
             </div>
 
             {encrypted && (
               <div className="field">
-                <label>New device approval</label>
+                <label>{uiText("New device approval")}</label>
                 <Select
-                  aria-label="Key admission policy"
+                  aria-label={uiText("Key admission policy")}
                   value={admissionMode}
                   onValueChange={(v) => setAdmissionMode(v as "auto" | "admin_approve" | "signed_ticket")}
                   items={[
-                    { value: "auto", label: "Automatic (default — no approval needed)" },
-                    { value: "admin_approve", label: "Signed owner approval" },
-                    { value: "signed_ticket", label: "Owner approval or single-use device ticket" },
+                    { value: "auto", label: uiText("Automatic (default — no approval needed)") },
+                    { value: "admin_approve", label: uiText("Signed owner approval") },
+                    { value: "signed_ticket", label: uiText("Owner approval or single-use device ticket") },
                   ]}
                 />
               </div>
@@ -534,31 +535,31 @@ export function GuildDialog({
 
             <Button type="submit" variant="primary" loading={busy} disabled={!canCreate || !supportsPqE2ee || !name.trim() || effectiveNode?.status === "offline"} block>
               {effectiveNode?.status === "offline"
-                ? "Selected Node Offline"
+                ? uiText("Selected Node Offline")
                 : canCreate
-                  ? "Create Server"
-                  : "Creation Restricted"}
+                  ? uiText("Create Server")
+                  : uiText("Creation Restricted")}
             </Button>
           </form>
         ) : tab === "join" ? (
           <form className="modal-stack" onSubmit={(e) => { e.preventDefault(); if (code.trim()) void joinWithCode(); }}>
             {nodeSelector}
             <div className="field">
-              <label htmlFor="gcode">Invite link or code</label>
+              <label htmlFor="gcode">{uiText("Invite link or code")}</label>
               <Input
                 id="gcode"
-                placeholder="a1b2c3d4 or a1b2c3d4@de.example.com"
+                placeholder={uiText("a1b2c3d4 or a1b2c3d4@de.example.com")}
                 value={code}
                 onValueChange={setCode}
                 autoFocus
               />
               <small className="set-hint">
                 {parseInviteInput(code).nodeUrl
-                  ? `Join on ${parseInviteInput(code).nodeUrl}. Voice connections require confirmation.`
-                  : "Paste a server, text channel or voice invite link, or enter a code."}
+                  ? uiText("Join on {0}. Voice connections require confirmation.", { 0: parseInviteInput(code).nodeUrl ?? "" })
+                  : uiText("Paste a server, text channel or voice invite link, or enter a code.")}
               </small>
             </div>
-            <Button type="submit" variant="primary" loading={busy} disabled={!code.trim()} block>Join Server</Button>
+            <Button type="submit" variant="primary" loading={busy} disabled={!code.trim()} block>{uiText("Join Server")}</Button>
           </form>
         ) : (
           <form
@@ -586,11 +587,11 @@ export function GuildDialog({
             {nodeSelector}
             {quotaBanner}
             <div className="field">
-              <label htmlFor="tpl-code-in">Template code</label>
+              <label htmlFor="tpl-code-in">{uiText("Template code")}</label>
               <div className="srv-upload-row">
-                <Input id="tpl-code-in" placeholder="e.g. tpl_ab12cd34ef" value={tplCode} onValueChange={setTplCode} autoFocus />
+                <Input id="tpl-code-in" placeholder={uiText("e.g. tpl_ab12cd34ef")} value={tplCode} onValueChange={setTplCode} autoFocus />
                 <Button type="button" size="md" variant="secondary" loading={loadingTpl} disabled={!tplCode.trim()} onClick={() => void previewTemplate()}>
-                  Load
+                  {uiText("Load")}
                 </Button>
               </div>
             </div>
@@ -600,7 +601,7 @@ export function GuildDialog({
                   <b>{tplPreview.name}</b>
                   {tplPreview.description && <small>{tplPreview.description}</small>}
                   <small>
-                    {tplPreview.summary.categories} categories · {tplPreview.summary.channels} channels · {tplPreview.summary.roles} roles
+                    {tplPreview.summary.categories} {uiText("categories ·")} {tplPreview.summary.channels} {uiText("channels ·")} {tplPreview.summary.roles} {uiText("roles")}
                   </small>
                   {tplPreview.summary.channel_names.length > 0 && (
                     <div className="tpl-chips">
@@ -611,11 +612,11 @@ export function GuildDialog({
                   )}
                 </div>
                 <div className="field">
-                  <label htmlFor="tpl-srv-name">New Server Name</label>
-                  <Input id="tpl-srv-name" placeholder="Name for your new server" maxLength={64} value={tplServerName} onValueChange={setTplServerName} disabled={!canCreate} />
+                  <label htmlFor="tpl-srv-name">{uiText("New Server Name")}</label>
+                  <Input id="tpl-srv-name" placeholder={uiText("Name for your new server")} maxLength={64} value={tplServerName} onValueChange={setTplServerName} disabled={!canCreate} />
                 </div>
                 <Button type="submit" variant="primary" loading={busy} disabled={!canCreate || !tplServerName.trim()} block>
-                  {canCreate ? "Create Server from Template" : "Creation Restricted"}
+                  {canCreate ? uiText("Create Server from Template") : uiText("Creation Restricted")}
                 </Button>
               </>
             )}
@@ -685,28 +686,28 @@ export function ChannelDialog({
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Create Channel" size="md">
+    <Modal open={open} onClose={onClose} title={uiText("Create Channel")} size="md">
       <form className="modal-stack" onSubmit={(e) => { e.preventDefault(); void create(); }}>
         <Segmented
           block
-          aria-label="Channel type"
-          items={[{ value: "text", label: "# Text" }, { value: "voice", label: "Voice" }]}
+          aria-label={uiText("Channel type")}
+          items={[{ value: "text", label: uiText("# Text") }, { value: "voice", label: uiText("Voice") }]}
           value={kind}
           onValueChange={setKind}
         />
         <div className="field">
-          <label htmlFor="cname">Channel name</label>
-          <Input id="cname" placeholder={kind === "text" ? "general-chat" : "Voice Lounge"} value={name} onValueChange={setName} autoFocus />
+          <label htmlFor="cname">{uiText("Channel name")}</label>
+          <Input id="cname" placeholder={kind === "text" ? uiText("general-chat") : uiText("Voice Lounge")} value={name} onValueChange={setName} autoFocus />
         </div>
         {categories.length > 0 && (
           <div className="field">
-            <label>Category</label>
+            <label>{uiText("Category")}</label>
             <Select
-              aria-label="Channel category"
+              aria-label={uiText("Channel category")}
               value={catId || "__none__"}
               onValueChange={(v) => setCatId(v === "__none__" ? "" : v)}
               items={[
-                { value: "__none__", label: "Uncategorized" },
+                { value: "__none__", label: uiText("Uncategorized") },
                 ...categories.map((c) => ({ value: c.id, label: c.name })),
               ]}
             />
@@ -714,17 +715,17 @@ export function ChannelDialog({
         )}
         {supportsPrivate && <div className="set-toggle access-privacy">
           <div>
-            <div className="set-title"><Lock size={15}/> Private Channel</div>
-            <div className="set-hint">Only you, administrators and the roles or members you select can see this channel.</div>
+            <div className="set-title"><Lock size={15}/> {uiText("Private Channel")}</div>
+            <div className="set-hint">{uiText("Only you, administrators and the roles or members you select can see this channel.")}</div>
           </div>
-          <Switch aria-label="Private Channel" disabled={busy} checked={privateChannel} onCheckedChange={setPrivateChannel}/>
+          <Switch aria-label={uiText("Private Channel")} disabled={busy} checked={privateChannel} onCheckedChange={setPrivateChannel}/>
         </div>}
         {privateChannel && <AccessPicker roles={roles} members={members.filter(m => m.id !== selfId)}
           selected={access} disabled={busy} onPick={t => setAccess(prev => {
             const rest = prev.filter(item => item.id !== t.id || item.type !== t.type);
             return rest.length === prev.length ? [...prev, t] : rest;
           })}/>}
-        <Button type="submit" variant="primary" loading={busy} disabled={!name.trim()} block>Create Channel</Button>
+        <Button type="submit" variant="primary" loading={busy} disabled={!name.trim()} block>{uiText("Create Channel")}</Button>
       </form>
     </Modal>
   );

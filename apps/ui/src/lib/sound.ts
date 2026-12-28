@@ -1,3 +1,4 @@
+import { t as localize } from "./i18n";
 import { streamerMode } from "./streamerMode";
 // Authentic Stoat (AGPL-3.0) audio assets for notifications, Poke, calls, voice UI, and screen sharing,
 // plus custom/built-in Soundboard playback and desktop alerts.
@@ -314,7 +315,7 @@ export function notifyDesktop(title: string, body: string, onClick?: () => void,
   if (!scopeEnabled && (s.desktopAlerts[kind] ?? defaultDesktopAlerts[kind]) === false) return;
   if (s.hidePreviews) {
     title = "Tiscord";
-    body = "New notification";
+    body = localize("New notification");
   }
   if (streamerMode.isActive() || dndActive || !s.desktopNotifications || (!document.hidden && document.hasFocus())) return;
   void showNotification(title, body, onClick).catch(() => {});

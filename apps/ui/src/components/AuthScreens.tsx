@@ -1,5 +1,5 @@
 import { Globe, KeyRound, Lock, User as UserIcon } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { api, type AuthResult } from "../lib/api";
 import { e2eeManager } from "../lib/crypto/e2eeManager";
@@ -48,7 +48,7 @@ export function ConnectScreen({ onDone }: { onDone: () => void }) {
 
   async function connect() {
     const norm = normalizeServer(url);
-    if (!norm) return setError("Enter your server address");
+    if (!norm) return setError(t("Enter your server address"));
     setBusy(true);
     setError("");
     try {
@@ -58,7 +58,7 @@ export function ConnectScreen({ onDone }: { onDone: () => void }) {
       if (active) await nodeManager.refreshNodeInfo(active.id);
       onDone();
     } catch {
-      setError("Couldn't reach a Tiscord server at that address");
+      setError(t("Couldn't reach a Tiscord server at that address"));
     } finally {
       setBusy(false);
     }
@@ -75,13 +75,13 @@ export function ConnectScreen({ onDone }: { onDone: () => void }) {
               id="server"
               size="lg"
               icon={<Globe size={16} strokeWidth={1.8} />}
-              placeholder="localhost:8080 or chat.example.com"
+              dir="ltr" placeholder={t("localhost:8080 or chat.example.com")}
               value={url}
               onValueChange={setUrl}
               autoFocus
             />
           </div>
-          {error && <p className="err-msg" role="alert">{error}</p>}
+          {error && <p className="err-msg" role="alert">{t(error)}</p>}
           <Button type="submit" variant="primary" size="lg" loading={busy} block>
             {t("auth.continue", undefined, locale)}
           </Button>
@@ -107,6 +107,8 @@ export function AuthScreen({
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [recovery, setRecovery] = useState("");
+  const [recoverOpen, setRecoverOpen] = useState(false);
+  const backupInput = useRef<HTMLInputElement>(null);
   const [backup, setBackup] = useState<File | null>(null);
   const [code, setCode] = useState("");
   const [confirmation, setConfirmation] = useState("");
@@ -128,7 +130,7 @@ export function AuthScreen({
     setError("");
     try {
       if (mode === "reset") {
-        if (password !== confirmation) throw new Error("Passwords do not match");
+        if (password !== confirmation) throw new Error(t("Passwords do not match"));
         await api("/auth/reset-password", "POST", { username: username.trim(), code: code.trim(), new_password: password });
         switchMode("login");
         setResetDone(true);
@@ -142,7 +144,7 @@ export function AuthScreen({
       }
       onAuthed(r);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong");
+      setError(e instanceof Error ? e.message : t("Something went wrong"));
     } finally {
       setBusy(false);
     }
@@ -155,13 +157,13 @@ export function AuthScreen({
     setError("");
     try {
       if (backup) {
-        if (!recovery.trim() || backup.size > 65536) throw new Error("Select an encrypted backup and enter the recovery key");
+        if (!recovery.trim() || backup.size > 65536) throw new Error(t("Select an encrypted backup and enter the recovery key"));
         await e2eeManager.importVault(activeId, JSON.parse(await backup.text()), recovery.trim());
       }
       const r = await e2eeManager.authenticateNodeWithKey(activeId, username.trim() || undefined);
       onAuthed(r);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Cryptographic key login failed");
+      setError(e instanceof Error ? e.message : t("Cryptographic key login failed"));
     } finally {
       setKeyBusy(false);
     }
@@ -173,7 +175,7 @@ export function AuthScreen({
         <Brand />
         {mode === "reset" ? <h3>{t("auth.resetPassword", undefined, locale)}</h3> : <Segmented
           block
-          aria-label="Log in or create account"
+          aria-label={t("Log in or create account")}
           items={[
             { value: "login", label: t("auth.loginTab", undefined, locale) },
             { value: "register", label: t("auth.register", undefined, locale) },
@@ -198,7 +200,7 @@ export function AuthScreen({
           {mode === "reset" && <div className="field">
             <label htmlFor="recovery-code">{t("auth.recoveryCode", undefined, locale)}</label>
             <Input id="recovery-code" type="password" autoComplete="off" value={code} onValueChange={setCode} required />
-            <p className="set-hint">Use the code you saved from Settings → Password on this server. Key-only accounts can restore a backup from Log in.</p>
+            <p className="set-hint">{t("Use the code you saved from Settings → Password on this server. Key-only accounts can restore a backup from Log in.")}</p>
           </div>}
           <div className="field">
             <label htmlFor="p-input">{mode === "reset" ? t("auth.newPassword", undefined, locale) : t("auth.password", undefined, locale)}</label>
@@ -214,8 +216,8 @@ export function AuthScreen({
             />
           </div>
           {mode === "reset" && <Input type="password" required autoComplete="new-password" placeholder={t("auth.confirmPassword", undefined, locale)} aria-label={t("auth.confirmPassword", undefined, locale)} value={confirmation} onValueChange={setConfirmation} />}
-          {resetDone && <p role="status">Password reset. Log in with your new password and create a fresh recovery code.</p>}
-          {error && <p className="err-msg" role="alert">{error}</p>}
+          {resetDone && <p role="status">{t("Password reset. Log in with your new password and create a fresh recovery code.")}</p>}
+          {error && <p className="err-msg" role="alert">{t(error)}</p>}
           <Button type="submit" variant="primary" size="lg" loading={busy} block>
             {mode === "reset" ? t("auth.resetPassword", undefined, locale) : mode === "login" ? t("auth.loginTab", undefined, locale) : t("auth.register", undefined, locale)}
           </Button>
@@ -234,12 +236,16 @@ export function AuthScreen({
             >
               {backup ? t("auth.restoreAndSignIn", undefined, locale) : t("auth.continueWithKey", undefined, locale)}
             </Button>
-            <details>
-              <summary>{t("auth.recoverKeyAccount", undefined, locale)}</summary>
-              <label>Encrypted backup <input type="file" accept=".json" onChange={e => setBackup(e.target.files?.[0] ?? null)} /></label>
-              <input type="password" autoComplete="off" placeholder="Recovery key" value={recovery} onChange={e => setRecovery(e.target.value)} />
-              <p className="set-hint">Select your backup, enter the recovery key, then choose Restore and sign in.</p>
-            </details>
+            <Button variant="ghost" aria-expanded={recoverOpen} onClick={() => setRecoverOpen(!recoverOpen)}>
+              {t("auth.recoverKeyAccount", undefined, locale)}
+            </Button>
+            <div className="recovery-fields" hidden={!recoverOpen}>
+              <input ref={backupInput} hidden type="file" accept=".json" onChange={e => setBackup(e.target.files?.[0] ?? null)} />
+              <Button onClick={() => backupInput.current?.click()}>{t("Choose encrypted backup")}</Button>
+              {backup && <bdi>{backup.name}</bdi>}
+              <Input type="password" autoComplete="off" placeholder={t("Recovery key")} value={recovery} onChange={e => setRecovery(e.target.value)} />
+              <p className="set-hint">{t("Select your backup, enter the recovery key, then choose Restore and sign in.")}</p>
+            </div>
           </>}
         </form>
         {canChangeServer && (

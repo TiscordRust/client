@@ -1,3 +1,4 @@
+import { t as uiText } from "../lib/i18n";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import type { Channel, GuildRole, Member, User } from "../lib/api";
 import { Input, Modal } from "./ui";
@@ -76,7 +77,7 @@ export function MessageReferences({ children, people, guildMembers, channels, ro
       {audience && guildMembers && (
         <Modal open onClose={close} title={`@${audience.name} · ${matches.length}`} size="sm">
           <div className="modal-stack">
-            <Input aria-label="Search members" placeholder="Search members" value={query} onValueChange={setQuery} />
+            <Input aria-label={uiText("Search members")} placeholder={uiText("Search members")} value={query} onValueChange={setQuery} />
             <div className="mention-members">
               {matches.slice(0, 50).map(m => (
                 <button key={m.id} type="button" onClick={e => {
@@ -87,8 +88,8 @@ export function MessageReferences({ children, people, guildMembers, channels, ro
                   {m.nickname && m.nickname + " "}@{m.username}
                 </button>
               ))}
-              {!matches.length && <small>No matching members</small>}
-              {matches.length > 50 && <small>Showing the first 50. Search to narrow the list.</small>}
+              {!matches.length && <small>{uiText("No matching members")}</small>}
+              {matches.length > 50 && <small>{uiText("Showing the first 50. Search to narrow the list.")}</small>}
             </div>
           </div>
         </Modal>

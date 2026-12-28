@@ -1,3 +1,4 @@
+import { t as localize } from "../lib/i18n";
 import { useEffect, useRef } from "react";
 import { voice } from "../lib/voice";
 
@@ -20,10 +21,10 @@ export function PeerVolume({ id, name, value }: { id: string; name: string; valu
     voice.setUserVolume(id, n);
   }
   return (
-    <input ref={ref} type="range" className="peer-volume" aria-label={name + " volume"}
+    <input ref={ref} type="range" className="ui-slider peer-volume" aria-label={name + localize(" volume")}
       min={0} max={200} step={5} value={Math.round(value / 5) * 5}
       aria-valuetext={Math.round(value / 5) * 5 + "%"}
-      style={{ "--level": value / 2 + "%" } as React.CSSProperties}
+      style={{ "--pct": Math.round(value / 5) * 2.5 + "%" } as React.CSSProperties}
       onChange={e => change(e.currentTarget.valueAsNumber)}
       onDoubleClick={() => change(100)}
     />

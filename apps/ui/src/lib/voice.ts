@@ -1,3 +1,4 @@
+import { t as localize } from "./i18n";
 // Voice engine: LiveKit room + mic chain + mute/deafen/PTT + server moderation
 // + 200% Web Audio boost + Priority Speaker ducking + Whisper Lists + Soundboard + AFK + Stream Quality Picker.
 import {
@@ -165,7 +166,7 @@ class VoiceEngine {
   watch(identity: string | null, joining = false) {
     if (!identity) void streamWatch.closeAll();
     const watching = this.streams?.watch(identity, joining);
-    if (identity && !watching) this.set({ notice: "This stream has ended" });
+    if (identity && !watching) this.set({ notice: localize("This stream has ended") });
   }
   private e2eeKeyProvider: PqVoiceKeyProvider | null = null;
   private keyCheck?: number;
@@ -206,7 +207,7 @@ class VoiceEngine {
     document.body.append(this.whisperHost);
 
     subscribeSettings(previous => void this.applySettings(previous).catch(e =>
-      this.set({ error: e instanceof Error ? e.message : "Could not apply voice settings" })));
+      this.set({ error: e instanceof Error ? e.message : localize("Could not apply voice settings") })));
     window.addEventListener("keydown", (e) => this.key(e, true));
     window.addEventListener("keyup", (e) => this.key(e, false));
     window.addEventListener("mousedown", e => this.key(e, true));
@@ -244,13 +245,13 @@ class VoiceEngine {
       if (this.snap.channel?.guild_id !== d.guild_id || (this.snap.nodeId && this.snap.nodeId !== nodeId)) return;
       const msg =
         d.server_deafened && !this.snap.serverDeafened
-          ? "You were server deafened by a moderator"
+          ? localize("You were server deafened by a moderator")
           : d.server_muted && !this.snap.serverMuted
-            ? "You were server muted by a moderator"
+            ? localize("You were server muted by a moderator")
             : !d.server_muted && this.snap.serverMuted && !d.server_deafened
-              ? "Your server mute was removed"
+              ? localize("Your server mute was removed")
               : !d.server_deafened && this.snap.serverDeafened
-                ? "Your server deafen was removed"
+                ? localize("Your server deafen was removed")
                 : null;
       this.set({ serverMuted: d.server_muted, serverDeafened: d.server_deafened, notice: msg ?? this.snap.notice });
       this.applyAllOutputs();
@@ -259,7 +260,7 @@ class VoiceEngine {
 
     onAnyNode("voice.kicked", (d: { guild_id: string }, nodeId: string) => {
       if (this.snap.channel?.guild_id === d.guild_id && this.snap.status !== "idle" && (!this.snap.nodeId || this.snap.nodeId === nodeId)) {
-        this.set({ notice: "You were disconnected from the voice channel by a moderator" });
+        this.set({ notice: localize("You were disconnected from the voice channel by a moderator") });
         void this.leave();
       }
     });
@@ -270,9 +271,9 @@ class VoiceEngine {
         if (d.afk) {
           this.selfMuted = true;
           this.savePrefs();
-          this.set({ muted: true, notice: `Moved to ${d.channel_name} due to inactivity` });
+          this.set({ muted: true, notice: localize("Moved to {0} due to inactivity", { 0: d.channel_name }) });
         } else {
-          this.set({ notice: `Moved to ${d.channel_name}` });
+          this.set({ notice: localize("Moved to {0}", { 0: d.channel_name }) });
         }
         void this.join(dest, undefined, nodeId, this.snap.e2eeActive);
       }
@@ -793,7 +794,7 @@ class VoiceEngine {
           p.isLocal || this.snap.deafened || this.snap.serverDeafened) return;
       if (joined) playVoiceJoinSound(true);
       else playVoiceLeaveSound(true);
-      notifyDesktop(p.name || p.identity, joined ? "Joined your voice channel" : "Left your voice channel",
+      notifyDesktop(p.name || p.identity, joined ? localize("Joined your voice channel") : localize("Left your voice channel"),
         undefined, joined ? "join" : "leave");
     };
     room
@@ -896,7 +897,7 @@ class VoiceEngine {
       }
       this.refresh();
     }).catch(e => {
-      if (this.room === room) this.set({ error: e instanceof Error ? e.message : "Could not update microphone" });
+      if (this.room === room) this.set({ error: e instanceof Error ? e.message : localize("Could not update microphone") });
     });
     return this.micQueue;
   }

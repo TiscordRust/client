@@ -1,3 +1,4 @@
+import { t as localize } from "../lib/i18n";
 import { useEffect, useState } from "react";
 import { RotateCcw, X } from "lucide-react";
 import { actionIds, actions, bindingError, chord, defaults, describe, modifier, mouseCode, type Action } from "../lib/keybinds";
@@ -42,8 +43,8 @@ export function KeybindSettings({ pttOnly = false }: { pttOnly?: boolean }) {
       if (!problem && action === "ptt" && bridge) {
         try {
           if (!await bridge.core.invoke<boolean>("ptt_supported", {code: value}))
-            problem = "This device does not support that key. Choose another.";
-        } catch { problem = "Could not check the push-to-talk key."; }
+            problem = localize("This device does not support that key. Choose another.");
+        } catch { problem = localize("Could not check the push-to-talk key."); }
       }
       if (cancelled) return;
       if (problem) setError(problem);
@@ -84,18 +85,18 @@ export function KeybindSettings({ pttOnly = false }: { pttOnly?: boolean }) {
 
   function row(id: Target) {
     const ptt = id === "ptt";
-    const name = ptt ? "Push to talk" : actions[id];
+    const name = ptt ? localize("Push to talk") : localize(actions[id]);
     const value = ptt ? s.pttKey : s.hotkeys[id];
     const active = target === id;
     return <div key={id} className="keybind-row">
-      <span>{ptt ? "Hold to talk" : name}</span>
+      <span>{ptt ? localize("Hold to talk") : name}</span>
       <Button size="sm" variant={active ? "primary" : "secondary"}
-        aria-label={active ? "Cancel recording" : "Set " + name + " shortcut: " + (describe(value) || "Not set")}
+        aria-label={active ? localize("Cancel recording") : localize("Set ") + name + localize(" shortcut: ") + (describe(value) || localize("Not set"))}
         onClick={() => {setError(""); setTarget(active ? null : id);}}>
-        {active ? "Press keys..." : describe(value) || "Not set"}
+        {active ? localize("Press keys...") : describe(value) || localize("Not set")}
       </Button>
       {!ptt && <Button size="sm" variant="ghost" icon={<X size={14}/>} disabled={!value || !!target}
-        title="Clear shortcut" aria-label={"Clear " + name} onClick={() => {
+        data-tooltip={localize("Clear shortcut")} aria-label={localize("Clear ") + name} onClick={() => {
           setError("");
           updateSettings({hotkeys: {...s.hotkeys, [id]: ""}});
         }} />}
@@ -105,27 +106,27 @@ export function KeybindSettings({ pttOnly = false }: { pttOnly?: boolean }) {
   return <div className="set-section">
     <div className="set-toggle">
       <div>
-        <div className="set-title">Push to talk</div>
-        <div className="set-hint">{isDesktop ? "Hold the shortcut in a call or voice channel, even while gaming." : "Hold the shortcut while Tiscord is focused."}</div>
+        <div className="set-title">{localize("Push to talk")}</div>
+        <div className="set-hint">{isDesktop ? localize("Hold the shortcut in a call or voice channel, even while gaming.") : localize("Hold the shortcut while Tiscord is focused.")}</div>
       </div>
-      <Switch aria-label="Push to talk" checked={s.pttEnabled} disabled={!!target}
+      <Switch aria-label={localize("Push to talk")} checked={s.pttEnabled} disabled={!!target}
         onCheckedChange={pttEnabled => updateSettings({pttEnabled})} />
     </div>
     <div>
       <div className="keybind-list">{row("ptt")}</div>
-      <p className="set-hint">Click the binding and press a key or combination. Middle and side mouse buttons work on Windows and the web.</p>
-      {modifier(s.pttKey) && <p className="set-hint">Holding this modifier also transmits while using other shortcuts.</p>}
+      <p className="set-hint">{localize("Click the binding and press a key or combination. Middle and side mouse buttons work on Windows and the web.")}</p>
+      {modifier(s.pttKey) && <p className="set-hint">{localize("Holding this modifier also transmits while using other shortcuts.")}</p>}
     </div>
     {!pttOnly && <div className="set-row">
-      <div className="set-title">{isDesktop ? "Voice shortcuts" : "In-app voice shortcuts"}</div>
+      <div className="set-title">{isDesktop ? localize("Voice shortcuts") : localize("In-app voice shortcuts")}</div>
       <div className="set-hint">{isDesktop
-        ? "Work during calls and voice sessions, even while Tiscord is in the background or you are in a game."
-        : "Available during calls and voice sessions when Tiscord has focus."}</div>
+        ? localize("Work during calls and voice sessions, even while Tiscord is in the background or you are in a game.")
+        : localize("Available during calls and voice sessions when Tiscord has focus.")}</div>
       <div className="keybind-list">{actionIds.map(row)}</div>
     </div>}
     {capNote && <div role="status" className="info-banner">{capNote}</div>}
-    {target && <div role="status" className="set-hint">Release to save. Press Escape to cancel.</div>}
-    {error && <div role="alert" className="err-msg">{error}</div>}
+    {target && <div role="status" className="set-hint">{localize("Release to save. Press Escape to cancel.")}</div>}
+    {error && <div role="alert" className="err-msg">{localize(error)}</div>}
     <div><Button size="sm" variant="ghost" icon={<RotateCcw size={14}/>} disabled={!!target} onClick={() => {
       setError("");
       if (pttOnly) {
@@ -133,6 +134,6 @@ export function KeybindSettings({ pttOnly = false }: { pttOnly?: boolean }) {
         if (conflict) return setError(conflict);
         updateSettings({pttKey: "KeyV"});
       } else updateSettings({pttKey: "KeyV", hotkeys: defaults});
-    }}>{pttOnly ? "Reset push-to-talk key" : "Reset all shortcuts"}</Button></div>
+    }}>{pttOnly ? localize("Reset push-to-talk key") : localize("Reset all shortcuts")}</Button></div>
   </div>;
 }

@@ -1,3 +1,4 @@
+import { t as localize } from "./i18n";
 import { Room, RoomEvent, Track, type LocalParticipant, type Participant, type RemoteParticipant } from "livekit-client";
 import { tauri } from "./session";
 import { notifyDesktop, playActionSound, playStreamSound, playStreamViewerSound } from "./sound";
@@ -567,7 +568,7 @@ export class Streams {
     if (joining && identity && !live && this.route && this.ready) {
       this.waiting = { peer: identity, timer: window.setTimeout(() => {
         this.waiting = undefined;
-        this.route?.report("This stream has ended.");
+        this.route?.report(localize("This stream has ended."));
       }, 5000) };
       void this.send({ type: "hello" }, identity).catch(() => {});
       return true;
@@ -602,7 +603,7 @@ export class Streams {
       if (this.waiting?.peer === who) { this.watch(who); return; }
       if (!msg.existing && !this.deafened()) {
         playStreamSound();
-        notifyDesktop(peer.name || who, "Started sharing their screen", undefined, "stream");
+        notifyDesktop(peer.name || who, localize("Started sharing their screen"), undefined, "stream");
       }
       return this.sync();
     }

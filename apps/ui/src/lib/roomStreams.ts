@@ -1,3 +1,4 @@
+import { t as localize } from "./i18n";
 import { Room, RoomEvent, Track, type Participant } from "livekit-client";
 import { NativeScreen } from "./nativeScreen";
 import { captureBrowser, screenSize, type StreamShareOptions } from "./streams";
@@ -26,7 +27,7 @@ export class RoomStreams {
       if (pub.source === video) {
         if (this.ready && !this.deafened()) {
           playStreamSound();
-          notifyDesktop(peer.name || peer.identity, "Started sharing their screen", undefined, "stream");
+          notifyDesktop(peer.name || peer.identity, localize("Started sharing their screen"), undefined, "stream");
         }
         if (this.waiting && this.watching(peer)) this.watch(peer.identity);
       }
@@ -115,7 +116,7 @@ export class RoomStreams {
         this.selected = id;
         this.waiting = window.setTimeout(() => {
           this.watch(null);
-          this.report("This stream has ended.");
+          this.report(localize("This stream has ended."));
         }, 5000);
       }
     }
@@ -184,7 +185,7 @@ export class RoomStreams {
     const pub = this.room.localParticipant.getTrackPublication(video);
     // Mute the screen publication only. The shared audio track is silenced above.
     if (pub) void (paused ? pub.mute() : pub.unmute()).catch(() => {
-      if (this.host === host) this.report("Could not update the screen share status.");
+      if (this.host === host) this.report(localize("Could not update the screen share status."));
     });
     if (!this.deafened()) playActionSound(paused ? "pause" : "resume");
     this.refresh();
@@ -216,7 +217,7 @@ export class RoomStreams {
       if (!capture || this.pending !== next) { capture?.stop(); return; }
       next.stop = capture.stop;
       next.capture = capture;
-      capture.video.addEventListener("ended", () => fail("Screen sharing ended."), { once: true });
+      capture.video.addEventListener("ended", () => fail(localize("Screen sharing ended.")), { once: true });
       if (capture.video.readyState === "ended") throw Error("The new source closed.");
       capture.video.enabled = false;
       if (capture.audio) capture.audio.enabled = false;
@@ -238,14 +239,14 @@ export class RoomStreams {
           capture.audio.addEventListener("ended", () => {
             if (this.host !== next) return;
             next.opts = { ...next.opts, audio: false };
-            report("Screen audio stopped. Choose another source to reconnect it.");
+            report(localize("Screen audio stopped. Choose another source to reconnect it."));
             this.refresh();
           }, { once: true });
         } catch { capture.audio.stop(); }
       }
       if (opts.audio && (!capture.audio || capture.audio.readyState === "ended")) {
         next.opts = { ...opts, audio: false };
-        report("Sharing video only. Audio is unavailable for this source.");
+        report(localize("Sharing video only. Audio is unavailable for this source."));
       }
       this.pending = undefined;
       if (this.host === next) this.setPaused(false);
@@ -296,12 +297,12 @@ export class RoomStreams {
       }
       if (opts.audio && (!capture.audio || capture.audio.readyState === "ended")) {
         host.opts = { ...host.opts, audio: false };
-        report("Sharing video only. Select a source with audio and enable sound in the system picker.");
+        report(localize("Sharing video only. Select a source with audio and enable sound in the system picker."));
       } else if (capture.audio) {
         capture.audio.addEventListener("ended", () => {
           if (this.host !== host) return;
           host.opts = { ...host.opts, audio: false };
-          report("Screen audio stopped. Choose Change Source to reconnect it.");
+          report(localize("Screen audio stopped. Choose Change Source to reconnect it."));
           this.refresh();
         }, { once: true });
       }

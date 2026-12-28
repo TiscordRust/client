@@ -1,3 +1,4 @@
+import { t as localize } from "./i18n";
 // Desktop signed auto-updater bridge (Tauri 2 `tauri-plugin-updater`).
 import { useSyncExternalStore } from "react";
 
@@ -96,15 +97,15 @@ class DesktopUpdater {
       }
       if (info) {
         this.set({ status: "available", available: info, dismissed: false, error: null });
-        if (interactive) toast(`Update available: v${info.version}`, "info");
+        if (interactive) toast(localize("Update available: v{0}", { 0: info.version }), "info");
       } else {
         this.set({ status: "up-to-date", available: null, error: null });
-        if (interactive) toast("Tiscord is up to date", "info");
+        if (interactive) toast(localize("Tiscord is up to date"), "info");
       }
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       this.set({ status: "error", error: msg });
-      if (interactive) toast(`Update check failed: ${msg}`, "error");
+      if (interactive) toast(localize("Update check failed: {0}", { 0: msg }), "error");
     }
   }
 
@@ -117,7 +118,7 @@ class DesktopUpdater {
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       this.set({ status: "error", error: msg });
-      toast(`Update install failed: ${msg}`, "error");
+      toast(localize("Update install failed: {0}", { 0: msg }), "error");
     }
   }
 }

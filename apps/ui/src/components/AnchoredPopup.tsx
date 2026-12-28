@@ -32,7 +32,8 @@ export function AnchoredPopup({ anchor, align = "end", className, label, childre
       const height = Math.min(innerHeight - pad * 2, Math.max(140, up ? above : below));
       el.style.maxHeight = height + "px";
       const top = up ? r.top - gap - el.offsetHeight : r.bottom + gap;
-      const left = align === "end" ? r.right - el.offsetWidth : r.left;
+      const alignRight = (align === "end") !== (getComputedStyle(anchor).direction === "rtl");
+      const left = alignRight ? r.right - el.offsetWidth : r.left;
       el.style.top = Math.max(pad, Math.min(top, innerHeight - pad - el.offsetHeight)) + "px";
       el.style.left = Math.max(pad, Math.min(left, innerWidth - pad - el.offsetWidth)) + "px";
     }

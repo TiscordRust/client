@@ -1,3 +1,4 @@
+import { t as localize } from "./i18n";
 import { nodeManager, linkOrigin, parseInviteInput } from "./nodes";
 import { toast } from "./toast";
 
@@ -64,15 +65,19 @@ export function parseInternalLink(href: string): InternalLink | null {
 }
 
 export function linkKind(link: InternalLink) {
-  if (link.profile) return "Profile";
-  return link.invite ? "Server invite" : link.message ? "Message" : link.channel ? "Channel" : "Server";
+  if (link.profile) return localize("Profile");
+  return link.invite ? localize("Server invite") : link.message ? localize("Message") : link.channel ? localize("Channel") : localize("Server");
 }
 
 export async function copyInternalLink(url: string) {
   try {
     await navigator.clipboard.writeText(url);
-    toast("Link copied");
+    toast(localize("Link copied"));
   } catch {
-    window.prompt("Copy this link", url);
+    showCopyLink(url);
   }
+}
+
+export function showCopyLink(url: string) {
+  window.dispatchEvent(new CustomEvent("tiscord:copy-link", { detail: url }));
 }

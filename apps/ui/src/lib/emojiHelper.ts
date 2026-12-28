@@ -12,24 +12,40 @@ export function applySkinTone(baseEmoji: string, tone: SkinTone): string {
   return baseEmoji.replace(/\uFE0F$/, "") + tone;
 }
 
+interface Usage { emoji: string; last: number; score: number }
+const usageKey = "tiscord.emoji.usage.v2";
+const week = 7 * 86400000;
+const weight = (u: Usage, now: number) => u.score * 2 ** (Math.min(0, u.last - now) / week);
+
+function usage(): Usage[] {
+  try {
+    const rows = JSON.parse(localStorage.getItem(usageKey) || "null");
+    if (Array.isArray(rows)) return rows.filter(r => typeof r?.emoji === "string" && Number.isFinite(r.last) && Number.isFinite(r.score));
+    const old = JSON.parse(localStorage.getItem(RECENTS_KEY) || "[]");
+    return old.filter((e: unknown) => typeof e === "string").map((emoji: string) => ({ emoji, last: Date.now(), score: 1 }));
+  } catch { return []; }
+}
+
 export function recordRecentEmoji(emoji: string, max = 24): string[] {
-  const cur = getRecentEmojis().filter((e) => e !== emoji);
-  const next = [emoji, ...cur].slice(0, max);
-  if (typeof localStorage !== "undefined") {
-    try { localStorage.setItem(RECENTS_KEY, JSON.stringify(next)); } catch { /* ignore */ }
-  }
-  return next;
+  const rows = usage();
+  const last = Date.now();
+  const prev = rows.find(r => r.emoji === emoji);
+  const next = [{ emoji, last, score: 1 + (prev ? weight(prev, last) : 0) }, ...rows.filter(r => r.emoji !== emoji)].slice(0, 128);
+  try { localStorage.setItem(usageKey, JSON.stringify(next)); } catch { /* private browsing */ }
+  return next.slice(0, max).map(r => r.emoji);
 }
 
 export function getRecentEmojis(): string[] {
-  if (typeof localStorage === "undefined") return [];
-  try {
-    const raw = localStorage.getItem(RECENTS_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
+  return usage().slice(0, 24).map(r => r.emoji);
+}
+
+// Pin the last four picks, then blend recency with a weekly half-life for frequency.
+export function suggestedEmojis() {
+  const now = Date.now();
+  const rows = usage();
+  const rank = (r: Usage) => weight(r, now) + 2 ** (Math.min(0, r.last - now) / 86400000);
+  return [...rows.slice(0, 4), ...rows.slice(4).sort((a,b) => rank(b) - rank(a))]
+    .slice(0, 32).map(r => r.emoji);
 }
 
 export interface AutocompleteMatch {

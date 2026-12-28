@@ -1,3 +1,4 @@
+import { t as localize } from "../lib/i18n";
 import { Check, Lock, Minus, Shield, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api, type Channel, type ChannelOverride, type GuildRole, type Member } from "../lib/api";
@@ -39,12 +40,12 @@ export function AccessPicker({ roles, members, selected, onPick, overrides, disa
     return list.sort((a,b) => a.rank - b.rank);
   }, [roles, members, overrides, query]);
   return <div className="access-picker">
-    <Input aria-label="Search roles and members" placeholder="Search roles and members"
+    <Input aria-label={localize("Search roles and members")} placeholder={localize("Search roles and members")}
       value={query} onValueChange={v => { setQuery(v); setLimit(30); }}
       onKeyDown={e => { if (e.key === "Enter") e.preventDefault(); }} />
     {!overrides && selected.length > 0 && <div className="ov-role-strip">
       {selected.map(t => <button key={key(t)} type="button" className="ov-role-chip active"
-        disabled={disabled} onClick={() => onPick(t)} aria-label={"Remove " + t.label}>{t.label} <X size={12}/></button>)}
+        disabled={disabled} onClick={() => onPick(t)} aria-label={localize("Remove ") + t.label}>{t.label} <X size={12}/></button>)}
     </div>}
     <div className="access-results">
       {results.slice(0,limit).map(t => <button type="button" className="access-row" disabled={disabled}
@@ -52,12 +53,12 @@ export function AccessPicker({ roles, members, selected, onPick, overrides, disa
         {t.member ? <Avatar size={22} name={t.member.username} userId={t.id} avatarUpdatedAt={t.member.avatar_updated_at}/>
           : <Shield size={17} color={t.color}/>}
         <span>{t.label}</span>
-        <small>{t.type === "role" ? "Role" : "Member"}</small>
-        {t.rank === 1 && <i className="ov-dot" title="Has overrides"/>}
+        <small>{t.type === "role" ? localize("Role") : localize("Member")}</small>
+        {t.rank === 1 && <i className="ov-dot" data-tooltip={localize("Has overrides")}/>}
         {picked.has(key(t)) && <Check size={16}/>}
       </button>)}
-      {!results.length && <div className="set-hint">No matching roles or members.</div>}
-      {results.length > limit && <Button size="sm" variant="ghost" type="button" onClick={() => setLimit(n => n + 30)}>Show more</Button>}
+      {!results.length && <div className="set-hint">{localize("No matching roles or members.")}</div>}
+      {results.length > limit && <Button size="sm" variant="ghost" type="button" onClick={() => setLimit(n => n + 30)}>{localize("Show more")}</Button>}
     </div>
   </div>;
 }
@@ -98,43 +99,43 @@ export function ChannelAccess({channel, roles, members, onSaved}: Audience & {ch
       if (allow || deny) next.push(saved);
       setRows(next);
       setDraft(undefined);
-      toast("Channel permissions updated");
+      toast(localize("Channel permissions updated"));
       onSaved();
     } catch (e) { toast((e as Error).message,"error"); }
     finally { setBusy(false); }
   }
-  if (error || !rows || !current) return <p className="set-hint">{error || <span role="status" aria-label="Loading permissions"><Spinner /></span>}</p>;
+  if (error || !rows || !current) return <p className="set-hint">{(error && localize(error)) || <span role="status" aria-label={localize("Loading permissions")}><Spinner /></span>}</p>;
   const isDefault = current.type === "role" && current.id === everyone?.id;
   return <div className="set-section">
-    <div className="set-title">Roles &amp; members</div>
-    <div className="set-hint">Member settings take priority over roles. Administrators always have access.</div>
+    <div className="set-title">{localize("Roles & members")}</div>
+    <div className="set-hint">{localize("Member settings take priority over roles. Administrators always have access.")}</div>
     <AccessPicker roles={roles} members={members} selected={[current]} overrides={rows} disabled={busy || dirty}
       onPick={t => { setTarget(t); setDraft(undefined); }}/>
-    {dirty && <div className="set-hint">Save or discard changes before switching roles or members.</div>}
+    {dirty && <div className="set-hint">{localize("Save or discard changes before switching roles or members.")}</div>}
     <div className="access-bar">
       <strong>{current.label}</strong>
-      {dirty && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setDraft(undefined)}>Discard</Button>}
-      <Button size="sm" variant="primary" loading={busy} disabled={!dirty} onClick={() => void save()}>Save Changes</Button>
+      {dirty && <Button size="sm" variant="ghost" disabled={busy} onClick={() => setDraft(undefined)}>{localize("Discard")}</Button>}
+      <Button size="sm" variant="primary" loading={busy} disabled={!dirty} onClick={() => void save()}>{localize("Save Changes")}</Button>
     </div>
     {isDefault && <div className="set-toggle perm-group access-privacy">
-      <div><div className="set-title"><Lock size={14}/> Private Channel</div>
-        <div className="set-hint">Hide this channel from @everyone. Roles and members with View Channel allowed keep access.</div></div>
-      <Switch aria-label="Private Channel" disabled={busy} checked={hasPermBit(deny, PERM.VIEW_CHANNEL)}
+      <div><div className="set-title"><Lock size={14}/> {localize("Private Channel")}</div>
+        <div className="set-hint">{localize("Hide this channel from @everyone. Roles and members with View Channel allowed keep access.")}</div></div>
+      <Switch aria-label={localize("Private Channel")} disabled={busy} checked={hasPermBit(deny, PERM.VIEW_CHANNEL)}
         onCheckedChange={v => change(PERM.VIEW_CHANNEL, v ? "deny" : "inherit")}/>
     </div>}
     <div className="perm-group">
-      <div className="perm-group-title">Channel permissions</div>
-      <div className="set-hint">× Deny · − Inherit · ✓ Allow</div>
+      <div className="perm-group-title">{localize("Channel permissions")}</div>
+      <div className="set-hint">{localize("× Deny · − Inherit · ✓ Allow")}</div>
       {CHANNEL_OVERRIDE_PERMS.filter(p => !p.kind || p.kind === channel.kind).map(p => (
         <div className="set-toggle" key={p.bit}>
-          <div><div className="set-title">{p.label}</div><div className="set-hint">{p.desc}</div></div>
-          <div className="tri-toggle" role="group" aria-label={p.label}>
+          <div><div className="set-title">{localize(p.label)}</div><div className="set-hint">{localize(p.desc)}</div></div>
+          <div className="tri-toggle" role="group" aria-label={localize(p.label)}>
             {(["deny","inherit","allow"] as const).map(mode => {
               const state = hasPermBit(allow,p.bit) ? "allow" : hasPermBit(deny,p.bit) ? "deny" : "inherit";
-              const label = mode[0].toUpperCase()+mode.slice(1)+" "+p.label;
+              const label = localize(mode[0].toUpperCase()+mode.slice(1))+" "+localize(p.label);
               const Icon = mode === "deny" ? X : mode === "allow" ? Check : Minus;
               return <button type="button" key={mode} disabled={busy} className={"tri-btn "+mode+(state===mode?" active":"")}
-                title={label} aria-label={label} aria-pressed={state===mode} onClick={() => change(p.bit,mode)}>
+                data-tooltip={label} aria-label={label} aria-pressed={state===mode} onClick={() => change(p.bit,mode)}>
                 <Icon size={14} strokeWidth={2.4}/>
               </button>;
             })}
@@ -143,6 +144,6 @@ export function ChannelAccess({channel, roles, members, onSaved}: Audience & {ch
       ))}
     </div>
     <Button variant="secondary" disabled={busy || !(allow || deny)}
-      onClick={() => setDraft({allow_perms:0,deny_perms:0})}>Reset to inherited permissions</Button>
+      onClick={() => setDraft({allow_perms:0,deny_perms:0})}>{localize("Reset to inherited permissions")}</Button>
   </div>;
 }

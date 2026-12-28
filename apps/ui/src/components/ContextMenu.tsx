@@ -1,3 +1,4 @@
+import { t as uiText } from "../lib/i18n";
 import { Clipboard, Copy, ExternalLink, RefreshCw, Scissors, SunMoon, Type } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
@@ -62,65 +63,53 @@ function buildDefaultMenu(target: EventTarget | null): CtxItem[] {
 
   // 1. Editable input / textarea
   const input = el?.closest("input, textarea") as HTMLInputElement | HTMLTextAreaElement | null;
-  if (input && !input.readOnly && !input.disabled) {
-    const start = input.selectionStart ?? 0;
-    const end = input.selectionEnd ?? 0;
-    const hasSel = end > start;
-    items.push(
+  if (input && !input.disabled && input.selectionStart !== null) {
+    const start = input.selectionStart;
+    const end = input.selectionEnd ?? start;
+    const before = input.value;
+    const selected = before.slice(start, end);
+    const secret = input.type === "password";
+    function replaceSelection(text: string) {
+      if (!input!.isConnected || input!.value !== before || input!.readOnly) return;
+      const limit = input!.maxLength;
+      if (limit >= 0) text = text.slice(0, Math.max(0, limit - before.length + selected.length));
+      input!.focus();
+      input!.setRangeText(text, start, end, "end");
+      input!.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    const denied = () => toast(uiText("Clipboard access denied"), "error");
+    return [
       {
-        label: "Cut",
-        icon: <Scissors size={14} strokeWidth={1.8} />,
-        shortcut: "Ctrl+X",
-        disabled: !hasSel,
-        onSelect: () => {
-          const sel = input.value.slice(start, end);
-          void navigator.clipboard?.writeText(sel);
-          input.setRangeText("", start, end, "end");
-          input.dispatchEvent(new Event("input", { bubbles: true }));
+        label: uiText("Cut"), icon: <Scissors size={14}/>, shortcut: "Ctrl+X",
+        disabled: !selected || secret || input.readOnly,
+        onSelect: async () => {
+          try { await navigator.clipboard.writeText(selected); replaceSelection(""); }
+          catch { denied(); }
         },
       },
       {
-        label: "Copy",
-        icon: <Copy size={14} strokeWidth={1.8} />,
-        shortcut: "Ctrl+C",
-        disabled: !hasSel,
-        onSelect: () => {
-          void navigator.clipboard?.writeText(input.value.slice(start, end));
+        label: uiText("Copy"), icon: <Copy size={14}/>, shortcut: "Ctrl+C",
+        disabled: !selected || secret,
+        onSelect: async () => {
+          try { await navigator.clipboard.writeText(selected); } catch { denied(); }
         },
       },
       {
-        label: "Paste",
-        icon: <Clipboard size={14} strokeWidth={1.8} />,
-        shortcut: "Ctrl+V",
-        onSelect: () => {
-          void navigator.clipboard?.readText().then((txt) => {
-            if (!txt) return;
-            input.focus();
-            const s = input.selectionStart ?? input.value.length;
-            const en = input.selectionEnd ?? input.value.length;
-            const setter = Object.getOwnPropertyDescriptor(
-              input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype,
-              "value",
-            )?.set;
-            const next = input.value.slice(0, s) + txt + input.value.slice(en);
-            setter?.call(input, next);
-            input.dispatchEvent(new Event("input", { bubbles: true }));
-            input.setSelectionRange(s + txt.length, s + txt.length);
-          }).catch(() => toast("Clipboard paste blocked by browser", "error"));
+        label: uiText("Paste"), icon: <Clipboard size={14}/>, shortcut: "Ctrl+V",
+        disabled: input.readOnly,
+        onSelect: async () => {
+          try {
+            const text = await navigator.clipboard.readText();
+            if (text) replaceSelection(text);
+          } catch { denied(); }
         },
       },
       "separator",
       {
-        label: "Select All",
-        icon: <Type size={14} strokeWidth={1.8} />,
-        shortcut: "Ctrl+A",
-        onSelect: () => {
-          input.focus();
-          input.select();
-        },
+        label: uiText("Select All"), icon: <Type size={14}/>, shortcut: "Ctrl+A",
+        onSelect: () => { input.focus(); input.select(); },
       },
-    );
-    return items;
+    ];
   }
 
   // 2. Link element
@@ -128,18 +117,18 @@ function buildDefaultMenu(target: EventTarget | null): CtxItem[] {
   if (anchor?.href) {
     items.push(
       {
-        label: "Open Link",
+        label: uiText("Open Link"),
         icon: <ExternalLink size={14} strokeWidth={1.8} />,
         onSelect: () => {
-          if (!openValidatedLink(anchor.href)) toast("Blocked unsupported link scheme", "error");
+          if (!openValidatedLink(anchor.href)) toast(uiText("Blocked unsupported link scheme"), "error");
         },
       },
       {
-        label: "Copy Link Address",
+        label: uiText("Copy Link Address"),
         icon: <Copy size={14} strokeWidth={1.8} />,
         onSelect: () => {
           void navigator.clipboard?.writeText(anchor.href);
-          toast("Link copied");
+          toast(uiText("Link copied"));
         },
       },
       "separator",
@@ -151,12 +140,12 @@ function buildDefaultMenu(target: EventTarget | null): CtxItem[] {
   if (sel) {
     items.push(
       {
-        label: "Copy Selection",
+        label: uiText("Copy Selection"),
         icon: <Copy size={14} strokeWidth={1.8} />,
         shortcut: "Ctrl+C",
         onSelect: () => {
           void navigator.clipboard?.writeText(sel);
-          toast("Copied to clipboard");
+          toast(uiText("Copied to clipboard"));
         },
       },
       "separator",
@@ -170,12 +159,12 @@ function buildDefaultMenu(target: EventTarget | null): CtxItem[] {
     const theme = getSettings().theme;
     items.push(
       {
-        label: theme === "dark" ? "Switch to Light Theme" : "Switch to Dark Theme",
+        label: theme === "dark" ? uiText("Switch to Light Theme") : uiText("Switch to Dark Theme"),
         icon: <SunMoon size={14} strokeWidth={1.8} />,
         onSelect: () => updateSettings({ theme: theme === "dark" ? "light" : "dark" }),
       },
       {
-        label: "Reload App",
+        label: uiText("Reload App"),
         icon: <RefreshCw size={14} strokeWidth={1.8} />,
         onSelect: () => window.location.reload(),
       },
@@ -190,28 +179,9 @@ export function ContextMenuHost() {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
 
-  // Intercept native context menu globally except inside editable text controls so native spellcheck is preserved.
   useEffect(() => {
-    const TEXT_INPUT_TYPES = new Set(["", "text", "search", "email", "url", "tel", "password", "number"]);
     const onCtx = (e: MouseEvent) => {
       if (e.defaultPrevented) return;
-      const el = e.target instanceof HTMLElement ? e.target : null;
-      const editable = el?.closest("input, textarea, [contenteditable='true']") as
-        | HTMLInputElement
-        | HTMLTextAreaElement
-        | HTMLElement
-        | null;
-      const isTextControl =
-        editable &&
-        (editable instanceof HTMLTextAreaElement
-          ? !editable.readOnly && !editable.disabled
-          : editable instanceof HTMLInputElement
-            ? !editable.readOnly && !editable.disabled && TEXT_INPUT_TYPES.has((editable.type || "text").toLowerCase())
-            : editable.isContentEditable);
-      if (isTextControl) {
-        closeContextMenu();
-        return;
-      }
       const items = buildDefaultMenu(e.target);
       openContextMenu(e, items);
     };
@@ -247,7 +217,7 @@ export function ContextMenuHost() {
     ref.current.scrollTop = 0;
     const rect = ref.current.getBoundingClientRect();
     const pad = 8;
-    const left = Math.max(pad, Math.min(menu.x, window.innerWidth - rect.width - pad));
+    const left = Math.max(pad, Math.min(document.documentElement.dir === "rtl" ? menu.x - rect.width : menu.x, window.innerWidth - rect.width - pad));
     const top = Math.max(pad, Math.min(menu.y, window.innerHeight - rect.height - pad));
     setPos({ left, top });
   }, [menu]);
@@ -259,6 +229,7 @@ export function ContextMenuHost() {
       ref={ref}
       className="ctx-menu"
       role="menu"
+      onMouseDown={e => e.preventDefault()}
       style={{ left: pos.left, top: pos.top }}
       onContextMenu={(e) => e.preventDefault()}
     >

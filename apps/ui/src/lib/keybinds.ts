@@ -1,3 +1,4 @@
+import { t as localize } from "./i18n";
 import { keyLabel } from "./util";
 
 export const actions = { mute: "Mute / unmute", deafen: "Deafen / undeafen", camera: "Toggle camera", leave: "Disconnect", pushToMute: "Push to mute" };
@@ -25,11 +26,11 @@ export function matchesPtt(binding: string, pressed: string) {
   return base === keys.at(-1) && binding.split("+").every(key => keys.includes(key));
 }
 export function bindingError(target: Action | "ptt", next: string, keys: Bindings, ptt: string) {
-  if (!next || /(^|\+)(Unidentified|Process|Escape|Tab)$/.test(next)) return "Choose another key.";
+  if (!next || /(^|\+)(Unidentified|Process|Escape|Tab)$/.test(next)) return localize("Choose another key.");
   if (["Ctrl+KeyK", "Meta+KeyK", "Ctrl+KeyF", "Meta+KeyF", "Alt+F4", "Ctrl+Alt+Shift+KeyQ", "Alt+Shift+Meta+KeyQ"].includes(next))
-    return "This shortcut is reserved.";
-  if (target !== "ptt" && modifier(next)) return "Choose a key with the modifier.";
-  if (target !== "ptt" && matchesPtt(ptt, next)) return "This also activates Push to talk.";
+    return localize("This shortcut is reserved.");
+  if (target !== "ptt" && modifier(next)) return localize("Choose a key with the modifier.");
+  if (target !== "ptt" && matchesPtt(ptt, next)) return localize("This also activates Push to talk.");
   const conflict = actionIds.find(id => id !== target && keys[id] && (target === "ptt" ? matchesPtt(next, keys[id]) : keys[id] === next));
-  return conflict ? "Already used by " + actions[conflict] + "." : "";
+  return conflict ? localize("Already used by ") + localize(actions[conflict]) + "." : "";
 }

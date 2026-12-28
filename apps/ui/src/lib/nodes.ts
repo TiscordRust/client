@@ -1,3 +1,4 @@
+import { t as localize } from "./i18n";
 // Sovereign Multi-Node connection manager.
 // Maintains independent REST clients, WebSockets, fallback endpoints, latency probes,
 // and offline isolation for every configured Tiscord node (e.g. Iran node + Germany node).
@@ -136,7 +137,7 @@ export const COUNTRY_NAMES: Record<string, string> = {
 export function countryDisplayName(code: string): string {
   const cc = code.trim().toUpperCase();
   if (!cc) return "";
-  return COUNTRY_NAMES[cc] ? `${COUNTRY_NAMES[cc]} (${cc})` : cc;
+  return COUNTRY_NAMES[cc] ? `${localize(COUNTRY_NAMES[cc])} (${cc})` : cc;
 }
 
 export function inviteLink(code: string, nodeId?: string, channelId?: string): string {
@@ -962,7 +963,7 @@ class NodeManager {
   }
 
   nodeVersionLabel(node: NodeState): string {
-    return node.version ? `v${node.version.replace(/^v/i, "")}` : "version unknown";
+    return node.version ? `v${node.version.replace(/^v/i, "")}` : localize("version unknown");
   }
 
   nodeDisplayName(node: NodeState): string {

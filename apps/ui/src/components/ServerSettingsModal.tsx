@@ -1,3 +1,5 @@
+import { formatLocale } from "../lib/i18n";
+import { t as uiText } from "../lib/i18n";
 import { useStreamerMode } from "../lib/streamerMode";
 import { useSort } from "../lib/sort";
 import { inviteLink } from "../lib/nodes";
@@ -123,7 +125,7 @@ const AUTOMOD_TIMEOUTS = [
 ];
 
 function fmtDate(ts: number): string {
-  return new Date(ts * 1000).toLocaleString(undefined, {
+  return new Date(ts * 1000).toLocaleString(formatLocale(), {
     month: "short",
     day: "numeric",
     hour: "2-digit",
@@ -133,7 +135,7 @@ function fmtDate(ts: number): string {
 
 function fmtShortDate(ts?: number): string {
   if (!ts) return "—";
-  return new Date(ts * 1000).toLocaleDateString(undefined, {
+  return new Date(ts * 1000).toLocaleDateString(formatLocale(), {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -395,7 +397,7 @@ export function ServerSettingsModal({
         afk_channel_id: afkChanId === "__none__" ? "" : afkChanId,
         afk_timeout_secs: Number.parseInt(afkSecs, 10) || 0,
       });
-      toast("Server settings saved");
+      toast(uiText("Server settings saved"));
       onReloadAll();
     } catch (e) {
       toast((e as Error).message, "error");
@@ -409,11 +411,11 @@ export function ServerSettingsModal({
     if (iconFileRef.current) iconFileRef.current.value = "";
     if (bannerFileRef.current) bannerFileRef.current.value = "";
     if (!file.type.startsWith("image/")) {
-      toast("Please choose an image file", "error");
+      toast(uiText("Please choose an image file"), "error");
       return;
     }
     if (file.size > 10 * 1024 * 1024) {
-      toast("Source image exceeds the 10 MB limit", "error");
+      toast(uiText("Source image exceeds the 10 MB limit"), "error");
       return;
     }
     setCropTarget(target);
@@ -426,10 +428,10 @@ export function ServerSettingsModal({
     try {
       if (cropTarget === "icon") {
         await uploadGuildIcon(guild.id, cropped);
-        toast("Server icon updated");
+        toast(uiText("Server icon updated"));
       } else {
         await uploadGuildBanner(guild.id, cropped);
-        toast("Server banner updated");
+        toast(uiText("Server banner updated"));
       }
       setCropFile(null);
       onReloadAll();
@@ -445,7 +447,7 @@ export function ServerSettingsModal({
     setBusy(true);
     try {
       await api(`/guilds/${guild.id}/${target}`, "DELETE");
-      toast(target === "icon" ? "Server icon removed" : "Server banner removed");
+      toast(target === "icon" ? uiText("Server icon removed") : uiText("Server banner removed"));
       onReloadAll();
     } catch (e) {
       toast((e as Error).message, "error");
@@ -459,7 +461,7 @@ export function ServerSettingsModal({
     setBusy(true);
     try {
       const created = await api<GuildRole>(`/guilds/${guild.id}/roles`, "POST", {
-        name: "New Role",
+        name: uiText("New Role"),
         color: ROLE_COLORS[roles.length % ROLE_COLORS.length],
         permissions: 0,
         hoist: false,
@@ -467,7 +469,7 @@ export function ServerSettingsModal({
       });
       setSelectedRoleId(created.id);
       onReloadAll();
-      toast("Role created");
+      toast(uiText("Role created"));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -488,7 +490,7 @@ export function ServerSettingsModal({
       };
       await api(`/guilds/${guild.id}/roles/${selectedRole.id}`, "PATCH", body);
       onReloadAll();
-      toast("Role saved");
+      toast(uiText("Role saved"));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -507,7 +509,7 @@ export function ServerSettingsModal({
         ...(isOwner ? { e2ee_admission_mode: e2eeAdmissionMode } : {}),
       });
       onReloadAll();
-      toast("Server security settings saved");
+      toast(uiText("Server security settings saved"));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -526,7 +528,7 @@ export function ServerSettingsModal({
       setTransferTarget("");
       setTransferPw("");
       onReloadAll();
-      toast("Server ownership transferred");
+      toast(uiText("Server ownership transferred"));
       onClose();
     } catch (e) {
       toast((e as Error).message, "error");
@@ -541,7 +543,7 @@ export function ServerSettingsModal({
     try {
       await api(`/guilds/${guild.id}/roles/reorder`, "PUT", { ids: nextIds });
       onReloadAll();
-      toast("Role order updated");
+      toast(uiText("Role order updated"));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -575,7 +577,7 @@ export function ServerSettingsModal({
       await api(`/guilds/${guild.id}/roles/${selectedRole.id}`, "DELETE");
       setSelectedRoleId(null);
       onReloadAll();
-      toast("Role deleted");
+      toast(uiText("Role deleted"));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -597,7 +599,7 @@ export function ServerSettingsModal({
       });
       setAutomod(updated);
       setAutomodWordsText(updated.blocked_words.join(", "));
-      toast("AutoMod settings saved");
+      toast(uiText("AutoMod settings saved"));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -627,7 +629,7 @@ export function ServerSettingsModal({
     try {
       await api(`/guilds/${guild.id}/invites/${encodeURIComponent(code)}`, "DELETE");
       setInvites((prev) => prev.filter((x) => x.code !== code));
-      toast("Invite revoked");
+      toast(uiText("Invite revoked"));
     } catch (e) {
       toast((e as Error).message, "error");
     }
@@ -637,7 +639,7 @@ export function ServerSettingsModal({
     if (!guild || !file) return;
     const base = (emojiName.trim() || file.name.replace(/\.[^.]+$/, "")).replace(/[^a-zA-Z0-9_]/g, "_").slice(0, 32);
     if (base.length < 2) {
-      toast("Enter an emoji name (2-32 letters/numbers/_)", "error");
+      toast(uiText("Enter an emoji name (2-32 letters/numbers/_)"), "error");
       return;
     }
     setBusy(true);
@@ -645,7 +647,7 @@ export function ServerSettingsModal({
       await uploadGuildEmoji(guild.id, base, file);
       setEmojiName("");
       onReloadAll();
-      toast(`Uploaded :${base}:`);
+      toast(uiText("Uploaded :{0}:", { 0: base }));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -659,7 +661,7 @@ export function ServerSettingsModal({
     try {
       await api(`/guilds/${guild.id}/emojis/${id}`, "DELETE");
       onReloadAll();
-      toast("Emoji removed");
+      toast(uiText("Emoji removed"));
     } catch (e) {
       toast((e as Error).message, "error");
     }
@@ -669,7 +671,7 @@ export function ServerSettingsModal({
     if (!guild || !file) return;
     const cleanName = (stickerName.trim() || file.name.replace(/\.[^.]+$/, "")).slice(0, 32);
     if (!cleanName) {
-      toast("Enter a sticker name", "error");
+      toast(uiText("Enter a sticker name"), "error");
       return;
     }
     setBusy(true);
@@ -678,7 +680,7 @@ export function ServerSettingsModal({
       setStickerName("");
       setStickerDesc("");
       onReloadAll();
-      toast(`Uploaded sticker "${cleanName}"`);
+      toast(uiText("Uploaded sticker \"{0}\"", { 0: cleanName }));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -692,7 +694,7 @@ export function ServerSettingsModal({
     try {
       await api(`/guilds/${guild.id}/stickers/${id}`, "DELETE");
       onReloadAll();
-      toast("Sticker removed");
+      toast(uiText("Sticker removed"));
     } catch (e) {
       toast((e as Error).message, "error");
     }
@@ -702,7 +704,7 @@ export function ServerSettingsModal({
     if (!guild || !file) return;
     const cleanName = (soundName.trim() || file.name.replace(/\.[^.]+$/, "")).slice(0, 32);
     if (!cleanName) {
-      toast("Enter a name for the sound clip", "error");
+      toast(uiText("Enter a name for the sound clip"), "error");
       return;
     }
     setBusy(true);
@@ -710,7 +712,7 @@ export function ServerSettingsModal({
       await uploadGuildSound(guild.id, cleanName, soundEmoji.trim() || "🔊", file);
       setSoundName("");
       onReloadAll();
-      toast(`Added sound "${cleanName}"`);
+      toast(uiText("Added sound \"{0}\"", { 0: cleanName }));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -724,7 +726,7 @@ export function ServerSettingsModal({
     try {
       await api(`/guilds/${guild.id}/soundboard/${id}`, "DELETE");
       onReloadAll();
-      toast("Sound deleted");
+      toast(uiText("Sound deleted"));
     } catch (e) {
       toast((e as Error).message, "error");
     }
@@ -742,7 +744,7 @@ export function ServerSettingsModal({
       setTplName("");
       setTplDesc("");
       void navigator.clipboard?.writeText(created.code);
-      toast(`Template ${created.code} created & copied`);
+      toast(uiText("Template {0} created & copied", { 0: created.code }));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -755,7 +757,7 @@ export function ServerSettingsModal({
     try {
       await api(`/guilds/${guild.id}/templates/${encodeURIComponent(code)}`, "DELETE");
       setTemplates((prev) => prev.filter((t) => t.code !== code));
-      toast("Template deleted");
+      toast(uiText("Template deleted"));
     } catch (e) {
       toast((e as Error).message, "error");
     }
@@ -766,7 +768,7 @@ export function ServerSettingsModal({
     try {
       await api(`/guilds/${guild.id}/bans/${uid}`, "DELETE");
       setBans((prev) => prev.filter((b) => b.user_id !== uid));
-      toast(`Unbanned ${username}`);
+      toast(uiText("Unbanned {0}", { 0: username }));
     } catch (e) {
       toast((e as Error).message, "error");
     }
@@ -788,7 +790,7 @@ export function ServerSettingsModal({
     <Modal
       open={open}
       onClose={onClose}
-      title={`${guild.name}${guild.is_primary ? " (Main Server)" : ""} — Server Settings`}
+      title={`${guild.name}${guild.is_primary ? " (" + uiText("Main Server") + ")" : ""} — ${uiText("Server Settings")}`}
       size="lg"
     >
       <div className="set-layout srv-set-layout">
@@ -796,73 +798,73 @@ export function ServerSettingsModal({
           {canServer && (
             <button type="button" className={"set-nav-item" + (tab === "overview" ? " active" : "")} onClick={() => setTab("overview")}>
               <Settings size={15} strokeWidth={1.8} />
-              <span>Overview</span>
+              <span>{uiText("Overview")}</span>
             </button>
           )}
           {canRoles && (
             <button type="button" className={"set-nav-item" + (tab === "roles" ? " active" : "")} onClick={() => setTab("roles")}>
               <Shield size={15} strokeWidth={1.8} />
-              <span>Roles</span>
+              <span>{uiText("Roles")}</span>
             </button>
           )}
           {canMembers && (
             <button type="button" className={"set-nav-item" + (tab === "members" ? " active" : "")} onClick={() => setTab("members")}>
               <Users size={15} strokeWidth={1.8} />
-              <span>Members ({members.length})</span>
+              <span>{uiText("Members")} ({members.length})</span>
             </button>
           )}
           {canSecurity && (
             <button type="button" className={"set-nav-item" + (tab === "security" ? " active" : "")} onClick={() => setTab("security")}>
               <Lock size={15} strokeWidth={1.8} />
-              <span>Security</span>
+              <span>{uiText("Security")}</span>
             </button>
           )}
           {(canServer || canInvites || canExpressions) && <div className="set-nav-sep" />}
           {canServer && (
             <button type="button" className={"set-nav-item" + (tab === "automod" ? " active" : "")} onClick={() => setTab("automod")}>
               <ShieldAlert size={15} strokeWidth={1.8} />
-              <span>AutoMod</span>
+              <span>{uiText("AutoMod")}</span>
             </button>
           )}
           {canInvites && (
             <button type="button" className={"set-nav-item" + (tab === "invites" ? " active" : "")} onClick={() => setTab("invites")}>
               <Link2 size={15} strokeWidth={1.8} />
-              <span>Invites</span>
+              <span>{uiText("Invites")}</span>
             </button>
           )}
           {canExpressions && (
             <>
               <button type="button" className={"set-nav-item" + (tab === "emojis" ? " active" : "")} onClick={() => setTab("emojis")}>
                 <Smile size={15} strokeWidth={1.8} />
-                <span>Emojis</span>
+                <span>{uiText("Emojis")}</span>
               </button>
               <button type="button" className={"set-nav-item" + (tab === "stickers" ? " active" : "")} onClick={() => setTab("stickers")}>
                 <Sticker size={15} strokeWidth={1.8} />
-                <span>Stickers</span>
+                <span>{uiText("Stickers")}</span>
               </button>
               <button type="button" className={"set-nav-item" + (tab === "soundboard" ? " active" : "")} onClick={() => setTab("soundboard")}>
                 <AudioLines size={15} strokeWidth={1.8} />
-                <span>Soundboard</span>
+                <span>{uiText("Soundboard")}</span>
               </button>
             </>
           )}
           {canServer && (
             <button type="button" className={"set-nav-item" + (tab === "templates" ? " active" : "")} onClick={() => setTab("templates")}>
               <Layers size={15} strokeWidth={1.8} />
-              <span>Templates</span>
+              <span>{uiText("Templates")}</span>
             </button>
           )}
           {(canBans || canAudit) && <div className="set-nav-sep" />}
           {canBans && (
             <button type="button" className={"set-nav-item" + (tab === "bans" ? " active" : "")} onClick={() => setTab("bans")}>
               <Ban size={15} strokeWidth={1.8} />
-              <span>Bans</span>
+              <span>{uiText("Bans")}</span>
             </button>
           )}
           {canAudit && (
             <button type="button" className={"set-nav-item" + (tab === "audit" ? " active" : "")} onClick={() => setTab("audit")}>
               <ScrollText size={15} strokeWidth={1.8} />
-              <span>Audit Log</span>
+              <span>{uiText("Audit Log")}</span>
             </button>
           )}
         </nav>
@@ -880,8 +882,8 @@ export function ServerSettingsModal({
                     )}
                   </div>
                   <div className="srv-brand-acts">
-                    <div className="set-title">Server Icon</div>
-                    <div className="set-hint">Shown in the Server Rail (1:1 square).</div>
+                    <div className="set-title">{uiText("Server Icon")}</div>
+                    <div className="set-hint">{uiText("Square image (1:1)")}</div>
                     <input
                       ref={iconFileRef}
                       type="file"
@@ -891,10 +893,10 @@ export function ServerSettingsModal({
                     />
                     <div className="srv-brand-btns">
                       <Button size="sm" variant="secondary" loading={busy} icon={<Camera size={13} />} onClick={() => iconFileRef.current?.click()}>
-                        {iconSrc ? "Change Icon" : "Upload Icon"}
+                        {iconSrc ? uiText("Change") : uiText("Upload")}
                       </Button>
                       {iconSrc && (
-                        <Button size="sm" variant="ghost" disabled={busy} icon={<Trash2 size={13} />} aria-label="Remove server icon" onClick={() => removeBrand("icon")} />
+                        <Button size="sm" variant="ghost" disabled={busy} icon={<Trash2 size={13} />} data-tooltip={uiText("Remove server icon")} aria-label={uiText("Remove server icon")} onClick={() => removeBrand("icon")} />
                       )}
                     </div>
                   </div>
@@ -905,7 +907,7 @@ export function ServerSettingsModal({
                     className={"srv-banner-preview" + (bannerSrc ? " has-img" : "")}
                     style={bannerSrc ? { backgroundImage: `url(${bannerSrc})` } : undefined}
                   >
-                    {!bannerSrc && <span>16:9 Server Banner</span>}
+                    {!bannerSrc && <span>{uiText("16:9 Server Banner")}</span>}
                   </div>
                   <input
                     ref={bannerFileRef}
@@ -916,60 +918,60 @@ export function ServerSettingsModal({
                   />
                   <div className="srv-brand-btns">
                     <Button size="sm" variant="secondary" loading={busy} icon={<ImageIcon size={13} />} onClick={() => bannerFileRef.current?.click()}>
-                      {bannerSrc ? "Change Banner" : "Upload Banner"}
+                      {bannerSrc ? uiText("Change Banner") : uiText("Upload Banner")}
                     </Button>
                     {bannerSrc && (
-                      <Button size="sm" variant="ghost" disabled={busy} icon={<Trash2 size={13} />} aria-label="Remove server banner" onClick={() => removeBrand("banner")} />
+                      <Button size="sm" variant="ghost" disabled={busy} icon={<Trash2 size={13} />} data-tooltip={uiText("Remove server banner")} aria-label={uiText("Remove server banner")} onClick={() => removeBrand("banner")} />
                     )}
                   </div>
                 </div>
               </div>
 
               <div className="field">
-                <label htmlFor="srv-name-in">Server Name</label>
+                <label htmlFor="srv-name-in">{uiText("Server Name")}</label>
                 <Input id="srv-name-in" maxLength={64} value={serverName} onValueChange={setServerName} />
               </div>
 
               <div className="field">
-                <label htmlFor="srv-desc-in">Server Description</label>
+                <label htmlFor="srv-desc-in">{uiText("Server Description")}</label>
                 <textarea
                   id="srv-desc-in"
                   className="ui-textarea"
-                  placeholder="Describe your community, rules, or games you play…"
+                  placeholder={uiText("Describe your community, rules, or games you play…")}
                   maxLength={300}
                   rows={2}
                   value={serverDesc}
                   onChange={(e) => setServerDesc(e.target.value)}
                 />
-                <div className="set-hint">{serverDesc.length}/300 characters</div>
+                <div className="set-hint"><bdi>{serverDesc.length}/300</bdi></div>
               </div>
 
               <div className="perm-group">
-                <div className="perm-group-title">AFK Voice Channel (TeamSpeak / Discord Style)</div>
+                <div className="perm-group-title">{uiText("AFK Voice Channel (TeamSpeak / Discord Style)")}</div>
                 <div className="set-grid-2">
                   <div className="field">
-                    <label>Inactive Channel</label>
+                    <label>{uiText("Inactive Channel")}</label>
                     <Select
-                      aria-label="AFK voice channel"
+                      aria-label={uiText("AFK voice channel")}
                       value={afkChanId}
                       onValueChange={setAfkChanId}
                       items={[
-                        { value: "__none__", label: "No AFK Channel" },
+                        { value: "__none__", label: uiText("No AFK Channel") },
                         ...voiceChannels.map((c) => ({ value: c.id, label: c.name })),
                       ]}
                     />
                   </div>
                   <div className="field">
-                    <label>Move After Silence</label>
-                    <Select aria-label="AFK timeout" value={afkSecs} onValueChange={setAfkSecs} items={AFK_TIMEOUTS} />
+                    <label>{uiText("Move After Silence")}</label>
+                    <Select aria-label={uiText("AFK timeout")} value={afkSecs} onValueChange={setAfkSecs} items={AFK_TIMEOUTS.map(item => ({ ...item, label: uiText(item.label) }))} />
                   </div>
                 </div>
-                <div className="set-hint">After the timeout, inactive participants are moved to AFK and muted. On Windows, input in other apps also counts as activity.</div>
+                <div className="set-hint">{uiText("After the timeout, inactive participants are moved to AFK and muted. On Windows, input in other apps also counts as activity.")}</div>
               </div>
 
               <div className="ui-dialog-actions">
                 <Button variant="primary" loading={busy} disabled={!serverName.trim()} onClick={() => void saveOverview()}>
-                  Save Overview
+                  {uiText("Save Overview")}
                 </Button>
               </div>
             </div>
@@ -979,7 +981,7 @@ export function ServerSettingsModal({
             <div className="roles-layout roles-embedded">
               <div className="roles-sidebar">
                 <Button size="sm" variant="primary" icon={<Plus size={14} strokeWidth={2} />} loading={busy} block onClick={() => void createRole()}>
-                  Create Role
+                  {uiText("Create Role")}
                 </Button>
                 <div className="roles-list">
                   {roles.map((r) => {
@@ -1006,12 +1008,12 @@ export function ServerSettingsModal({
                         <span className="role-dot" style={{ background: r.color }} />
                         {r.icon && <span className="role-ico-inline">{r.icon}</span>}
                         <span className="nav-label">{r.name}</span>
-                        {r.hoist && <span className="role-hoist-tag" title="Displayed separately">↑</span>}
+                        {r.hoist && <span className="role-hoist-tag" data-tooltip={uiText("Displayed separately")}>↑</span>}
                       </button>
                     );
                   })}
                 </div>
-                <div className="set-hint roles-drag-hint">Drag roles to reorder hierarchy</div>
+                <div className="set-hint roles-drag-hint">{uiText("Drag roles to reorder hierarchy")}</div>
               </div>
               <div className="roles-editor">
                 {selectedRole ? (
@@ -1019,7 +1021,7 @@ export function ServerSettingsModal({
                     <div className="role-head-bar">
                       <div className="role-preview-chip" style={{ borderColor: roleColor, color: roleColor }}>
                         {roleIcon.trim() ? <span>{roleIcon.trim()}</span> : <Shield size={13} strokeWidth={2} />}
-                        <span>{roleName.trim() || selectedRole.name}</span>
+                        <bdi>{roleName.trim() || selectedRole.name}</bdi>
                       </div>
                       <div className="role-head-acts">
                         {!selectedRole.is_default && (
@@ -1029,8 +1031,8 @@ export function ServerSettingsModal({
                               variant="ghost"
                               disabled={busy || firstMovable < 0 || selectedCustomIdx <= firstMovable}
                               icon={<ArrowUp size={13} />}
-                              title="Move role higher"
-                              aria-label="Move role higher"
+                              data-tooltip={uiText("Move role higher")}
+                              aria-label={uiText("Move role higher")}
                               onClick={() => reorderSelectedRole(-1)}
                             />
                             <Button
@@ -1038,12 +1040,12 @@ export function ServerSettingsModal({
                               variant="ghost"
                               disabled={busy || firstMovable < 0 || selectedCustomIdx < firstMovable || selectedCustomIdx >= customRolesOrdered.length - 1}
                               icon={<ArrowDown size={13} />}
-                              title="Move role lower"
-                              aria-label="Move role lower"
+                              data-tooltip={uiText("Move role lower")}
+                              aria-label={uiText("Move role lower")}
                               onClick={() => reorderSelectedRole(1)}
                             />
                             <Button size="sm" variant="ghost" disabled={busy} icon={<Trash2 size={14} />} onClick={() => deleteRole()}>
-                              Delete
+                              {uiText("Delete")}
                             </Button>
                           </>
                         )}
@@ -1054,7 +1056,7 @@ export function ServerSettingsModal({
                           disabled={!roleDirty || (!selectedRole.is_default && !roleName.trim())}
                           onClick={() => void saveRole()}
                         >
-                          Save Role
+                          {uiText("Save Role")}
                         </Button>
                       </div>
                     </div>
@@ -1062,12 +1064,12 @@ export function ServerSettingsModal({
                       <>
                         <div className="set-grid-2">
                           <div className="field">
-                            <label htmlFor="srv-role-name">Role Name</label>
+                            <label htmlFor="srv-role-name">{uiText("Role Name")}</label>
                             <Input id="srv-role-name" maxLength={32} value={roleName} onValueChange={setRoleName} />
                           </div>
                           <div className="field">
-                            <label htmlFor="srv-role-icon">Role Icon (Emoji / Badge)</label>
-                            <Input id="srv-role-icon" placeholder="e.g. 👑 or 🛡️" maxLength={8} value={roleIcon} onValueChange={setRoleIcon} />
+                            <label htmlFor="srv-role-icon">{uiText("Role Icon")}</label>
+                            <Input id="srv-role-icon" placeholder={uiText("e.g. 👑 or 🛡️")} maxLength={8} value={roleIcon} onValueChange={setRoleIcon} />
                           </div>
                         </div>
 
@@ -1077,6 +1079,7 @@ export function ServerSettingsModal({
                               key={ic}
                               type="button"
                               className={"role-icon-btn" + (roleIcon === ic ? " active" : "")}
+                              aria-pressed={roleIcon === ic}
                               onClick={() => setRoleIcon(ic)}
                             >
                               {ic}
@@ -1084,22 +1087,22 @@ export function ServerSettingsModal({
                           ))}
                           {roleIcon && (
                             <button type="button" className="role-icon-btn clear" onClick={() => setRoleIcon("")}>
-                              Clear
+                              {uiText("Clear")}
                             </button>
                           )}
                         </div>
 
                         <div className="set-toggle">
                           <div>
-                            <div className="set-title">Display role members separately (Hoist)</div>
-                            <div className="set-hint">Groups online members with this role under their own section in the Members list.</div>
+                            <div className="set-title">{uiText("Display role members separately (Hoist)")}</div>
+                            <div className="set-hint">{uiText("Groups online members with this role under their own section in the Members list.")}</div>
                           </div>
-                          <Switch aria-label="Display role members separately" checked={roleHoist} onCheckedChange={setRoleHoist} />
+                          <Switch aria-label={uiText("Display role members separately")} checked={roleHoist} onCheckedChange={setRoleHoist} />
                         </div>
                       </>
                     )}
                     <div className="field">
-                      <label>Role Color</label>
+                      <label>{uiText("Role Color")}</label>
                       <div className="color-swatches">
                         {ROLE_COLORS.map((c) => (
                           <button
@@ -1107,7 +1110,7 @@ export function ServerSettingsModal({
                             type="button"
                             className={"swatch" + (roleColor.toLowerCase() === c ? " active" : "")}
                             style={{ background: c }}
-                            aria-label={`Color ${c}`}
+                            aria-label={uiText("Color {0}", { 0: c })}
                             onClick={() => setRoleColor(c)}
                           >
                             {roleColor.toLowerCase() === c && <Check size={13} strokeWidth={2.6} />}
@@ -1118,15 +1121,15 @@ export function ServerSettingsModal({
                     <div className="perm-groups">
                       {PERM_GROUPS.map((grp) => (
                         <div key={grp} className="perm-group">
-                          <div className="perm-group-title">{grp}</div>
+                          <div className="perm-group-title">{uiText(grp)}</div>
                           {PERMISSION_LIST.filter((p) => p.group === grp).map((p) => (
                             <div className="set-toggle" key={p.bit}>
                               <div>
-                                <div className="set-title">{p.label}</div>
-                                <div className="set-hint">{p.desc}</div>
+                                <div className="set-title">{uiText(p.label)}</div>
+                                <div className="set-hint">{uiText(p.desc)}</div>
                               </div>
                               <Switch
-                                aria-label={p.label}
+                                aria-label={uiText(p.label)}
                                 checked={hasPermBit(rolePerms, p.bit)}
                                 onCheckedChange={(on) => setRolePerms((cur) => (on ? setPermBit(cur, p.bit) : clearPermBit(cur, p.bit)))}
                               />
@@ -1137,7 +1140,7 @@ export function ServerSettingsModal({
                     </div>
                   </>
                 ) : (
-                  <p className="side-empty">No roles yet.</p>
+                  <p className="side-empty">{uiText("No roles yet.")}</p>
                 )}
               </div>
             </div>
@@ -1150,25 +1153,25 @@ export function ServerSettingsModal({
                   <Search size={14} strokeWidth={2} />
                   <input
                     type="text"
-                    aria-label="Search members"
-                    placeholder="Search members by username…"
+                    aria-label={uiText("Search members")}
+                    placeholder={uiText("Search members by username…")}
                     value={memberSearch}
                     onChange={(e) => setMemberSearch(e.target.value)}
                   />
                 </div>
                 <Select
-                  aria-label="Filter members by role"
+                  aria-label={uiText("Filter members by role")}
                   value={memberRoleFilter}
                   onValueChange={setMemberRoleFilter}
                   items={[
-                    { value: "__all__", label: `All Members (${members.length})` },
-                    { value: "__staff__", label: "Owner & Admins" },
+                    { value: "__all__", label: uiText("All Members ({0})", { 0: members.length }) },
+                    { value: "__staff__", label: uiText("Owner & Admins") },
                     ...customRolesOrdered.map((r) => ({ value: r.id, label: `${r.icon ? `${r.icon} ` : ""}${r.name}` })),
                   ]}
                 />
               </div>
 
-              <div className="set-hint">Showing {filteredMembers.length} of {members.length} members</div>
+              <div className="set-hint">{uiText("Showing")} {filteredMembers.length} {uiText("of")} {members.length} {uiText("members")}</div>
 
               <div className="srv-table">
                 {filteredMembers.map((m) => {
@@ -1193,24 +1196,24 @@ export function ServerSettingsModal({
                             {m.nickname ? `${m.nickname} (@${m.username})` : m.username}
                           </b>
                           {m.role !== "member" && (
-                            <span className={"role-pill " + m.role}>{m.role === "owner" ? "Owner" : "Admin"}</span>
+                            <span className={"role-pill " + m.role}>{m.role === "owner" ? uiText("Owner") : uiText("Admin")}</span>
                           )}
                           {(m.roles ?? []).map((r) => (
                             <span key={r.id} className="role-pill custom" style={{ borderColor: r.color, color: r.color }}>
                               {r.icon ? `${r.icon} ` : ""}{r.name}
                             </span>
                           ))}
-                          {isTimedOut && <span className="audit-pill">Timed out</span>}
+                          {isTimedOut && <span className="audit-pill">{uiText("Timed out")}</span>}
                         </div>
-                        <small>Joined {fmtShortDate(m.joined_at)} · {m.online ? "Online" : "Offline"}</small>
+                        <small>{uiText("Joined")} {fmtShortDate(m.joined_at)} · {m.online ? uiText("Online") : uiText("Offline")}</small>
                       </div>
                       <div className="members-admin-acts">
                         {canNickname && canActOnMember(m) && (
-                          <Button size="sm" variant="secondary" icon={<UserPen size={14} />} onClick={() => onSetNickname(m)}>Set Nickname</Button>
+                          <Button size="sm" variant="secondary" icon={<UserPen size={14} />} onClick={() => onSetNickname(m)}>{uiText("Set Nickname")}</Button>
                         )}
                         {canRoles && canActOnMember(m) && (
                           <Button size="sm" variant="secondary" icon={<Shield size={13} />} onClick={() => onAssignRoles(m)}>
-                            Roles
+                            {uiText("Roles")}
                           </Button>
                         )}
                         {canKick && canAct && (
@@ -1219,14 +1222,14 @@ export function ServerSettingsModal({
                               size="sm"
                               variant={isTimedOut ? "primary" : "ghost"}
                               icon={<Clock size={13} />}
-                              title={isTimedOut ? "Remove timeout" : "Timeout for 5 minutes"}
+                              data-tooltip={isTimedOut ? uiText("Remove timeout") : uiText("Timeout for 5 minutes")}
                               onClick={() => onTimeoutMember(m, isTimedOut ? 0 : 300)}
                             />
                             <Button
                               size="sm"
                               variant="ghost"
                               icon={<UserMinus size={13} />}
-                              title={`Kick ${m.username}`}
+                              data-tooltip={uiText("Kick {0}", { 0: m.username })}
                               onClick={() => onKickMember(m)}
                             />
                           </>
@@ -1236,7 +1239,7 @@ export function ServerSettingsModal({
                             size="sm"
                             variant="danger"
                             icon={<Ban size={13} />}
-                            title={`Ban ${m.username}`}
+                            data-tooltip={uiText("Ban {0}", { 0: m.username })}
                             onClick={() => onBanMember(m)}
                           />
                         )}
@@ -1244,7 +1247,7 @@ export function ServerSettingsModal({
                     </div>
                   );
                 })}
-                {filteredMembers.length === 0 && <p className="side-empty">No members match your filter.</p>}
+                {filteredMembers.length === 0 && <p className="side-empty">{uiText("No members match your filter.")}</p>}
               </div>
             </div>
           )}
@@ -1253,56 +1256,56 @@ export function ServerSettingsModal({
             <div className="set-section">
               {canServer && (
                 <div className="perm-group">
-                  <div className="perm-group-title">Server Safety &amp; Anti-Raid Protection</div>
+                  <div className="perm-group-title">{uiText("Server Safety & Anti-Raid Protection")}</div>
                   <div className="field">
-                    <label>Chat Verification Level</label>
+                    <label>{uiText("Chat Verification Level")}</label>
                     <Select
-                      aria-label="Chat verification level"
+                      aria-label={uiText("Chat verification level")}
                       value={verLevel}
                       onValueChange={setVerLevel}
-                      items={VERIFICATION_OPTS}
+                      items={VERIFICATION_OPTS.map(item => ({ ...item, label: uiText(item.label) }))}
                     />
-                    <div className="set-hint">Blocks brand-new raid accounts from posting in channels or threads. Moderators bypass.</div>
+                    <div className="set-hint">{uiText("Blocks brand-new raid accounts from posting in channels or threads. Moderators bypass.")}</div>
                   </div>
                   {guild.hide_members !== undefined && (
                     <div className="set-toggle">
                       <div>
-                        <div className="set-title">Hide Members</div>
-                        <div className="set-hint">Only people with Manage Server can browse the member list. Message authors and voice participants remain visible.</div>
+                        <div className="set-title">{uiText("Hide Members")}</div>
+                        <div className="set-hint">{uiText("Only people with Manage Server can browse the member list. Message authors and voice participants remain visible.")}</div>
                       </div>
-                      <Switch aria-label="Hide Members" checked={hideMembers} onCheckedChange={setHideMembers} />
+                      <Switch aria-label={uiText("Hide Members")} checked={hideMembers} onCheckedChange={setHideMembers} />
                     </div>
                   )}
                   <div className="set-toggle">
                     <div>
-                      <div className="set-title">Pause All Invites (Emergency Lockdown)</div>
-                      <div className="set-hint">Temporarily prevents any new users from joining via permanent or managed invite codes.</div>
+                      <div className="set-title">{uiText("Pause All Invites (Emergency Lockdown)")}</div>
+                      <div className="set-hint">{uiText("Temporarily prevents any new users from joining via permanent or managed invite codes.")}</div>
                     </div>
-                    <Switch aria-label="Pause all invites" checked={invitesPaused} onCheckedChange={setInvitesPaused} />
+                    <Switch aria-label={uiText("Pause all invites")} checked={invitesPaused} onCheckedChange={setInvitesPaused} />
                   </div>
                   {guild.is_encrypted && isOwner && (
                     <div className="field">
-                      <label>New Device Approval (E2EE)</label>
+                      <label>{uiText("New Device Approval (E2EE)")}</label>
                       <Select
-                        aria-label="New device approval mode"
+                        aria-label={uiText("New device approval mode")}
                         value={e2eeAdmissionMode}
                         onValueChange={(v) => setE2eeAdmissionMode(v as "auto" | "admin_approve" | "signed_ticket")}
                         items={[
-                          { value: "auto", label: "Automatic (default — no approval needed)" },
-                          { value: "admin_approve", label: "Require owner approval" },
-                          { value: "signed_ticket", label: "Owner approval or single-use ticket" },
+                          { value: "auto", label: uiText("Automatic (default — no approval needed)") },
+                          { value: "admin_approve", label: uiText("Require owner approval") },
+                          { value: "signed_ticket", label: uiText("Owner approval or single-use ticket") },
                         ]}
                       />
-                      <div className="set-hint">When set to Automatic, members can send messages and join voice on any new device without waiting for approval.</div>
+                      <div className="set-hint">{uiText("When set to Automatic, members can send messages and join voice on any new device without waiting for approval.")}</div>
                     </div>
                   )}
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <Button size="sm" variant="primary" loading={busy} onClick={() => void saveServerSecurity()}>
-                      Save Server Security
+                      {uiText("Save Server Security")}
                     </Button>
                     {guild.is_encrypted && onOpenE2ee && (
                       <Button size="sm" variant="secondary" onClick={onOpenE2ee}>
-                        Manage Device Approvals &amp; Keys
+                        {uiText("Manage Device Approvals & Keys")}
                       </Button>
                     )}
                   </div>
@@ -1311,27 +1314,27 @@ export function ServerSettingsModal({
 
               {isOwner && otherMembers.length > 0 && (
                 <div className="danger-zone">
-                  <div className="perm-group-title">Transfer Server Ownership</div>
+                  <div className="perm-group-title">{uiText("Transfer Server Ownership")}</div>
                   <div className="set-hint">
-                    Hand full ownership of <b>{guild.name}</b> to another member. You will remain an Admin. Password confirmation is required.
+                    {uiText("Hand full ownership of")} <b>{guild.name}</b> {uiText("to another member. You will remain an Admin. Password confirmation is required.")}
                   </div>
                   <div className="set-grid-2">
                     <div className="field">
-                      <label>New Owner</label>
+                      <label>{uiText("New Owner")}</label>
                       <Select
-                        aria-label="New server owner"
+                        aria-label={uiText("New server owner")}
                         value={transferTarget}
                         onValueChange={setTransferTarget}
-                        placeholder="Choose a member…"
+                        placeholder={uiText("Choose a member…")}
                         items={otherMembers.map((m) => ({ value: m.id, label: m.username }))}
                       />
                     </div>
                     <div className="field">
-                      <label htmlFor="tr-pw">Your Password</label>
+                      <label htmlFor="tr-pw">{uiText("Your Password")}</label>
                       <Input
                         id="tr-pw"
                         type="password"
-                        placeholder="Confirm your password"
+                        placeholder={uiText("Confirm your password")}
                         value={transferPw}
                         onValueChange={setTransferPw}
                       />
@@ -1345,7 +1348,7 @@ export function ServerSettingsModal({
                       disabled={!transferTarget || !transferPw}
                       onClick={() => void transferServerOwnership()}
                     >
-                      Transfer Ownership
+                      {uiText("Transfer Ownership")}
                     </Button>
                   </div>
                 </div>
@@ -1357,7 +1360,7 @@ export function ServerSettingsModal({
             <div className="set-section">
               {guild.is_encrypted && (
                 <div className="e2ee-banner warn" style={{ borderRadius: 8, marginBottom: 8 }}>
-                  <span>Server-side AutoMod is disabled because the server cannot read messages.</span>
+                  <span>{uiText("Server-side AutoMod is disabled because the server cannot read messages.")}</span>
                 </div>
               )}
               {loadingSub ? (
@@ -1366,36 +1369,36 @@ export function ServerSettingsModal({
                 <>
                   <div className="set-toggle">
                     <div>
-                      <div className="set-title">Enable AutoMod</div>
-                      <div className="set-hint">Automatically screens channel &amp; thread messages before posting. Moderators bypass AutoMod.</div>
+                      <div className="set-title">{uiText("Enable AutoMod")}</div>
+                      <div className="set-hint">{uiText("Automatically screens channel & thread messages before posting. Moderators bypass AutoMod.")}</div>
                     </div>
                     <Switch
-                      aria-label="Enable AutoMod"
+                      aria-label={uiText("Enable AutoMod")}
                       checked={automod.enabled}
                       onCheckedChange={(enabled) => setAutomod((a) => ({ ...a, enabled }))}
                     />
                   </div>
 
                   <div className="field">
-                    <label htmlFor="am-words">Blocked Words / Phrases</label>
+                    <label htmlFor="am-words">{uiText("Blocked Words / Phrases")}</label>
                     <textarea
                       id="am-words"
                       className="ui-textarea"
-                      placeholder="Separate words with commas or new lines (e.g. scam, spamlink, badword)"
+                      placeholder={uiText("Separate words with commas or new lines (e.g. scam, spamlink, badword)")}
                       rows={3}
                       value={automodWordsText}
                       onChange={(e) => setAutomodWordsText(e.target.value)}
                     />
-                    <div className="set-hint">Case-insensitive substring matching (up to 200 entries).</div>
+                    <div className="set-hint">{uiText("Case-insensitive substring matching (up to 200 entries).")}</div>
                   </div>
 
                   <div className="set-toggle">
                     <div>
-                      <div className="set-title">Block External Links</div>
-                      <div className="set-hint">Prevents regular members from posting URLs or bare domains (e.g. site.com).</div>
+                      <div className="set-title">{uiText("Block External Links")}</div>
+                      <div className="set-hint">{uiText("Prevents regular members from posting URLs or bare domains (e.g. site.com).")}</div>
                     </div>
                     <Switch
-                      aria-label="Block external links"
+                      aria-label={uiText("Block external links")}
                       checked={automod.block_links}
                       onCheckedChange={(block_links) => setAutomod((a) => ({ ...a, block_links }))}
                     />
@@ -1403,10 +1406,10 @@ export function ServerSettingsModal({
 
                   <div className="set-grid-2">
                     <div className="field">
-                      <label htmlFor="am-mentions">Max @Mentions per Message (0 = off)</label>
+                      <label htmlFor="am-mentions">{uiText("Max @Mentions per Message (0 = off)")}</label>
                       <LimitSlider
                         id="am-mentions"
-                        zeroLabel="Off"
+                        zeroLabel={uiText("Off")}
                         min={0}
                         max={50}
                         value={String(automod.max_mentions)}
@@ -1414,15 +1417,15 @@ export function ServerSettingsModal({
                       />
                     </div>
                     <div className="field">
-                      <label>Action on Violation</label>
+                      <label>{uiText("Action on Violation")}</label>
                       <Segmented
                         block
-                        aria-label="AutoMod action"
+                        aria-label={uiText("AutoMod action")}
                         value={automod.action}
                         onValueChange={(v) => setAutomod((a) => ({ ...a, action: v === "timeout" ? "timeout" : "block" }))}
                         items={[
-                          { value: "block", label: "Block Only" },
-                          { value: "timeout", label: "Block & Timeout" },
+                          { value: "block", label: uiText("Block Only") },
+                          { value: "timeout", label: uiText("Block & Timeout") },
                         ]}
                       />
                     </div>
@@ -1430,19 +1433,19 @@ export function ServerSettingsModal({
 
                   {automod.action === "timeout" && (
                     <div className="field">
-                      <label>Auto-Timeout Duration</label>
+                      <label>{uiText("Auto-Timeout Duration")}</label>
                       <Select
-                        aria-label="AutoMod timeout duration"
+                        aria-label={uiText("AutoMod timeout duration")}
                         value={String(automod.timeout_secs)}
                         onValueChange={(v) => setAutomod((a) => ({ ...a, timeout_secs: Number.parseInt(v, 10) || 300 }))}
-                        items={AUTOMOD_TIMEOUTS}
+                        items={AUTOMOD_TIMEOUTS.map(item => ({ ...item, label: uiText(item.label) }))}
                       />
                     </div>
                   )}
 
                   <div className="ui-dialog-actions">
                     <Button variant="primary" loading={busy} onClick={() => void saveAutoMod()}>
-                      Save AutoMod Policy
+                      {uiText("Save AutoMod Policy")}
                     </Button>
                   </div>
                 </>
@@ -1453,26 +1456,26 @@ export function ServerSettingsModal({
           {tab === "invites" && canInvites && (
             <div className="set-section">
               <div className="perm-group">
-                <div className="perm-group-title">Create Managed Invite Link</div>
+                <div className="perm-group-title">{uiText("Create Managed Invite Link")}</div>
                 <div className="set-grid-2">
                   <div className="field">
-                    <label>Expiration</label>
-                    <Select aria-label="Invite expiration" value={invExp} onValueChange={setInvExp} items={INVITE_EXPIRY} />
+                    <label>{uiText("Expiration")}</label>
+                    <Select aria-label={uiText("Invite expiration")} value={invExp} onValueChange={setInvExp} items={INVITE_EXPIRY.map(item => ({ ...item, label: uiText(item.label) }))} />
                   </div>
                   <div className="field">
-                    <label>Max Uses</label>
-                    <Select aria-label="Invite max uses" value={invUses} onValueChange={setInvUses} items={INVITE_USES} />
+                    <label>{uiText("Max Uses")}</label>
+                    <Select aria-label={uiText("Invite max uses")} value={invUses} onValueChange={setInvUses} items={INVITE_USES.map(item => ({ ...item, label: uiText(item.label) }))} />
                   </div>
                 </div>
                 <Button size="sm" variant="primary" loading={busy} icon={<Plus size={14} />} onClick={() => void createInvite()}>
-                  Generate Invite Link
+                  {uiText("Generate Invite Link")}
                 </Button>
               </div>
 
               {loadingSub ? (
                 <div className="search-empty"><Spinner size={18} /></div>
               ) : invites.length === 0 ? (
-                <p className="side-empty">No custom invites created yet. Your default permanent invite code is <code>{hideCodes ? "••••" : guild.invite_code}</code>.</p>
+                <p className="side-empty">{uiText("No custom invites created yet. Your default permanent invite code is")} <code>{hideCodes ? "••••" : guild.invite_code}</code>.</p>
               ) : (
                 <div className="srv-table">
                   {invites.map((inv) => {
@@ -1483,22 +1486,22 @@ export function ServerSettingsModal({
                         <div className="srv-list-meta">
                           <code>{hideCodes ? "••••" : inv.code}</code>
                           <small>
-                            By {inv.creator_name} · {inv.uses}/{inv.max_uses === 0 ? "∞" : inv.max_uses} uses ·{" "}
-                            {expired ? "Expired" : maxed ? "Limit reached" : inv.expires_at ? `Expires ${fmtDate(inv.expires_at)}` : "Never expires"}
+                            {uiText("By")} {inv.creator_name} · {inv.uses}/{inv.max_uses === 0 ? "∞" : inv.max_uses} {uiText("uses ·")}{" "}
+                            {expired ? uiText("Expired") : maxed ? uiText("Limit reached") : inv.expires_at ? uiText("Expires {0}", { 0: fmtDate(inv.expires_at) }) : uiText("Never expires")}
                           </small>
                         </div>
                         <Button
                           size="sm"
                           variant="ghost"
                           icon={<Copy size={13} />}
-                          aria-label={`Copy ${inv.code}`}
+                          aria-label={uiText("Copy {0}", { 0: inv.code })}
                           onClick={() => copyInvite(inviteLink(inv.code, guild._nodeId))}
                         />
                         <Button
                           size="sm"
                           variant="ghost"
                           icon={<Trash2 size={13} />}
-                          aria-label={`Revoke ${inv.code}`}
+                          aria-label={uiText("Revoke {0}", { 0: inv.code })}
                           onClick={() => revokeInvite(inv.code)}
                         />
                       </div>
@@ -1512,26 +1515,26 @@ export function ServerSettingsModal({
           {tab === "emojis" && canExpressions && (
             <div className="set-section">
               <div className="perm-group">
-                <div className="perm-group-title">Upload Custom Emoji (PNG, JPEG, GIF, WebP — max 512 KB)</div>
+                <div className="perm-group-title">{uiText("Upload Custom Emoji (PNG, JPEG, GIF, WebP — max 512 KB)")}</div>
                 <div className="srv-upload-row">
-                  <Input placeholder="emoji_name (e.g. pepe_gg)" maxLength={32} value={emojiName} onValueChange={setEmojiName} />
+                  <Input placeholder={uiText("emoji_name (e.g. pepe_gg)")} maxLength={32} value={emojiName} onValueChange={setEmojiName} />
                   <input ref={emojiFileRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => void handleEmojiFile(e.target.files?.[0])} />
                   <Button variant="primary" loading={busy} icon={<Upload size={14} />} onClick={() => emojiFileRef.current?.click()}>
-                    Upload Image
+                    {uiText("Upload Image")}
                   </Button>
                 </div>
-                <div className="set-hint">Type <code>:emoji_name:</code> in chat or pick it from the Emoji Picker and reactions.</div>
+                <div className="set-hint">{uiText("Type")} <code>:emoji_name:</code> {uiText("in chat or pick it from the Emoji Picker and reactions.")}</div>
               </div>
 
               {emojis.length === 0 ? (
-                <p className="side-empty">No custom emojis uploaded yet.</p>
+                <p className="side-empty">{uiText("No custom emojis uploaded yet.")}</p>
               ) : (
                 <div className="emoji-admin-grid">
                   {emojis.map((e) => (
                     <div className="emoji-admin-card" key={e.id}>
                       <img src={emojiUrl(e.id)} alt={`:${e.name}:`} />
                       <span>:{e.name}:</span>
-                      <ActionButton type="button" className="toast-x" title="Delete emoji" onClick={() => removeEmoji(e.id)}>
+                      <ActionButton type="button" className="toast-x" aria-label={uiText("Delete emoji")} data-tooltip={uiText("Delete emoji")} onClick={() => removeEmoji(e.id)}>
                         <Trash2 size={13} />
                       </ActionButton>
                     </div>
@@ -1544,25 +1547,25 @@ export function ServerSettingsModal({
           {tab === "stickers" && canExpressions && (
             <div className="set-section">
               <div className="perm-group">
-                <div className="perm-group-title">Upload Custom Sticker (PNG, JPEG, GIF, WebP — max 1 MB)</div>
+                <div className="perm-group-title">{uiText("Upload Custom Sticker (PNG, JPEG, GIF, WebP — max 1 MB)")}</div>
                 <div className="srv-upload-row">
-                  <Input placeholder="Sticker name (e.g. GG Wave)" maxLength={32} value={stickerName} onValueChange={setStickerName} />
-                  <Input placeholder="Optional tag / description" maxLength={120} value={stickerDesc} onValueChange={setStickerDesc} />
+                  <Input placeholder={uiText("Sticker name (e.g. GG Wave)")} maxLength={32} value={stickerName} onValueChange={setStickerName} />
+                  <Input placeholder={uiText("Optional tag / description")} maxLength={120} value={stickerDesc} onValueChange={setStickerDesc} />
                   <input ref={stickerFileRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => void handleStickerFile(e.target.files?.[0])} />
                   <Button variant="primary" loading={busy} icon={<Upload size={14} />} onClick={() => stickerFileRef.current?.click()}>
-                    Upload Sticker
+                    {uiText("Upload Sticker")}
                   </Button>
                 </div>
-                <div className="set-hint">Members can send server stickers directly from the Stickers tab in the chat emoji picker.</div>
+                <div className="set-hint">{uiText("Members can send server stickers directly from the Stickers tab in the chat emoji picker.")}</div>
               </div>
 
               {stickers.length === 0 ? (
-                <p className="side-empty">No server stickers uploaded yet.</p>
+                <p className="side-empty">{uiText("No server stickers uploaded yet.")}</p>
               ) : (
                 <div className="sticker-admin-grid">
                   {stickers.map((st) => (
                     <div className="sticker-admin-card" key={st.id}>
-                      <ActionButton type="button" className="sticker-del-btn" title="Delete sticker" onClick={() => removeSticker(st.id)}>
+                      <ActionButton type="button" className="sticker-del-btn" aria-label={uiText("Delete sticker")} data-tooltip={uiText("Delete sticker")} onClick={() => removeSticker(st.id)}>
                         <Trash2 size={13} />
                       </ActionButton>
                       <img src={stickerUrl(st.id)} alt={st.name} />
@@ -1578,26 +1581,26 @@ export function ServerSettingsModal({
           {tab === "soundboard" && canExpressions && (
             <div className="set-section">
               <div className="perm-group">
-                <div className="perm-group-title">Add Custom Soundboard Clip (MP3, WAV, OGG, WebM — max 2 MB)</div>
+                <div className="perm-group-title">{uiText("Add Custom Soundboard Clip (MP3, WAV, OGG, WebM — max 2 MB)")}</div>
                 <div className="srv-upload-row">
-                  <Input placeholder="Emoji" maxLength={4} value={soundEmoji} onValueChange={setSoundEmoji} style={{ width: 64, flex: "none" }} />
-                  <Input placeholder="Sound name (e.g. Bruh, GG)" maxLength={32} value={soundName} onValueChange={setSoundName} />
+                  <Input placeholder={uiText("Emoji")} maxLength={4} value={soundEmoji} onValueChange={setSoundEmoji} style={{ width: 64, flex: "none" }} />
+                  <Input placeholder={uiText("Sound name (e.g. Bruh, GG)")} maxLength={32} value={soundName} onValueChange={setSoundName} />
                   <input ref={soundFileRef} type="file" accept="audio/mpeg,audio/wav,audio/ogg,audio/webm,.mp3,.wav,.ogg,.webm" hidden onChange={(e) => void handleSoundFile(e.target.files?.[0])} />
                   <Button variant="primary" loading={busy} icon={<Upload size={14} />} onClick={() => soundFileRef.current?.click()}>
-                    Upload Audio
+                    {uiText("Upload Audio")}
                   </Button>
                 </div>
               </div>
 
               <div className="srv-table">
                 {customSounds.length === 0 ? (
-                  <p className="side-empty">No custom sound clips yet. 6 built-in TeamSpeak/Discord sounds are always available in voice rooms!</p>
+                  <p className="side-empty">{uiText("No custom sound clips yet. 6 built-in TeamSpeak/Discord sounds are always available in voice rooms!")}</p>
                 ) : (
                   customSounds.map((s) => (
                     <div className="srv-list-row" key={s.id}>
                       <div className="srv-list-meta">
                         <b>{s.emoji} {s.name}</b>
-                        <small>Custom server sound</small>
+                        <small>{uiText("Custom server sound")}</small>
                       </div>
                       <Button size="sm" variant="ghost" icon={<Play size={13} />} onClick={() => playSoundboardClip(s.id, false)} />
                       <Button size="sm" variant="ghost" icon={<Trash2 size={13} />} onClick={() => removeSound(s.id)} />
@@ -1611,29 +1614,29 @@ export function ServerSettingsModal({
           {tab === "templates" && canServer && (
             <div className="set-section">
               <div className="perm-group">
-                <div className="perm-group-title">Create Reusable Server Template</div>
+                <div className="perm-group-title">{uiText("Create Reusable Server Template")}</div>
                 <div className="set-grid-2">
                   <div className="field">
-                    <label htmlFor="tpl-name">Template Name</label>
-                    <Input id="tpl-name" placeholder="e.g. Gaming Clan Layout" maxLength={64} value={tplName} onValueChange={setTplName} />
+                    <label htmlFor="tpl-name">{uiText("Template Name")}</label>
+                    <Input id="tpl-name" placeholder={uiText("e.g. Gaming Clan Layout")} maxLength={64} value={tplName} onValueChange={setTplName} />
                   </div>
                   <div className="field">
-                    <label htmlFor="tpl-desc">Short Description</label>
-                    <Input id="tpl-desc" placeholder="Categories, channels, slowmode & roles" maxLength={200} value={tplDesc} onValueChange={setTplDesc} />
+                    <label htmlFor="tpl-desc">{uiText("Short Description")}</label>
+                    <Input id="tpl-desc" placeholder={uiText("Categories, channels, slowmode & roles")} maxLength={200} value={tplDesc} onValueChange={setTplDesc} />
                   </div>
                 </div>
                 <div>
                   <Button size="sm" variant="primary" loading={busy} disabled={!tplName.trim()} icon={<Layers size={14} />} onClick={() => void createTemplate()}>
-                    Snapshot &amp; Generate Template Code
+                    {uiText("Snapshot & Generate Template Code")}
                   </Button>
                 </div>
-                <div className="set-hint">Anyone with a template code can clone this server's categories, channels, and roles from "+ Add a Server → Use Template".</div>
+                <div className="set-hint">{uiText("Anyone with a template code can clone this server's categories, channels, and roles from \"+ Add a Server → Use Template\".")}</div>
               </div>
 
               {loadingSub ? (
                 <div className="search-empty"><Spinner size={18} /></div>
               ) : templates.length === 0 ? (
-                <p className="side-empty">No server templates created yet.</p>
+                <p className="side-empty">{uiText("No server templates created yet.")}</p>
               ) : (
                 <div className="srv-table">
                   {templates.map((t) => (
@@ -1646,18 +1649,18 @@ export function ServerSettingsModal({
                           </div>
                           <small>
                             {t.description ? `${t.description} · ` : ""}
-                            {t.summary.categories} categories · {t.summary.channels} channels · {t.summary.roles} roles · Used {t.uses}×
+                            {t.summary.categories} {uiText("categories ·")} {t.summary.channels} {uiText("channels ·")} {t.summary.roles} {uiText("roles · Used")} {t.uses}×
                           </small>
                         </div>
                         <Button
                           size="sm"
                           variant="secondary"
                           icon={<Copy size={13} />}
-                          onClick={() => { void navigator.clipboard?.writeText(t.code); toast("Template code copied"); }}
+                          onClick={() => { void navigator.clipboard?.writeText(t.code); toast(uiText("Template code copied")); }}
                         >
-                          Copy Code
+                          {uiText("Copy Code")}
                         </Button>
-                        <Button size="sm" variant="ghost" icon={<Trash2 size={13} />} aria-label={`Delete template ${t.name}`} onClick={() => deleteTemplate(t.code)} />
+                        <Button size="sm" variant="ghost" icon={<Trash2 size={13} />} aria-label={uiText("Delete template {0}", { 0: t.name })} onClick={() => deleteTemplate(t.code)} />
                       </div>
                       {t.summary.channel_names.length > 0 && (
                         <div className="tpl-chips">
@@ -1678,7 +1681,7 @@ export function ServerSettingsModal({
               {loadingSub ? (
                 <div className="search-empty"><Spinner size={18} /></div>
               ) : bans.length === 0 ? (
-                <p className="side-empty">No banned users in this server.</p>
+                <p className="side-empty">{uiText("No banned users in this server.")}</p>
               ) : (
                 <div className="srv-table">
                   {bans.map((b) => (
@@ -1687,13 +1690,13 @@ export function ServerSettingsModal({
                       <div className="srv-list-meta">
                         <b>{b.username}</b>
                         <small>
-                          {b.reason ? `Reason: ${b.reason} · ` : "No reason provided · "}
-                          {b.banned_by_name ? `By ${b.banned_by_name} · ` : ""}
+                          {b.reason ? uiText("Reason: {0} · ", { 0: b.reason }) : uiText("No reason provided · ")}
+                          {b.banned_by_name ? uiText("By {0} · ", { 0: b.banned_by_name }) : ""}
                           {fmtDate(b.created_at)}
                         </small>
                       </div>
                       <Button size="sm" variant="secondary" onClick={() => unban(b.user_id, b.username)}>
-                        Unban
+                        {uiText("Unban")}
                       </Button>
                     </div>
                   ))}
@@ -1707,7 +1710,7 @@ export function ServerSettingsModal({
               {loadingSub ? (
                 <div className="search-empty"><Spinner size={18} /></div>
               ) : auditLogs.length === 0 ? (
-                <p className="side-empty">No server audit events recorded yet.</p>
+                <p className="side-empty">{uiText("No server audit events recorded yet.")}</p>
               ) : (
                 <div className="srv-table">
                   {auditLogs.map((l) => (
@@ -1715,7 +1718,7 @@ export function ServerSettingsModal({
                       <div className="srv-list-meta">
                         <div className="audit-line">
                           <b>{l.actor_name}</b>
-                          <span className="audit-pill">{l.action}</span>
+                          <span className="audit-pill">{uiText(l.action)}</span>
                           {l.target_name && <span>→ <b>{l.target_name}</b></span>}
                         </div>
                         <small>
@@ -1737,8 +1740,8 @@ export function ServerSettingsModal({
         busy={busy}
         aspect={cropTarget === "banner" ? 16 / 9 : 1}
         shape={cropTarget === "banner" ? "rect" : "rounded"}
-        title={cropTarget === "banner" ? "Adjust & Crop Server Banner" : "Adjust & Crop Server Icon"}
-        saveLabel={cropTarget === "banner" ? "Save Banner" : "Save Icon"}
+        title={cropTarget === "banner" ? uiText("Adjust & Crop Server Banner") : uiText("Adjust & Crop Server Icon")}
+        saveLabel={cropTarget === "banner" ? uiText("Save Banner") : uiText("Save Icon")}
         onClose={() => setCropFile(null)}
         onApply={uploadCroppedBrand}
       />

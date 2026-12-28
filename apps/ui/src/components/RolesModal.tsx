@@ -1,3 +1,4 @@
+import { t as uiText } from "../lib/i18n";
 import { Check, Plus, Shield, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -47,13 +48,13 @@ export function RolesModal({
     setBusy(true);
     try {
       const created = await api<GuildRole>(`/guilds/${guild.id}/roles`, "POST", {
-        name: "New Role",
+        name: uiText("New Role"),
         color: ROLE_COLORS[roles.length % ROLE_COLORS.length],
         permissions: 0,
       });
       setSelectedId(created.id);
       onReload();
-      toast("Role created");
+      toast(uiText("Role created"));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -71,7 +72,7 @@ export function RolesModal({
         permissions: perms,
       });
       onReload();
-      toast("Role saved");
+      toast(uiText("Role saved"));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -86,7 +87,7 @@ export function RolesModal({
       await api(`/guilds/${guild.id}/roles/${selected.id}`, "DELETE");
       setSelectedId(null);
       onReload();
-      toast("Role deleted");
+      toast(uiText("Role deleted"));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -102,11 +103,11 @@ export function RolesModal({
     !!selected && (name.trim() !== selected.name || color !== selected.color || perms !== selected.permissions);
 
   return (
-    <Modal open={open && !!guild} onClose={onClose} title={guild ? `${guild.name} — Roles & Permissions` : "Roles"} size="lg">
+    <Modal open={open && !!guild} onClose={onClose} title={guild ? uiText("{0} — Roles & Permissions", { 0: guild.name }) : uiText("Roles")} size="lg">
       <div className="roles-layout">
         <div className="roles-sidebar">
           <Button size="sm" variant="primary" icon={<Plus size={14} strokeWidth={2} />} loading={busy} block onClick={() => void createRole()}>
-            Create Role
+            {uiText("Create Role")}
           </Button>
           <div className="roles-list">
             {roles.map((r) => (
@@ -134,24 +135,24 @@ export function RolesModal({
                 <div className="role-head-acts">
                   {!selected.is_default && (
                     <Button size="sm" variant="ghost" disabled={busy} icon={<Trash2 size={14} strokeWidth={1.8} />} onClick={() => deleteRole()}>
-                      Delete
+                      {uiText("Delete")}
                     </Button>
                   )}
                   <Button size="sm" variant="primary" loading={busy} disabled={!dirty || (!selected.is_default && !name.trim())} onClick={() => void saveRole()}>
-                    Save Role
+                    {uiText("Save Role")}
                   </Button>
                 </div>
               </div>
 
               {!selected.is_default && (
                 <div className="field">
-                  <label htmlFor="role-name-input">Role name</label>
+                  <label htmlFor="role-name-input">{uiText("Role name")}</label>
                   <Input id="role-name-input" maxLength={32} value={name} onValueChange={setName} />
                 </div>
               )}
 
               <div className="field">
-                <label>Role color</label>
+                <label>{uiText("Role color")}</label>
                 <div className="color-swatches">
                   {ROLE_COLORS.map((c) => (
                     <button
@@ -159,7 +160,7 @@ export function RolesModal({
                       type="button"
                       className={"swatch" + (color.toLowerCase() === c ? " active" : "")}
                       style={{ background: c }}
-                      aria-label={`Color ${c}`}
+                      aria-label={uiText("Color {0}", { 0: c })}
                       onClick={() => setColor(c)}
                     >
                       {color.toLowerCase() === c && <Check size={13} strokeWidth={2.6} />}
@@ -171,16 +172,16 @@ export function RolesModal({
               <div className="perm-groups">
                 {GROUPS.map((grp) => (
                   <div key={grp} className="perm-group">
-                    <div className="perm-group-title">{grp}</div>
+                    <div className="perm-group-title">{uiText(grp)}</div>
                     {PERMISSION_LIST.filter((p) => p.group === grp).map((p) => {
                       const on = hasPermBit(perms, p.bit);
                       return (
                         <div className="set-toggle" key={p.bit}>
                           <div>
-                            <div className="set-title">{p.label}</div>
-                            <div className="set-hint">{p.desc}</div>
+                            <div className="set-title">{uiText(p.label)}</div>
+                            <div className="set-hint">{uiText(p.desc)}</div>
                           </div>
-                          <Switch aria-label={p.label} checked={on} onCheckedChange={(v) => togglePerm(p.bit, v)} />
+                          <Switch aria-label={uiText(p.label)} checked={on} onCheckedChange={(v) => togglePerm(p.bit, v)} />
                         </div>
                       );
                     })}
@@ -189,7 +190,7 @@ export function RolesModal({
               </div>
             </>
           ) : (
-            <p className="side-empty">No roles yet.</p>
+            <p className="side-empty">{uiText("No roles yet.")}</p>
           )}
         </div>
       </div>
@@ -226,7 +227,7 @@ export function MemberRolesModal({
     setBusy(true);
     try {
       await api(`/guilds/${guild.id}/members/${member.id}/roles`, "PUT", { role_ids: [...picked] });
-      toast(`Updated roles for ${member.username}`);
+      toast(uiText("Updated roles for {0}", { 0: member.username }));
       onDone();
       onClose();
     } catch (e) {
@@ -237,10 +238,10 @@ export function MemberRolesModal({
   }
 
   return (
-    <Modal open={!!member && !!guild} onClose={onClose} title={member ? `Roles — ${member.username}` : "Assign Roles"} size="sm">
+    <Modal open={!!member && !!guild} onClose={onClose} title={member ? uiText("Roles — {0}", { 0: member.username }) : uiText("Assign Roles")} size="sm">
       <div className="modal-stack">
         {assignable.length === 0 ? (
-          <p className="ui-dialog-desc">No custom roles created yet. Create a role in Server Roles &amp; Permissions first.</p>
+          <p className="ui-dialog-desc">{uiText("No custom roles created yet. Create a role in Server Roles & Permissions first.")}</p>
         ) : (
           <div className="assign-role-list">
             {assignable.map((r) => {
@@ -270,8 +271,8 @@ export function MemberRolesModal({
           </div>
         )}
         <div className="ui-dialog-actions">
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" loading={busy} onClick={() => void save()}>Save</Button>
+          <Button variant="ghost" onClick={onClose}>{uiText("Cancel")}</Button>
+          <Button variant="primary" loading={busy} onClick={() => void save()}>{uiText("Save")}</Button>
         </div>
       </div>
     </Modal>

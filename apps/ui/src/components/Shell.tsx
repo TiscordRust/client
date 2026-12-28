@@ -1,3 +1,4 @@
+import { t as uiText } from "../lib/i18n";
 import {
   ArrowRightLeft,
   Ban,
@@ -97,6 +98,7 @@ import { remote } from "../lib/remote";
 import { actionIds, chord, describe, type Action } from "../lib/keybinds";
 import { getSettings, updateSettings, useHotkeys, subscribeSettings } from "../lib/settings";
 import { streamerMode, setStreamerModeEnabled, useStreamerMode } from "../lib/streamerMode";
+import { usePresence } from "../lib/usePresence";
 import { isDesktop, tauri } from "../lib/session";
 import { notifyDesktop, playMessageSound, setDndMode, syncUnreadTitleAndBadge } from "../lib/sound";
 import { toast } from "../lib/toast";
@@ -436,7 +438,7 @@ export function Shell({
       .then(({ registered, failed }) => {
         if (cancelled) return;
         registeredActions.current = new Set(registered);
-        if (failed.length) toast("Could not register global shortcuts: " + failed.join(", "));
+        if (failed.length) toast(uiText("Could not register global shortcuts: ") + failed.join(", "));
       })
       .catch(() => {});
     return () => { cancelled = true; };
@@ -763,18 +765,18 @@ export function Shell({
       }
     }
     const off = [
-      onAnyNode("friend.request", (_, id) => notifyOtherNode("friend", id, null, "Friend request", "You received a new friend request")),
+      onAnyNode("friend.request", (_, id) => notifyOtherNode("friend", id, null, uiText("Friend request"), uiText("You received a new friend request"))),
       onAnyNode("dm.message", (m: DmMessage, id) => {
         if (notificationMode(id, "dm", m.sender_id) === "mute") return;
-        notifyOtherNode("dm", id, m.sender_id, "Message from " + m.sender,
-          m.encryption_version === 1 ? "New message" : m.content || "Sent an attachment");
+        notifyOtherNode("dm", id, m.sender_id, uiText("Message from ") + m.sender,
+          m.encryption_version === 1 ? uiText("New message") : m.content || uiText("Sent an attachment"));
       }),
       onAnyNode("group.message", (m: GroupMessage, id) => {
         const mode = notificationMode(id, "group", m.group_id);
         const me = nodeManager.getNode(id)?.user;
         if (mode === "mute" || (mode === "mentions" && (!me || m.encryption_version === 1 || !mentionsUser(m.content, me.username)))) return;
-        notifyOtherNode("group", id, m.author_id, "Group message from " + m.author,
-          m.encryption_version === 1 ? "New message" : m.content || "Sent an attachment", mode !== "inherit");
+        notifyOtherNode("group", id, m.author_id, uiText("Group message from ") + m.author,
+          m.encryption_version === 1 ? uiText("New message") : m.content || uiText("Sent an attachment"), mode !== "inherit");
       }),
       onAnyNode("message", (m: Message, id) => {
         if (id === nodeManager.getActiveNodeId()) return;
@@ -784,8 +786,8 @@ export function Shell({
         const mentioned = mentionsAccount(m, me);
         if (mode === "mute" || (!mentioned && mode !== "all")) return;
         notifyOtherNode(mentioned ? "mention" : "channel", id, m.author_id,
-          mentioned ? m.author + " mentioned you" : "Channel message from " + m.author,
-          m.encryption_version === 1 ? "New message" : m.content || "Sent an attachment", mode !== "inherit");
+          mentioned ? m.author + uiText(" mentioned you") : uiText("Channel message from ") + m.author,
+          m.encryption_version === 1 ? uiText("New message") : m.content || uiText("Sent an attachment"), mode !== "inherit");
       }),
     ];
     return () => off.forEach(unsubscribe => unsubscribe());
@@ -819,7 +821,7 @@ export function Shell({
           setActiveGroupId(null);
           if (homeTab === "group") setHomeTab("friends");
         }
-        if (d.kicked) toast("You were removed from a group DM", "error");
+        if (d.kicked) toast(uiText("You were removed from a group DM"), "error");
       }),
     [activeGroupId, homeTab],
   );
@@ -841,8 +843,8 @@ export function Shell({
         if (!v.deafened) playMessageSound("group");
         const isEnc = (m.encryption_version ?? 0) === 1;
         if (!pushEnabled(activeNodeId, user.id)) notifyDesktop(
-          `Group message from ${m.author}`,
-          isEnc ? "New message" : m.content || "Sent an attachment", undefined, "group", mode !== "inherit",
+          uiText("Group message from {0}", { 0: m.author }),
+          isEnc ? uiText("New message") : m.content || uiText("Sent an attachment"), undefined, "group", mode !== "inherit",
         );
       }),
     [activeGroupId, activeNodeId, homeTab, section, user.id, user.username, v.deafened],
@@ -853,16 +855,16 @@ export function Shell({
       on("friend.request", () => {
         loadFriends();
         if (!v.deafened) playMessageSound("friend");
-        notifyDesktop("Tiscord — Friend Request", "You received a new friend request", undefined, "friend");
+        notifyDesktop(uiText("Tiscord — Friend Request"), uiText("You received a new friend request"), undefined, "friend");
       }),
     [loadFriends, v.deafened],
   );
   useEffect(() => on("friend.accepted", loadFriends), [loadFriends]);
   useEffect(() => on("friend.close_accepted", () => {
-    notifyDesktop("Close Friends", "Your Close Friend request was accepted", undefined, "friend");
+    notifyDesktop(uiText("Close Friends"), uiText("Your Close Friend request was accepted"), undefined, "friend");
   }), []);
   useEffect(() => on("friend.close_request", () => {
-    notifyDesktop("Close Friend Request", "Review the request in Friends > Pending", undefined, "friend");
+    notifyDesktop(uiText("Close Friend Request"), uiText("Review the request in Friends > Pending"), undefined, "friend");
   }), []);
   useEffect(() => on("friend.updated", loadFriends), [loadFriends]);
 
@@ -926,29 +928,29 @@ export function Shell({
       const theme = getSettings().theme;
       const items: CtxItem[] = [
         {
-          label: "Search Messages",
+          label: uiText("Search Messages"),
           icon: <Search size={14} strokeWidth={1.8} />,
           shortcut: "Ctrl+F",
           onSelect: () => setSearchOpen(true),
         },
         ...(canListMembers && section === "guild" ? [{
-          label: showMembers ? "Hide Members List" : "Show Members List",
+          label: showMembers ? uiText("Hide Members List") : uiText("Show Members List"),
           icon: <Users size={14} strokeWidth={1.8} />,
           onSelect: () => setShowMembers((m) => !m),
         }] : []),
         "separator",
         {
-          label: theme === "dark" ? "Switch to Light Theme" : "Switch to Dark Theme",
+          label: theme === "dark" ? uiText("Switch to Light Theme") : uiText("Switch to Dark Theme"),
           icon: <SunMoon size={14} strokeWidth={1.8} />,
           onSelect: () => updateSettings({ theme: theme === "dark" ? "light" : "dark" }),
         },
         {
-          label: "Settings",
+          label: uiText("Settings"),
           icon: <Settings size={14} strokeWidth={1.8} />,
           onSelect: () => setDialog("settings"),
         },
         {
-          label: "Reload",
+          label: uiText("Reload"),
           icon: <RefreshCw size={14} strokeWidth={1.8} />,
           onSelect: () => window.location.reload(),
         },
@@ -1004,7 +1006,7 @@ export function Shell({
           return rest;
         });
         loadInstancePolicy();
-        toast("A server was deleted");
+        toast(uiText("A server was deleted"));
       }),
     [guildId, loadInstancePolicy],
   );
@@ -1145,8 +1147,8 @@ export function Shell({
             return rest;
           });
           loadInstancePolicy();
-          if (d.banned) toast("You were banned from a server", "error");
-          else if (d.kicked) toast("You were kicked from a server", "error");
+          if (d.banned) toast(uiText("You were banned from a server"), "error");
+          else if (d.kicked) toast(uiText("You were kicked from a server"), "error");
           return;
         }
         if (d.guild_id === guildId) setMembers((prev) => prev.filter((m) => m.id !== d.user_id));
@@ -1189,10 +1191,10 @@ export function Shell({
         const viaPush = pushEnabled(activeNodeId, user.id);
         if (mentioned) {
           if (!v.deafened) playMessageSound("mention");
-          if (!viaPush) notifyDesktop(`${m.author} mentioned you`, m.content || "Sent an attachment", undefined, "mention", mode !== "inherit");
+          if (!viaPush) notifyDesktop(uiText("{0} mentioned you", { 0: m.author }), m.content || uiText("Sent an attachment"), undefined, "mention", mode !== "inherit");
         } else if ((mode === "all" && !viewing) || document.hidden || !document.hasFocus()) {
           if (!v.deafened) playMessageSound("channel");
-          if (!viaPush) notifyDesktop(`Channel message from ${m.author}`, isEnc ? "New message" : m.content || "Sent an attachment", undefined, "channel", mode === "all");
+          if (!viaPush) notifyDesktop(uiText("Channel message from {0}", { 0: m.author }), isEnc ? uiText("New message") : m.content || uiText("Sent an attachment"), undefined, "channel", mode === "all");
         }
       }),
     [activeNodeId, guildId, guildView, section, textChannel?.id, user.id, user.username, v.channel?.id, v.deafened, voiceChatOpen],
@@ -1210,8 +1212,8 @@ export function Shell({
           playMessageSound();
         }
         if (!muted && !pushEnabled(activeNodeId, user.id)) notifyDesktop(
-          `Message from ${m.sender}`,
-          isEnc ? "New message" : m.content || "Sent an attachment",
+          uiText("Message from {0}", { 0: m.sender }),
+          isEnc ? uiText("New message") : m.content || uiText("Sent an attachment"),
           () => {
             openDm({ id: m.sender_id, username: m.sender });
           },
@@ -1222,7 +1224,7 @@ export function Shell({
           return;
         }
         setUnreadDms((prev) => ({ ...prev, [m.sender_id]: (prev[m.sender_id] ?? 0) + 1 }));
-        if (!muted) toast(`New message from ${m.sender}`);
+        if (!muted) toast(uiText("New message from {0}", { 0: m.sender }));
       }),
     [activeNodeId, dmPeer?.id, homeTab, section, user.id, v.deafened],
   );
@@ -1257,7 +1259,7 @@ export function Shell({
   useEffect(
     () =>
       on("voice.track_rejected", (d: { reason?: string }) => {
-        toast(d.reason || "Video stream exceeds maximum resolution", "error");
+        toast(d.reason || uiText("Video stream exceeds maximum resolution"), "error");
       }),
     [],
   );
@@ -1289,12 +1291,12 @@ export function Shell({
       if (!guildId) return;
       api<{ server_muted?: boolean; server_deafened?: boolean }>(`/guilds/${guildId}/voice/${targetId}`, "POST", body)
         .then((res) => {
-          if (body.disconnect) toast("Disconnected user from voice");
-          else if (body.move_channel_id) toast("Moved user to voice channel");
+          if (body.disconnect) toast(uiText("Disconnected user from voice"));
+          else if (body.move_channel_id) toast(uiText("Moved user to voice channel"));
           else if (typeof body.server_deafened === "boolean") {
-            toast(res.server_deafened ? "User server deafened" : "User server undeafened");
+            toast(res.server_deafened ? uiText("User server deafened") : uiText("User server undeafened"));
           } else if (typeof body.server_muted === "boolean") {
-            toast(res.server_muted ? "User server muted" : "User server unmuted");
+            toast(res.server_muted ? uiText("User server muted") : uiText("User server unmuted"));
           }
         })
         .catch((e) => toast((e as Error).message, "error"));
@@ -1302,24 +1304,19 @@ export function Shell({
     [guildId],
   );
 
-  const changePresence = useCallback(
-    (st: PresenceStatus) => {
-      api<{ presence_status: PresenceStatus }>("/me", "PATCH", { presence_status: st })
-        .then((res) => {
-          onUserUpdate({ presence_status: res.presence_status });
-          toast(`Status set to ${st === "dnd" ? "Do Not Disturb" : st}`);
-        })
-        .catch((e) => toast((e as Error).message, "error"));
-    },
-    [onUserUpdate],
-  );
+  const setUserPresence = usePresence(activeNodeId, user.id, user.presence_status ?? "online", onUserUpdate);
+  const changePresence = useCallback((st: PresenceStatus) => {
+    setUserPresence(st)
+      .then(() => toast(uiText("Status set to {0}", { 0: uiText(st === "dnd" ? "Do Not Disturb" : st) })))
+      .catch((e) => toast((e as Error).message, "error"));
+  }, [setUserPresence]);
 
   const updateCustomStatus = useCallback(
     async (statusText: string) => {
       try {
         const res = await api<User>("/me", "PATCH", { status_text: statusText });
         onUserUpdate({ status_text: res.status_text ?? null });
-        toast(res.status_text ? "Status updated" : "Status cleared");
+        toast(res.status_text ? uiText("Status updated") : uiText("Status cleared"));
         return true;
       } catch (e) {
         toast((e as Error).message, "error");
@@ -1334,7 +1331,7 @@ export function Shell({
       if (!guildId) return;
       api(`/guilds/${guildId}/members/${targetId}/timeout`, "PUT", { duration_secs: durationSecs })
         .then(() => {
-          toast(durationSecs > 0 ? `Timed out ${username}` : `Removed timeout for ${username}`);
+          toast(durationSecs > 0 ? uiText("Timed out {0}", { 0: username }) : uiText("Removed timeout for {0}", { 0: username }));
         })
         .catch((e) => toast((e as Error).message, "error"));
     },
@@ -1356,7 +1353,7 @@ export function Shell({
     if (targetNodeId) {
       const targetNode = nodeManager.getNode(targetNodeId);
       if (targetNode && targetNode.status === "offline") {
-        toast(`Node "${nodeManager.nodeDisplayName(targetNode)}" is currently offline — your other nodes remain active`, "error");
+        toast(uiText("Node \"{0}\" is currently offline — your other nodes remain active", { 0: nodeManager.nodeDisplayName(targetNode) }), "error");
         return;
       }
       if (targetNode && targetNode.id !== nodeManager.getActiveNodeId()) {
@@ -1441,9 +1438,9 @@ export function Shell({
     const currentCall = callEngine.getSnapshot().active;
     if (currentCall) {
       setConfirm({
-        title: "Switch to voice channel?",
-        description: `End the call with ${currentCall.peerName} and join ${c.name}?`,
-        confirmLabel: "End Call & Join",
+        title: uiText("Switch to voice channel?"),
+        description: uiText("End the call with {0} and join {1}?", { 0: currentCall.peerName, 1: c.name }),
+        confirmLabel: uiText("End Call & Join"),
         run: async () => {
           if (callEngine.getSnapshot().active?.id === currentCall.id) await callEngine.end();
           openVoice(c, password, watch, backendId);
@@ -1470,7 +1467,7 @@ export function Shell({
     setDestination(null);
     const c = channels.find(ch => ch.id === destination.channelId && ch.guild_id === guild.id);
     if (!c) {
-      toast("Channel unavailable or you don't have access", "error");
+      toast(uiText("Channel unavailable or you don't have access"), "error");
     } else if (c.kind === "text" || destination.asText) {
       openText(c);
       if (destination.message) requestMessageJump(c.id, destination.message);
@@ -1479,9 +1476,9 @@ export function Shell({
       setGuildView("voice");
     } else {
       setConfirm({
-        title: `Join ${c.name}?`,
-        description: `Connect to voice in ${guild.name}${v.channel ? " and leave your current voice channel" : ""}?`,
-        confirmLabel: "Join Voice",
+        title: uiText("Join {0}?", { 0: c.name }),
+        description: uiText("Connect to voice in {0}{1}?", { 0: guild.name, 1: v.channel ? uiText(" and leave your current voice channel") : "" }),
+        confirmLabel: uiText("Join Voice"),
         run: async () => openVoice(c, undefined, destination.watch),
       });
     }
@@ -1498,7 +1495,7 @@ export function Shell({
     const node = nodeManager.findNodeByUrl(link.nodeUrl);
     if (link.profile) {
       if (!node?.token) {
-        toast("Sign in to this node to open the profile", "error");
+        toast(uiText("Sign in to this node to open the profile"), "error");
         return;
       }
       const anchor = rect ? { x: rect.left, y: rect.bottom + 6 } :
@@ -1520,13 +1517,13 @@ export function Shell({
         setMiniProfile({ id: p.id, username: p.username, avatarUpdatedAt: p.avatar_updated_at,
           isSelf: p.id === node.user?.id, anchor });
       }).catch(() => {
-        if (request === profileRequest.current) toast("Profile unavailable on this node", "error");
+        if (request === profileRequest.current) toast(uiText("Profile unavailable on this node"), "error");
       });
       return;
     }
     const target = node && guilds.find(g => g.id === link.guild && (g._nodeId ?? activeNodeId) === node.id);
     if (!node?.token || !target || node.status === "offline") {
-      toast(node?.status === "offline" ? "Server is offline" : "Sign in and join this server to open the link", "error");
+      toast(node?.status === "offline" ? uiText("Server is offline") : uiText("Sign in and join this server to open the link"), "error");
       return;
     }
     setNotificationMessage(null);
@@ -1597,17 +1594,17 @@ export function Shell({
         if (nodeManager.getActiveNodeId() !== nodeId) return;
         setDmGroups(prev => prev.some(entry => entry.id === group.id) ? prev : [...prev, group]);
         openGroup(group);
-      }).catch(() => toast("Group is no longer available", "error"));
+      }).catch(() => toast(uiText("Group is no longer available"), "error"));
     } else if (link.scope === "dm") {
       if (link.call) void callEngine.openIncoming(nodeId, link.call).then(opened => {
-        if (!opened) toast("This call has ended");
+        if (!opened) toast(uiText("This call has ended"));
       }).catch(() => {});
       void nodeApi<FriendsResponse>(nodeId, "/friends").then(data => {
         if (nodeManager.getActiveNodeId() !== nodeId) return;
         const friend = data.friends.find(entry => entry.id === link.target);
         if (friend) openDm(friend);
-        else toast("Conversation is no longer available", "error");
-      }).catch(() => toast("Could not open conversation", "error"));
+        else toast(uiText("Conversation is no longer available"), "error");
+      }).catch(() => toast(uiText("Could not open conversation"), "error"));
     }
   });
 
@@ -1664,12 +1661,6 @@ export function Shell({
       .catch(() => {});
   }, [v.status, v.muted, v.deafened, activeCall?.id, activeCall?.muted, activeCall?.deafened, homeBadge, user.presence_status]);
 
-  const onUserUpdateRef = useRef(onUserUpdate);
-  onUserUpdateRef.current = onUserUpdate;
-  const presenceRef = useRef<PresenceStatus>(user.presence_status ?? "online");
-  presenceRef.current = user.presence_status ?? "online";
-  const autoIdledRef = useRef(false);
-
   useEffect(() => {
     const bridge = tauri();
     if (!bridge) return;
@@ -1680,10 +1671,7 @@ export function Shell({
         if (cancelled) return;
         const next = ev.payload;
         if (next === "online" || next === "idle" || next === "dnd" || next === "invisible") {
-          autoIdledRef.current = false;
-          void api<{ presence_status: PresenceStatus }>("/me", "PATCH", { presence_status: next })
-            .then((res) => onUserUpdateRef.current({ presence_status: res.presence_status }))
-            .catch(() => {});
+          void setUserPresence(next).catch(() => {});
         }
       })
       .then((fn) => {
@@ -1719,43 +1707,7 @@ export function Shell({
       cancelled = true;
       unsubs.forEach((fn) => fn());
     };
-  }, []);
-
-  // D08: Auto-idle presence based on OS idle time; preserves manual DND and Invisible and recovers to Online on activity.
-  useEffect(() => {
-    let lastDomInput = Date.now();
-    const markActive = () => { lastDomInput = Date.now(); };
-    window.addEventListener("pointerdown", markActive, { passive: true });
-    window.addEventListener("keydown", markActive, { passive: true });
-    const timer = window.setInterval(async () => {
-      const current = presenceRef.current;
-      if (current === "dnd" || current === "invisible") {
-        autoIdledRef.current = false;
-        return;
-      }
-      const bridge = tauri();
-      const osIdle = bridge
-        ? await bridge.core.invoke<number | null>("system_idle_ms").catch(() => null)
-        : null;
-      const idleMs = osIdle ?? (Date.now() - lastDomInput);
-      if (!autoIdledRef.current && current === "online" && idleMs >= 5 * 60 * 1000) {
-        autoIdledRef.current = true;
-        void api<{ presence_status: PresenceStatus }>("/me", "PATCH", { presence_status: "idle" })
-          .then((res) => onUserUpdateRef.current({ presence_status: res.presence_status }))
-          .catch(() => { autoIdledRef.current = false; });
-      } else if (autoIdledRef.current && current === "idle" && idleMs < 30 * 1000) {
-        autoIdledRef.current = false;
-        void api<{ presence_status: PresenceStatus }>("/me", "PATCH", { presence_status: "online" })
-          .then((res) => onUserUpdateRef.current({ presence_status: res.presence_status }))
-          .catch(() => { autoIdledRef.current = true; });
-      }
-    }, 30_000);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("pointerdown", markActive);
-      window.removeEventListener("keydown", markActive);
-    };
-  }, []);
+  }, [setUserPresence]);
 
   // D11: MediaSession integration during active voice channels and direct calls.
   useEffect(() => {
@@ -1774,8 +1726,8 @@ export function Shell({
       return;
     }
     const title = inDirect
-      ? `Call with ${activeCall?.peerName ?? "Friend"}`
-      : `Voice · ${v.channel?.name ?? "Channel"}`;
+      ? uiText("Call with {0}", { 0: activeCall?.peerName ?? uiText("Friend") })
+      : uiText("Voice · {0}", { 0: v.channel?.name ?? uiText("Channel") });
     try {
       ms.metadata = new MediaMetadata({ title, artist: "Tiscord" });
       ms.playbackState = (inDirect ? activeCall?.muted : v.muted) ? "paused" : "playing";
@@ -1870,34 +1822,34 @@ export function Shell({
     if (!guild) return [];
     const items: MenuItem[] = [
       {
-        label: "Copy Server Link",
+        label: uiText("Copy Server Link"),
         icon: <Copy size={14} />,
         onSelect: () => void copyInternalLink(serverLink(guild.id, guild._nodeId)),
       },
       {
-        label: "Mark Server as Read",
+        label: uiText("Mark Server as Read"),
         icon: <CheckCheck size={14} strokeWidth={1.8} />,
         onSelect: () => {
           void ackGuild(guild.id)
-            .then(() => toast(`Marked "${guild.name}" as read`))
+            .then(() => toast(uiText("Marked \"{0}\" as read", { 0: guild.name })))
             .catch((e) => toast((e as Error).message, "error"));
         },
       },
     ];
     if (guild.invite_code && !guild.invites_paused && (canCreateInvites || canManageServer)) {
       items.push({
-        label: "Invite Friends",
+        label: uiText("Invite Friends"),
         icon: <UserPlus size={14} />,
         onSelect: () => setInviteTarget({}),
       }, {
-        label: "Copy Invite Link",
+        label: uiText("Copy Invite Link"),
         icon: <Copy size={14} />,
         onSelect: () => void copyInvite(inviteLink(guild.invite_code, guild._nodeId)),
       });
     }
     if (canOpenServerSettings) {
       items.push({
-        label: "Server Settings",
+        label: uiText("Server Settings"),
         icon: <Settings size={14} strokeWidth={1.8} />,
         onSelect: () =>
           setServerSettingsTab(
@@ -1919,14 +1871,14 @@ export function Shell({
     }
     if (canManageRoles) {
       items.push({
-        label: "Roles & Permissions",
+        label: uiText("Roles & Permissions"),
         icon: <Shield size={14} strokeWidth={1.8} />,
         onSelect: () => setServerSettingsTab("roles"),
       });
     }
     if (canOpenSecurity) {
       items.push({
-        label: "Security",
+        label: uiText("Security"),
         icon: <Lock size={14} strokeWidth={1.8} />,
         onSelect: () => setServerSettingsTab("security"),
       });
@@ -1934,12 +1886,12 @@ export function Shell({
     if (canManageChannels) {
       items.push(
         {
-          label: "Create channel",
+          label: uiText("Create channel"),
           icon: <Plus size={14} strokeWidth={1.8} />,
           onSelect: () => openCreateChannel("text"),
         },
         {
-          label: "Create category",
+          label: uiText("Create category"),
           icon: <FolderPlus size={14} strokeWidth={1.8} />,
           onSelect: () => setDialog("category"),
         },
@@ -1947,13 +1899,13 @@ export function Shell({
     }
     if (canManageServer) {
       items.push({
-        label: "Regenerate invite",
+        label: uiText("Regenerate invite"),
         icon: <RefreshCw size={14} strokeWidth={1.8} />,
         onSelect: () => {
           api<Guild>(`/guilds/${guild.id}/invite`, "POST")
             .then((g) => {
               setGuilds((prev) => prev.map((x) => (x.id === g.id ? { ...x, ...g } : x)));
-              toast(streamerMode.isActive() ? "Invite code updated" : `New invite code: ${g.invite_code}`);
+              toast(streamerMode.isActive() ? uiText("Invite code updated") : uiText("New invite code: {0}", { 0: g.invite_code }));
             })
             .catch((e) => toast((e as Error).message, "error"));
         },
@@ -1963,35 +1915,35 @@ export function Shell({
     if (items.length > 0) items.push("separator");
     if (guild.owner_id === user.id) {
       items.push({
-        label: "Delete server",
+        label: uiText("Delete server"),
         icon: <Trash2 size={14} strokeWidth={1.8} />,
         destructive: true,
         onSelect: () =>
           setConfirm({
-            title: `Delete "${guild.name}"?`,
-            description: "All channels and messages in this server will be permanently deleted.",
-            confirmLabel: "Delete server",
+            title: uiText("Delete \"{0}\"?", { 0: guild.name }),
+            description: uiText("All channels and messages in this server will be permanently deleted."),
+            confirmLabel: uiText("Delete server"),
             destructive: true,
             run: async () => {
               await api(`/guilds/${guild.id}`, "DELETE");
-              toast("Server deleted");
+              toast(uiText("Server deleted"));
             },
           }),
       });
     } else {
       items.push({
-        label: "Leave server",
+        label: uiText("Leave server"),
         icon: <LogOut size={14} strokeWidth={1.8} />,
         destructive: true,
         onSelect: () =>
           setConfirm({
-            title: `Leave "${guild.name}"?`,
-            description: "You'll need an invite code to rejoin later.",
-            confirmLabel: "Leave server",
+            title: uiText("Leave \"{0}\"?", { 0: guild.name }),
+            description: uiText("You'll need an invite code to rejoin later."),
+            confirmLabel: uiText("Leave server"),
             destructive: true,
             run: async () => {
               await api(`/guilds/${guild.id}/leave`, "POST");
-              toast(`Left ${guild.name}`);
+              toast(uiText("Left {0}", { 0: guild.name }));
             },
           }),
       });
@@ -2104,7 +2056,7 @@ export function Shell({
   function editNickname(m: Member) {
     if (!guild || !canNickname || !canActOn(m)) return;
     setRename({
-      title: `Set Nickname · @${m.username}`,
+      title: uiText("Set Nickname · @{0}", { 0: m.username }),
       initial: m.nickname ?? "",
       maxLength: 32,
       allowReset: true,
@@ -2123,24 +2075,24 @@ export function Shell({
     const items: MenuItem[] = [];
     if (guild && canManageServer && canTarget && typeof m.hidden === "boolean") {
       items.push({
-        label: m.hidden ? "Unhide member" : "Hide a member",
+        label: m.hidden ? uiText("Unhide member") : uiText("Hide a member"),
         onSelect: () => {
           void api("/guilds/" + guild.id + "/members/" + m.id + "/visibility", "PUT", { hidden: !m.hidden })
-            .then(() => toast(m.hidden ? "Member visible in the list" : "Member hidden from the list"))
+            .then(() => toast(m.hidden ? uiText("Member visible in the list") : uiText("Member hidden from the list")))
             .catch(e => toast(String(e), "error"));
         },
       });
     }
     if (guild && canTarget && canNickname) {
       items.push({
-        label: "Set Nickname",
+        label: uiText("Set Nickname"),
         icon: <UserPen size={14} strokeWidth={1.8} />,
         onSelect: () => editNickname(m),
       });
     }
     if (guild && canManageRoles && canTarget) {
       items.push({
-        label: "Assign Roles",
+        label: uiText("Assign Roles"),
         icon: <Shield size={14} strokeWidth={1.8} />,
         onSelect: () => setAssignRolesFor(m),
       });
@@ -2148,11 +2100,11 @@ export function Shell({
     if (canPromote && guild) {
       const nextRole = m.role === "admin" ? "member" : "admin";
       items.push({
-        label: nextRole === "admin" ? "Make Admin" : "Remove Admin",
+        label: nextRole === "admin" ? uiText("Make Admin") : uiText("Remove Admin"),
         icon: <Shield size={14} strokeWidth={1.8} />,
         onSelect: () => {
           api(`/guilds/${guild.id}/members/${m.id}/role`, "PUT", { role: nextRole })
-            .then(() => toast(`${m.username} is now ${nextRole}`))
+            .then(() => toast(uiText("{0} is now {1}", { 0: m.username, 1: nextRole })))
             .catch((e) => toast((e as Error).message, "error"));
         },
       });
@@ -2161,21 +2113,21 @@ export function Shell({
       if (items.length) items.push("separator");
       if (canVoiceMute) {
         items.push({
-          label: m.server_muted ? "Remove Server Mute" : "Server Mute",
+          label: m.server_muted ? uiText("Remove Server Mute") : uiText("Server Mute"),
           icon: <MicOff size={14} strokeWidth={1.8} />,
           onSelect: () => moderateVoice(m.id, { server_muted: !m.server_muted }),
         });
       }
       if (canVoiceDeafen) {
         items.push({
-          label: m.server_deafened ? "Remove Server Deafen" : "Server Deafen",
+          label: m.server_deafened ? uiText("Remove Server Deafen") : uiText("Server Deafen"),
           icon: <HeadphoneOff size={14} strokeWidth={1.8} />,
           onSelect: () => moderateVoice(m.id, { server_deafened: !m.server_deafened }),
         });
       }
       if (canVoiceMove && inVoice) {
         items.push({
-          label: "Disconnect from Voice",
+          label: uiText("Disconnect from Voice"),
           icon: <PhoneOff size={14} strokeWidth={1.8} />,
           destructive: true,
           onSelect: () => moderateVoice(m.id, { disconnect: true }),
@@ -2187,44 +2139,44 @@ export function Shell({
       if (canKickPerm) {
         if (isTimedOut) {
           items.push({
-            label: "Remove Timeout",
+            label: uiText("Remove Timeout"),
             icon: <Clock size={14} strokeWidth={1.8} />,
             onSelect: () => timeoutMember(m.id, m.username, 0),
           });
         } else {
           items.push(
             {
-              label: "Timeout (5 minutes)",
+              label: uiText("Timeout (5 minutes)"),
               icon: <Clock size={14} strokeWidth={1.8} />,
               onSelect: () => timeoutMember(m.id, m.username, 300),
             },
             {
-              label: "Timeout (1 hour)",
+              label: uiText("Timeout (1 hour)"),
               icon: <Clock size={14} strokeWidth={1.8} />,
               onSelect: () => timeoutMember(m.id, m.username, 3600),
             },
           );
         }
         items.push({
-          label: "Kick member",
+          label: uiText("Kick member"),
           icon: <UserMinus size={14} strokeWidth={1.8} />,
           destructive: true,
           onSelect: () =>
             setConfirm({
-              title: `Kick ${m.username}?`,
-              description: "They can rejoin later with an invite code.",
-              confirmLabel: "Kick",
+              title: uiText("Kick {0}?", { 0: m.username }),
+              description: uiText("They can rejoin later with an invite code."),
+              confirmLabel: uiText("Kick"),
               destructive: true,
               run: async () => {
                 await api(`/guilds/${guild.id}/members/${m.id}`, "DELETE");
-                toast(`Kicked ${m.username}`);
+                toast(uiText("Kicked {0}", { 0: m.username }));
               },
             }),
         });
       }
       if (canBanPerm) {
         items.push({
-          label: "Ban member…",
+          label: uiText("Ban member…"),
           icon: <Ban size={14} strokeWidth={1.8} />,
           destructive: true,
           onSelect: () => setBanTarget(m),
@@ -2252,14 +2204,14 @@ export function Shell({
           const ctx: CtxItem[] = [
             { kind: "header", label: m.username },
             {
-              label: "View Profile",
+              label: uiText("View Profile"),
               icon: <UserIcon size={14} strokeWidth={1.8} />,
               onSelect: () => openProfileFor(m.id, m.username, { x: e.clientX, y: e.clientY }),
             },
             ...(m.id !== user.id && m.online && (fr || canPokeGuild)
               ? [
                   {
-                    label: "Poke User",
+                    label: uiText("Poke User"),
                     icon: <BellRing size={14} strokeWidth={1.8} />,
                     onSelect: () => setPokeTarget({ id: m.id, username: m.username, guildId }),
                   },
@@ -2268,7 +2220,7 @@ export function Shell({
             ...(m.id !== user.id
               ? [
                   {
-                    label: localMuted ? "Unmute for Me" : "Mute for Me (Local)",
+                    label: localMuted ? uiText("Unmute for Me") : uiText("Mute for Me (Local)"),
                     icon: localMuted ? <Volume2 size={14} strokeWidth={1.8} /> : <VolumeX size={14} strokeWidth={1.8} />,
                     onSelect: () => voice.setUserMuted(m.id, !localMuted),
                   },
@@ -2277,19 +2229,19 @@ export function Shell({
             ...(fr
               ? [
                   {
-                    label: "Send Message",
+                    label: uiText("Send Message"),
                     icon: <MessageSquare size={14} strokeWidth={1.8} />,
                     onSelect: () => openDm({ id: m.id, username: m.username, avatar_updated_at: m.avatar_updated_at }),
                   },
                   {
-                    label: "Voice Call",
+                    label: uiText("Voice Call"),
                     icon: <Phone size={14} strokeWidth={1.8} />,
                     onSelect: () => void callEngine.start(m.id, m.username, m.avatar_updated_at, false),
                   },
                   ...(mutualClose && m.online
                     ? [
                         {
-                          label: "Ask to Remote Desktop",
+                          label: uiText("Ask to Remote Desktop"),
                           icon: <MonitorUp size={14} strokeWidth={1.8} />,
                           onSelect: () => void remote.request(m.id, m.username),
                         },
@@ -2299,9 +2251,9 @@ export function Shell({
               : []),
             profileLinkItem(m.id),
             {
-              label: "Copy Username",
+              label: uiText("Copy Username"),
               icon: <Copy size={14} strokeWidth={1.8} />,
-              onSelect: () => { void navigator.clipboard?.writeText(m.username); toast("Username copied"); },
+              onSelect: () => { void navigator.clipboard?.writeText(m.username); toast(uiText("Username copied")); },
             },
             ...(items.length > 0 ? (["separator", ...items] as CtxItem[]) : []),
           ];
@@ -2319,28 +2271,28 @@ export function Shell({
         />
         <div className="mem-stack">
           <div className="mem-info">
-            <b title={m.nickname || m.username} style={topRole ? { color: topRole.color } : undefined}>
+            <b data-tooltip={m.nickname || m.username} style={topRole ? { color: topRole.color } : undefined}>
               {m.nickname || m.username}
             </b>
-            {m.hidden && <span className="bot-tag" title="Hidden from the public member list">Hidden</span>}
+            {m.hidden && <span className="bot-tag" data-tooltip={uiText("Hidden from the public member list")}>{uiText("Hidden")}</span>}
             {live && room && liveBadge(room, live)}
-            {m.is_bot && <span className="bot-tag">BOT</span>}
+            {m.is_bot && <span className="bot-tag">{uiText("BOT")}</span>}
             {m.role !== "member" && (
-              <span className={"role-pill " + m.role}>{m.role === "owner" ? "Owner" : "Admin"}</span>
+              <span className={"role-pill " + m.role}>{m.role === "owner" ? uiText("Owner") : uiText("Admin")}</span>
             )}
             {topRole && (
-              <span className="role-pill custom" title={topRole.name} style={{ borderColor: topRole.color, color: topRole.color }}>
+              <span className="role-pill custom" data-tooltip={topRole.name} style={{ borderColor: topRole.color, color: topRole.color }}>
                 {topRole.icon ? `${topRole.icon} ` : ""}{topRole.name}
               </span>
             )}
-            {isTimedOut && <span className="v-flag danger" title="Timed out"><Clock size={12} strokeWidth={2} /></span>}
-            {m.server_muted && <span className="v-flag danger" title="Server Muted"><MicOff size={12} strokeWidth={2} /></span>}
-            {m.server_deafened && <span className="v-flag danger" title="Server Deafened"><HeadphoneOff size={12} strokeWidth={2} /></span>}
+            {isTimedOut && <span className="v-flag danger" data-tooltip={uiText("Timed out")}><Clock size={12} strokeWidth={2} /></span>}
+            {m.server_muted && <span className="v-flag danger" data-tooltip={uiText("Server Muted")}><MicOff size={12} strokeWidth={2} /></span>}
+            {m.server_deafened && <span className="v-flag danger" data-tooltip={uiText("Server Deafened")}><HeadphoneOff size={12} strokeWidth={2} /></span>}
           </div>
           {m.online && m.activity ? (
             <small className="game-line">
               <img className="game-mini-ico" src={gameIconUrl(m.activity.game_id)} alt={m.activity.detail ? m.activity.name : ""} />
-              <span title={activityLabel(m.activity)}>{m.activity.detail ?? activityLabel(m.activity, true)}</span>
+              <span data-tooltip={activityLabel(m.activity)}>{m.activity.detail ?? activityLabel(m.activity, true)}</span>
             </small>
           ) : m.status_text ? (
             <small className="mem-status" dir="auto">{m.status_text}</small>
@@ -2349,7 +2301,7 @@ export function Shell({
         {items.length > 0 && (
           <DropdownMenu
             trigger={
-              <button type="button" className="row-more" aria-label={`Manage ${m.username}`}>
+              <button type="button" className="row-more" aria-label={uiText("Manage {0}", { 0: m.username })}>
                 <MoreHorizontal size={15} strokeWidth={1.8} />
               </button>
             }
@@ -2509,26 +2461,26 @@ export function Shell({
 
   const allowInvite = guild?.invite_code && !guild.invites_paused && (canCreateInvites || canManageServer);
   const profileLinkItem = (id: string) => ({
-    label: "Copy Profile Link",
+    label: uiText("Copy Profile Link"),
     icon: <Copy size={14} />,
     onSelect: () => void copyInternalLink(profileLink(id)),
   });
   const channelLinkItem = (c: Channel) => ({
-    label: "Copy Channel Link",
+    label: uiText("Copy Channel Link"),
     icon: <Copy size={14} />,
     onSelect: () => void copyInternalLink(serverLink(c.guild_id, guild?._nodeId, c.id)),
   });
   const channelInvites = (c: Channel) => allowInvite ? [{
-    label: "Invite Friends",
+    label: uiText("Invite Friends"),
     icon: <UserPlus size={14} />,
     onSelect: () => setInviteTarget({ channel: c }),
   }, {
-    label: "Copy Invite Link",
+    label: uiText("Copy Invite Link"),
     icon: <Copy size={14} />,
     onSelect: () => void copyInvite(inviteLink(guild.invite_code, guild._nodeId, c.id)),
   }] : [];
   const inviteButton = (c: Channel) => (
-    <button type="button" className="invite-friend-btn" title="Invite friends" aria-label={`Invite friends to ${c.name}`}
+    <button type="button" className="invite-friend-btn" data-tooltip={uiText("Invite friends")} aria-label={uiText("Invite friends to {0}", { 0: c.name })}
       onClick={() => setInviteTarget({ channel: c })}>
       <UserPlus size={14} />
     </button>
@@ -2556,11 +2508,11 @@ export function Shell({
             { kind: "header", label: `#${c.name}` },
             channelLinkItem(c),
             ...channelInvites(c),
-            { label: "Open Channel", icon: <Hash size={14} strokeWidth={1.8} />, onSelect: () => openText(c) },
+            { label: uiText("Open Channel"), icon: <Hash size={14} strokeWidth={1.8} />, onSelect: () => openText(c) },
             ...(unread > 0 || (mentionChannels[c.id] ?? 0) > 0
               ? [
                   {
-                    label: "Mark as Read",
+                    label: uiText("Mark as Read"),
                     icon: <CheckCheck size={14} strokeWidth={1.8} />,
                     onSelect: () => {
                       void ackChannel(c.id).catch(() => {});
@@ -2569,44 +2521,44 @@ export function Shell({
                 ]
               : []),
             {
-              label: "Copy Channel Name",
+              label: uiText("Copy Channel Name"),
               icon: <Copy size={14} strokeWidth={1.8} />,
-              onSelect: () => { void navigator.clipboard?.writeText(`#${c.name}`); toast("Copied"); },
+              onSelect: () => { void navigator.clipboard?.writeText(`#${c.name}`); toast(uiText("Copied")); },
             },
             ...(canManageChannels && guild
               ? [
                   "separator" as const,
                   {
-                    label: "Channel Settings & Permissions",
+                    label: uiText("Channel Settings & Permissions"),
                     icon: <SlidersHorizontal size={14} strokeWidth={1.8} />,
                     onSelect: () => setEditingChannel(c),
                   },
                   {
-                    label: "Rename Channel",
+                    label: uiText("Rename Channel"),
                     icon: <Pencil size={14} strokeWidth={1.8} />,
                     onSelect: () =>
                       setRename({
-                        title: "Rename channel",
+                        title: uiText("Rename channel"),
                         initial: c.name,
                         save: async (name) => {
                           await api(`/guilds/${guild.id}/channels/${c.id}`, "PATCH", { name });
-                          toast("Channel renamed");
+                          toast(uiText("Channel renamed"));
                         },
                       }),
                   },
                   {
-                    label: "Delete Channel",
+                    label: uiText("Delete Channel"),
                     icon: <Trash2 size={14} strokeWidth={1.8} />,
                     destructive: true,
                     onSelect: () =>
                       setConfirm({
-                        title: `Delete #${c.name}?`,
-                        description: "Messages in this channel will be permanently removed.",
-                        confirmLabel: "Delete channel",
+                        title: uiText("Delete #{0}?", { 0: c.name }),
+                        description: uiText("Messages in this channel will be permanently removed."),
+                        confirmLabel: uiText("Delete channel"),
                         destructive: true,
                         run: async () => {
                           await api(`/guilds/${guild.id}/channels/${c.id}`, "DELETE");
-                          toast("Channel deleted");
+                          toast(uiText("Channel deleted"));
                         },
                       }),
                   },
@@ -2616,10 +2568,10 @@ export function Shell({
         }
       >
         <button type="button" className="chan-btn" onClick={() => openText(c)}>
-          {c.is_private ? <Lock size={15} aria-label="Private channel"/> : <Hash size={16} strokeWidth={1.8} />}
+          {c.is_private ? <Lock size={15} aria-label={uiText("Private channel")}/> : <Hash size={16} strokeWidth={1.8} />}
           <span className="nav-label">{c.name}</span>
           {(mentionChannels[c.id] ?? 0) > 0 ? (
-            <span className="badge" title={`${mentionChannels[c.id]} mention(s)`}>
+            <span className="badge" data-tooltip={uiText("{0} mention(s)", { 0: mentionChannels[c.id] })}>
               @{mentionChannels[c.id] > 99 ? "99+" : mentionChannels[c.id]}
             </span>
           ) : unread > 0 ? (
@@ -2631,8 +2583,8 @@ export function Shell({
           <div className="chan-acts">
             <button
               type="button"
-              title="Channel settings & permissions"
-              aria-label={`Settings for #${c.name}`}
+              data-tooltip={uiText("Channel settings & permissions")}
+              aria-label={uiText("Settings for #{0}", { 0: c.name })}
               onClick={() => setEditingChannel(c)}
             >
               <SlidersHorizontal size={13} strokeWidth={1.8} />
@@ -2684,19 +2636,19 @@ export function Shell({
               channelLinkItem(c),
               ...channelInvites(c),
               {
-                label: here ? "View Voice Room" : "Join Voice Channel",
+                label: here ? uiText("View Voice Room") : uiText("Join Voice Channel"),
                 icon: <Volume2 size={14} strokeWidth={1.8} />,
                 onSelect: () => (here ? setGuildView("voice") : openVoice(c)),
               },
               {
-                label: "Open Voice Text Chat",
+                label: uiText("Open Voice Text Chat"),
                 icon: <MessageSquare size={14} strokeWidth={1.8} />,
                 onSelect: openVoiceTextChat,
               },
               ...(unread > 0 || mentions > 0
                 ? [
                     {
-                      label: "Mark as Read",
+                      label: uiText("Mark as Read"),
                       icon: <CheckCheck size={14} strokeWidth={1.8} />,
                       onSelect: () => {
                         setUnreadChannels((prev) => {
@@ -2718,36 +2670,36 @@ export function Shell({
                 ? [
                     "separator" as const,
                     {
-                      label: "Voice Settings & Permissions",
+                      label: uiText("Voice Settings & Permissions"),
                       icon: <SlidersHorizontal size={14} strokeWidth={1.8} />,
                       onSelect: () => setEditingChannel(c),
                     },
                     {
-                      label: "Rename Voice Channel",
+                      label: uiText("Rename Voice Channel"),
                       icon: <Pencil size={14} strokeWidth={1.8} />,
                       onSelect: () =>
                         setRename({
-                          title: "Rename voice channel",
+                          title: uiText("Rename voice channel"),
                           initial: c.name,
                           save: async (name) => {
                             await api(`/guilds/${guild.id}/channels/${c.id}`, "PATCH", { name });
-                            toast("Channel renamed");
+                            toast(uiText("Channel renamed"));
                           },
                         }),
                     },
                     {
-                      label: "Delete Voice Channel",
+                      label: uiText("Delete Voice Channel"),
                       icon: <Trash2 size={14} strokeWidth={1.8} />,
                       destructive: true,
                       onSelect: () =>
                         setConfirm({
-                          title: `Delete ${c.name}?`,
-                          description: "This voice channel will be permanently removed.",
-                          confirmLabel: "Delete channel",
+                          title: uiText("Delete {0}?", { 0: c.name }),
+                          description: uiText("This voice channel will be permanently removed."),
+                          confirmLabel: uiText("Delete channel"),
                           destructive: true,
                           run: async () => {
                             await api(`/guilds/${guild.id}/channels/${c.id}`, "DELETE");
-                            toast("Channel deleted");
+                            toast(uiText("Channel deleted"));
                           },
                         }),
                     },
@@ -2763,24 +2715,24 @@ export function Shell({
             disabled={joining && !here}
             onClick={() => (here ? (setGuildView("voice"), setMobileNav(false)) : openVoice(c))}
           >
-            {joining ? <Spinner size={15} /> : c.is_private || c.has_password ? <Lock size={14} aria-label={c.is_private ? "Private channel" : "Password required"} /> : <Volume2 size={16} strokeWidth={1.8} />}
+            {joining ? <Spinner size={15} /> : c.is_private || c.has_password ? <Lock size={14} aria-label={c.is_private ? uiText("Private channel") : uiText("Password required")} /> : <Volume2 size={16} strokeWidth={1.8} />}
             <span className="nav-label">{c.name}</span>
-            {isAfk && <span className="chan-mini-tag">AFK</span>}
+            {isAfk && <span className="chan-mini-tag">{uiText("AFK")}</span>}
             {c.user_limit && c.user_limit > 0 ? (
               <span className="chan-limit-tag">{inside.length}/{c.user_limit}</span>
             ) : null}
             {mentions > 0 ? (
               <span className="badge">{mentions > 99 ? "99+" : mentions}</span>
             ) : unread > 0 ? (
-              <span className="unread-dot" aria-label={`${unread} unread`} />
+              <span className="unread-dot" aria-label={uiText("{0} unread", { 0: unread })} />
             ) : null}
           </button>
           <div className="chan-acts">{inviteButton(c)}</div>
           <div className="chan-acts">
             <button
               type="button"
-              title="Open voice text chat"
-              aria-label={`Open text chat for ${c.name}`}
+              data-tooltip={uiText("Open voice text chat")}
+              aria-label={uiText("Open text chat for {0}", { 0: c.name })}
               onClick={openVoiceTextChat}
             >
               <MessageSquare size={13} strokeWidth={1.8} />
@@ -2788,8 +2740,8 @@ export function Shell({
             {canManageChannels && guild && (
               <button
                 type="button"
-                title="Voice settings & permissions"
-                aria-label={`Settings for ${c.name}`}
+                data-tooltip={uiText("Voice settings & permissions")}
+                aria-label={uiText("Settings for {0}", { 0: c.name })}
                 onClick={() => setEditingChannel(c)}
               >
                 <SlidersHorizontal size={13} strokeWidth={1.8} />
@@ -2822,7 +2774,7 @@ export function Shell({
               onPointerDown={canDragVoiceUser
                 ? e => startDrag(e, { kind: "vmember", userId: p.user_id, fromChannelId: c.id }, p.username)
                 : undefined}
-              title={canDragVoiceUser ? "Drag onto another voice channel to move" : undefined}
+              data-tooltip={canDragVoiceUser ? uiText("Drag onto another voice channel to move") : undefined}
               onClick={(e) => {
                 const r = e.currentTarget.getBoundingClientRect();
                 openProfileFor(p.user_id, p.username, { x: r.right + 8, y: r.top });
@@ -2831,19 +2783,19 @@ export function Shell({
                 const ctx: CtxItem[] = [
                   { kind: "header", label: p.username },
                   {
-                    label: "View Profile",
+                    label: uiText("View Profile"),
                     icon: <UserIcon size={14} strokeWidth={1.8} />,
                     onSelect: () => openProfileFor(p.user_id, p.username, { x: e.clientX, y: e.clientY }),
                   },
                   profileLinkItem(p.user_id),
                 ];
                 if (mem && canNickname && canActOn(mem)) {
-                  ctx.push({ label: "Set Nickname", icon: <UserPen size={14} strokeWidth={1.8} />, onSelect: () => editNickname(mem) });
+                  ctx.push({ label: uiText("Set Nickname"), icon: <UserPen size={14} strokeWidth={1.8} />, onSelect: () => editNickname(mem) });
                 }
                 if (!isSelf) {
                   if (canPokeGuild) {
                     ctx.push({
-                      label: "Poke User",
+                      label: uiText("Poke User"),
                       icon: <BellRing size={14} strokeWidth={1.8} />,
                       onSelect: () => setPokeTarget({ id: p.user_id, username: p.username, guildId }),
                     });
@@ -2851,44 +2803,44 @@ export function Shell({
                   ctx.push(
                     "separator",
                     {
-                      label: localMuted ? "Unmute for Me" : "Mute for Me (Local)",
+                      label: localMuted ? uiText("Unmute for Me") : uiText("Mute for Me (Local)"),
                       icon: localMuted ? <Volume2 size={14} strokeWidth={1.8} /> : <VolumeX size={14} strokeWidth={1.8} />,
                       onSelect: () => voice.setUserMuted(p.user_id, !localMuted),
                     },
                     {
-                      label: `Volume: 50%${!localMuted && vol === 50 ? " ✓" : ""}`,
+                      label: uiText("Volume: 50%{0}", { 0: !localMuted && vol === 50 ? " ✓" : "" }),
                       icon: <Volume2 size={14} strokeWidth={1.8} />,
                       onSelect: () => { voice.setUserMuted(p.user_id, false); voice.setUserVolume(p.user_id, 50); },
                     },
                     {
-                      label: `Volume: 100%${!localMuted && vol === 100 ? " ✓" : ""}`,
+                      label: uiText("Volume: 100%{0}", { 0: !localMuted && vol === 100 ? " ✓" : "" }),
                       icon: <Volume2 size={14} strokeWidth={1.8} />,
                       onSelect: () => { voice.setUserMuted(p.user_id, false); voice.setUserVolume(p.user_id, 100); },
                     },
                     {
-                      label: `Volume: 150% Boost${!localMuted && vol === 150 ? " ✓" : ""}`,
+                      label: uiText("Volume: 150% Boost{0}", { 0: !localMuted && vol === 150 ? " ✓" : "" }),
                       icon: <Volume2 size={14} strokeWidth={1.8} />,
                       onSelect: () => { voice.setUserMuted(p.user_id, false); voice.setUserVolume(p.user_id, 150); },
                     },
                     {
-                      label: `Volume: 200% Max Boost${!localMuted && vol === 200 ? " ✓" : ""}`,
+                      label: uiText("Volume: 200% Max Boost{0}", { 0: !localMuted && vol === 200 ? " ✓" : "" }),
                       icon: <Volume2 size={14} strokeWidth={1.8} />,
                       onSelect: () => { voice.setUserMuted(p.user_id, false); voice.setUserVolume(p.user_id, 200); },
                     },
                   );
                 }
                 if (canTarget && (canVoiceMute || canVoiceDeafen || canVoiceMove)) {
-                  ctx.push("separator", { kind: "header", label: "Voice Moderation" });
+                  ctx.push("separator", { kind: "header", label: uiText("Voice Moderation") });
                   if (canVoiceMute) {
                     ctx.push({
-                      label: srvMuted ? "Remove Server Mute" : "Server Mute",
+                      label: srvMuted ? uiText("Remove Server Mute") : uiText("Server Mute"),
                       icon: <MicOff size={14} strokeWidth={1.8} />,
                       onSelect: () => moderateVoice(p.user_id, { server_muted: !srvMuted }),
                     });
                   }
                   if (canVoiceDeafen) {
                     ctx.push({
-                      label: srvDeaf ? "Remove Server Deafen" : "Server Deafen",
+                      label: srvDeaf ? uiText("Remove Server Deafen") : uiText("Server Deafen"),
                       icon: <HeadphoneOff size={14} strokeWidth={1.8} />,
                       onSelect: () => moderateVoice(p.user_id, { server_deafened: !srvDeaf }),
                     });
@@ -2896,13 +2848,13 @@ export function Shell({
                   if (canVoiceMove) {
                     for (const dest of otherVoice) {
                       ctx.push({
-                        label: `Move to ${dest.name}`,
+                        label: uiText("Move to {0}", { 0: dest.name }),
                         icon: <ArrowRightLeft size={14} strokeWidth={1.8} />,
                         onSelect: () => moderateVoice(p.user_id, { move_channel_id: dest.id }),
                       });
                     }
                     ctx.push({
-                      label: "Disconnect from Voice",
+                      label: uiText("Disconnect from Voice"),
                       icon: <PhoneOff size={14} strokeWidth={1.8} />,
                       destructive: true,
                       onSelect: () => moderateVoice(p.user_id, { disconnect: true }),
@@ -2917,21 +2869,21 @@ export function Shell({
                 {mem?.nickname || p.username}
               </span>
               <span className="vmember-flags">
-                {(peer?.cameraOn ?? p.camera_on) && <span className="v-flag" title="Camera on"><Video size={14} aria-label="Camera on" /></span>}
+                {(peer?.cameraOn ?? p.camera_on) && <span className="v-flag" data-tooltip={uiText("Camera on")}><Video size={14} aria-label={uiText("Camera on")} /></span>}
                 {liveBadge(c, p)}
                 {p.priority && <Star size={11} className="v-badge-prio" fill="currentColor" />}
                 {srvMuted ? (
-                  <span className="v-flag danger" title="Server Muted"><MicOff size={12} strokeWidth={2} /></span>
+                  <span className="v-flag danger" data-tooltip={uiText("Server Muted")}><MicOff size={12} strokeWidth={2} /></span>
                 ) : p.self_muted ? (
-                  <span className="v-flag" title="Muted"><MicOff size={12} strokeWidth={2} /></span>
+                  <span className="v-flag" data-tooltip={uiText("Muted")}><MicOff size={12} strokeWidth={2} /></span>
                 ) : null}
                 {srvDeaf ? (
-                  <span className="v-flag danger" title="Server Deafened"><HeadphoneOff size={12} strokeWidth={2} /></span>
+                  <span className="v-flag danger" data-tooltip={uiText("Server Deafened")}><HeadphoneOff size={12} strokeWidth={2} /></span>
                 ) : p.self_deafened ? (
-                  <span className="v-flag" title="Deafened"><HeadphoneOff size={12} strokeWidth={2} /></span>
+                  <span className="v-flag" data-tooltip={uiText("Deafened")}><HeadphoneOff size={12} strokeWidth={2} /></span>
                 ) : null}
                 {localMuted && (
-                  <span className="v-flag danger" title="Muted for you"><VolumeX size={12} strokeWidth={2} /></span>
+                  <span className="v-flag danger" data-tooltip={uiText("Muted for you")}><VolumeX size={12} strokeWidth={2} /></span>
                 )}
               </span>
             </div>
@@ -2959,15 +2911,15 @@ export function Shell({
       size="sm"
       variant="ghost"
       icon={<Lock size={15} strokeWidth={2} style={{ color: "#23a55a" }} />}
-      title="Encryption details and keys"
-      aria-label="Encryption details and keys"
+      data-tooltip={uiText("Encryption details and keys")}
+      aria-label={uiText("Encryption details and keys")}
       onClick={() => setDialog("security")}
     />
   );
   const privateChat = section !== "home" ? null
     : homeTab === "group" && activeGroup ? { id: "gdm:" + activeGroup.id, name: activeGroup.name }
     : homeTab === "dm" && dmPeer ? dmPeer.id === user.id
-      ? { id: "saved:" + user.id, name: "Saved Messages" }
+      ? { id: "saved:" + user.id, name: uiText("Saved Messages") }
       : { id: dmGroupIdFor(user.id, dmPeer.id), name: "@" + dmPeer.username }
     : null;
 
@@ -2993,25 +2945,25 @@ export function Shell({
       }
       e.preventDefault();
       if (!openValidatedLink(href, (invite) => { setInviteInput(invite); setDialog("guild"); })) {
-        toast("Blocked unsupported link scheme", "error");
+        toast(uiText("Blocked unsupported link scheme"), "error");
       }
     }}>
       {/* 1. Server Rail */}
       {streamerActive && (
         <div className="streamer-banner" role="status">
-          <span>Streamer Mode is enabled — local alerts muted</span>
+          <span>{uiText("Streamer Mode is enabled — local alerts muted")}</span>
           <Button size="sm" variant="secondary" onClick={() => { autoStreamerRef.current = false; setStreamerModeEnabled(false); }}>
-            Disable
+            {uiText("Disable")}
           </Button>
         </div>
       )}
-      <nav className="rail" aria-label="Navigation">
+      <nav className="rail" aria-label={uiText("Navigation")}>
         <div className={"rail-item" + (section === "home" ? " active" : "")}>
           <button
             type="button"
             className="rail-btn home"
-            title="Home — Friends & Direct Messages"
-            aria-label="Home"
+            data-tooltip={uiText("Home — Friends & Direct Messages")}
+            aria-label={uiText("Home")}
             onClick={() => { setSection("home"); setHomeTab("friends"); setMobileNav(false); }}
           >
             <TiscordLogo size={24} />
@@ -3069,18 +3021,18 @@ export function Shell({
                       {
                         kind: "header",
                         label:
-                          (g.is_primary ? `${g.name} (Main Hub)` : g.name) +
+                          (g.is_primary ? uiText("{0} (Main Hub)", { 0: g.name }) : g.name) +
                           (gNode && nodes.length > 1 ? ` · ${nodeManager.nodeDisplayName(gNode)}` : ""),
                       },
                       {
-                        label: "Copy Server Link",
+                        label: uiText("Copy Server Link"),
                         icon: <Copy size={14} />,
                         onSelect: () => void copyInternalLink(serverLink(g.id, g._nodeId)),
                       },
                       ...(copyableInvite
                         ? [
                             {
-                              label: "Copy Invite Link",
+                              label: uiText("Copy Invite Link"),
                               icon: <Copy size={14} strokeWidth={1.8} />,
                               onSelect: () => void copyInvite(inviteLink(g.invite_code, g._nodeId)),
                             },
@@ -3089,7 +3041,7 @@ export function Shell({
                       ...(isOwner && !gOffline
                         ? [
                             {
-                              label: "Server Settings",
+                              label: uiText("Server Settings"),
                               icon: <Settings size={14} strokeWidth={1.8} />,
                               onSelect: () => {
                                 selectGuild(g.id, g._nodeId);
@@ -3097,7 +3049,7 @@ export function Shell({
                               },
                             },
                             {
-                              label: "Roles & Permissions",
+                              label: uiText("Roles & Permissions"),
                               icon: <Shield size={14} strokeWidth={1.8} />,
                               onSelect: () => {
                                 selectGuild(g.id, g._nodeId);
@@ -3105,7 +3057,7 @@ export function Shell({
                               },
                             },
                             {
-                              label: "Security",
+                              label: uiText("Security"),
                               icon: <Lock size={14} strokeWidth={1.8} />,
                               onSelect: () => {
                                 selectGuild(g.id, g._nodeId);
@@ -3117,36 +3069,36 @@ export function Shell({
                       "separator",
                       isOwner
                         ? {
-                            label: g.is_primary ? "Primary hub protected" : "Delete Server",
+                            label: g.is_primary ? uiText("Primary hub protected") : uiText("Delete Server"),
                             disabled: g.is_primary,
                             icon: <Trash2 size={14} strokeWidth={1.8} />,
                             destructive: true,
                             onSelect: () =>
                               setConfirm({
-                                title: `Delete "${g.name}"?`,
-                                description: "All channels and messages in this server will be permanently deleted.",
-                                confirmLabel: "Delete server",
+                                title: uiText("Delete \"{0}\"?", { 0: g.name }),
+                                description: uiText("All channels and messages in this server will be permanently deleted."),
+                                confirmLabel: uiText("Delete server"),
                                 destructive: true,
                                 run: async () => {
                                   await (g._nodeId ? nodeApi(g._nodeId, `/guilds/${g.id}`, "DELETE") : api(`/guilds/${g.id}`, "DELETE"));
-                                  toast("Server deleted");
+                                  toast(uiText("Server deleted"));
                                   void loadGuilds();
                                 },
                               }),
                           }
                         : {
-                            label: "Leave Server",
+                            label: uiText("Leave Server"),
                             icon: <LogOut size={14} strokeWidth={1.8} />,
                             destructive: true,
                             onSelect: () =>
                               setConfirm({
-                                title: `Leave "${g.name}"?`,
-                                description: "You'll need an invite code to rejoin later.",
-                                confirmLabel: "Leave server",
+                                title: uiText("Leave \"{0}\"?", { 0: g.name }),
+                                description: uiText("You'll need an invite code to rejoin later."),
+                                confirmLabel: uiText("Leave server"),
                                 destructive: true,
                                 run: async () => {
                                   await (g._nodeId ? nodeApi(g._nodeId, `/guilds/${g.id}/leave`, "POST") : api(`/guilds/${g.id}/leave`, "POST"));
-                                  toast(`Left ${g.name}`);
+                                  toast(uiText("Left {0}", { 0: g.name }));
                                   void loadGuilds();
                                 },
                               }),
@@ -3170,8 +3122,8 @@ export function Shell({
             <button
               type="button"
               className="rail-btn add"
-              title="Create or join a server"
-              aria-label="Create or join a server"
+              data-tooltip={uiText("Create or join a server")}
+              aria-label={uiText("Create or join a server")}
               onClick={() => {
                 loadInstancePolicy();
                 setDialog("guild");
@@ -3189,8 +3141,8 @@ export function Shell({
             <button
               type="button"
               className={"rail-btn nodes-btn" + (nodes.some((n) => n.status === "offline") ? " has-offline" : "")}
-              title={`Accounts (${nodes.filter((n) => n.status === "online").length}/${nodes.length} online)`}
-              aria-label="Connected accounts"
+              data-tooltip={uiText("Accounts ({0}/{1} online)", { 0: nodes.filter((n) => n.status === "online").length, 1: nodes.length })}
+              aria-label={uiText("Connected accounts")}
               onClick={() => setDialog("nodes")}
             >
               <Globe size={19} strokeWidth={1.9} />
@@ -3203,17 +3155,17 @@ export function Shell({
       </nav>
 
       {/* 2. Context Sidebar (Home DMs or Server Channels) */}
-      {mobileNav && <button type="button" className="scrim" onClick={() => setMobileNav(false)} aria-label="Close navigation" />}
+      {mobileNav && <button type="button" className="scrim" onClick={() => setMobileNav(false)} aria-label={uiText("Close navigation")} />}
       <aside className={"sidebar" + (mobileNav ? " open" : "")}>
         {section === "home" || !guild ? (
           <>
             <div className="side-head">
-              <span className="side-title">Home</span>
+              <span className="side-title">{uiText("Home")}</span>
               {activeNode && (
                 <button
                   type="button"
                   className="node-head-chip"
-                  title="Switch account"
+                  aria-label={uiText("Switch account")} data-tooltip={uiText("Switch account")}
                   onClick={() => setDialog("nodes")}
                 >
                   <span className={`node-dot ${activeNode.status}`} />
@@ -3222,7 +3174,7 @@ export function Shell({
               )}
             </div>
             {nodes.filter((n) => Boolean(n.token)).length > 1 && (
-              <div className="home-node-tabs" role="tablist" aria-label="Switch account">
+              <div className="home-node-tabs" role="tablist" aria-label={uiText("Switch account")}>
                 {nodes
                   .filter((n) => Boolean(n.token))
                   .map((n) => (
@@ -3232,7 +3184,7 @@ export function Shell({
                       className={"home-node-tab" + (n.id === activeNodeId ? " active" : "") + (n.status === "offline" ? " off" : "")}
                       onClick={() => {
                         if (n.status === "offline") {
-                          toast(`Node "${nodeManager.nodeDisplayName(n)}" is offline`, "error");
+                          toast(uiText("Node \"{0}\" is offline", { 0: nodeManager.nodeDisplayName(n) }), "error");
                           return;
                         }
                         nodeManager.setActiveNode(n.id);
@@ -3252,7 +3204,7 @@ export function Shell({
                 onClick={() => { setSection("home"); setHomeTab("friends"); setMobileNav(false); }}
               >
                 <Users size={17} strokeWidth={1.8} />
-                <span className="nav-label">Friends</span>
+                <span className="nav-label">{uiText("Friends")}</span>
                 {pendingFriends > 0 && <span className="badge">{pendingFriends}</span>}
               </button>
 
@@ -3262,16 +3214,16 @@ export function Shell({
                 onClick={() => openDm({ id: user.id, username: user.username, avatar_updated_at: user.avatar_updated_at })}
               >
                 <Bookmark size={17} strokeWidth={1.8} />
-                <span className="nav-label">Saved Messages</span>
+                <span className="nav-label">{uiText("Saved Messages")}</span>
               </button>
 
               <div className="sec-head">
-                <span>Group DMs</span>
+                <span>{uiText("Group DMs")}</span>
                 <button
                   type="button"
                   className="sec-add"
-                  title="New Group DM"
-                  aria-label="New Group DM"
+                  data-tooltip={uiText("New Group DM")}
+                  aria-label={uiText("New Group DM")}
                   onClick={() => setDialog("createGroup")}
                 >
                   <Plus size={14} strokeWidth={2} />
@@ -3292,7 +3244,7 @@ export function Shell({
                         ...(unread > 0
                           ? [
                               {
-                                label: "Mark as Read",
+                                label: uiText("Mark as Read"),
                                 icon: <CheckCheck size={14} strokeWidth={1.8} />,
                                 onSelect: () => {
                                   setUnreadGroups((prev) => {
@@ -3306,29 +3258,29 @@ export function Shell({
                             ]
                           : []),
                         {
-                          label: "Rename Group",
+                          label: uiText("Rename Group"),
                           icon: <Pencil size={14} strokeWidth={1.8} />,
                           onSelect: () =>
                             setRename({
-                              title: "Rename Group DM",
+                              title: uiText("Rename Group DM"),
                               initial: grp.name,
                               save: async (name) => {
                                 const updated = await api<DmGroup>(`/groups/${grp.id}`, "PATCH", { name });
                                 setDmGroups((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
-                                toast("Group renamed");
+                                toast(uiText("Group renamed"));
                               },
                             }),
                         },
                         "separator",
                         {
-                          label: "Leave Group",
+                          label: uiText("Leave Group"),
                           icon: <LogOut size={14} strokeWidth={1.8} />,
                           destructive: true,
                           onSelect: () =>
                             setConfirm({
-                              title: `Leave "${grp.name}"?`,
-                              description: "You can be re-added later by a friend in the group.",
-                              confirmLabel: "Leave group",
+                              title: uiText("Leave \"{0}\"?", { 0: grp.name }),
+                              description: uiText("You can be re-added later by a friend in the group."),
+                              confirmLabel: uiText("Leave group"),
                               destructive: true,
                               run: async () => {
                                 await api(`/groups/${grp.id}/members/${user.id}`, "DELETE");
@@ -3337,7 +3289,7 @@ export function Shell({
                                   setActiveGroupId(null);
                                   setHomeTab("friends");
                                 }
-                                toast(`Left ${grp.name}`);
+                                toast(uiText("Left {0}", { 0: grp.name }));
                               },
                             }),
                         },
@@ -3348,7 +3300,7 @@ export function Shell({
                     <div className="dm-meta">
                       <span className="nav-label">{grp.name}</span>
                       <small className="dm-sub">
-                        {grp.members.length} members
+                        {grp.members.length} {uiText("members")}
                       </small>
                     </div>
                     {unread > 0 && <span className="badge">{unread > 99 ? "99+" : unread}</span>}
@@ -3357,11 +3309,11 @@ export function Shell({
               })}
 
               <div className="sec-head">
-                <span>Direct Messages</span>
+                <span>{uiText("Direct Messages")}</span>
               </div>
 
               {sortedFriends.length === 0 ? (
-                <p className="side-empty">Add friends to start messaging or share screens.</p>
+                <p className="side-empty">{uiText("Add friends to start messaging or share screens.")}</p>
               ) : (
                 sortedFriends.map((f) => {
                   const unread = unreadDms[f.id] ?? 0;
@@ -3377,19 +3329,19 @@ export function Shell({
                         openContextMenu(e, [
                           { kind: "header", label: f.username },
                           {
-                            label: "View Profile",
+                            label: uiText("View Profile"),
                             icon: <UserIcon size={14} strokeWidth={1.8} />,
                             onSelect: () => openProfileFor(f.id, f.username, { x: e.clientX, y: e.clientY }),
                           },
                           ...(f.online
                             ? [
                                 {
-                                  label: "Voice Call",
+                                  label: uiText("Voice Call"),
                                   icon: <Phone size={14} strokeWidth={1.8} />,
                                   onSelect: () => void callEngine.start(f.id, f.username, f.avatar_updated_at, false),
                                 },
                                 {
-                                  label: "Video Call",
+                                  label: uiText("Video Call"),
                                   icon: <Video size={14} strokeWidth={1.8} />,
                                   onSelect: () => void callEngine.start(f.id, f.username, f.avatar_updated_at, true),
                                 },
@@ -3398,7 +3350,7 @@ export function Shell({
                           ...(mutual && f.online
                             ? [
                                 {
-                                  label: "Ask to Remote Desktop",
+                                  label: uiText("Ask to Remote Desktop"),
                                   icon: <MonitorUp size={14} strokeWidth={1.8} />,
                                   onSelect: () => void remote.request(f.id, f.username),
                                 },
@@ -3406,7 +3358,7 @@ export function Shell({
                             : []),
                           "separator",
                           {
-                            label: f.close ? (f.close_back ? "Remove Close Friend" : "Cancel Close Friend Request") : f.close_back ? "Accept Close Friend Request" : "Send Close Friend Request",
+                            label: f.close ? (f.close_back ? uiText("Remove Close Friend") : uiText("Cancel Close Friend Request")) : f.close_back ? uiText("Accept Close Friend Request") : uiText("Send Close Friend Request"),
                             icon: <Star size={14} strokeWidth={1.8} />,
                             onSelect: () => {
                               void api(`/friends/${f.id}/close`, "PUT", { close: !f.close })
@@ -3416,9 +3368,9 @@ export function Shell({
                           },
                           profileLinkItem(f.id),
                           {
-                            label: "Copy Username",
+                            label: uiText("Copy Username"),
                             icon: <Copy size={14} strokeWidth={1.8} />,
-                            onSelect: () => { void navigator.clipboard?.writeText(f.username); toast("Username copied"); },
+                            onSelect: () => { void navigator.clipboard?.writeText(f.username); toast(uiText("Username copied")); },
                           },
                         ]);
                       }}
@@ -3433,7 +3385,7 @@ export function Shell({
                       />
                       <div className="dm-meta">
                         <span className="nav-label">{f.username}</span>
-                        {f.activity && <small className="dm-sub" title={activityLabel(f.activity)}>{activityLabel(f.activity, true)}</small>}
+                        {f.activity && <small className="dm-sub" data-tooltip={activityLabel(f.activity)}>{activityLabel(f.activity, true)}</small>}
                       </div>
                       {f.close && f.close_back && <Star size={12} className="star-mini" fill="currentColor" />}
                       {unread > 0 && <span className="badge">{unread > 99 ? "99+" : unread}</span>}
@@ -3460,12 +3412,12 @@ export function Shell({
                           <span className="side-title-wrap">
                             <span className="side-title">{guild.name}</span>
                             {guild.is_primary && (
-                              <span className="hub-badge" title="Primary Hub Server — governs server creation quotas">
-                                HUB
+                              <span className="hub-badge" data-tooltip={uiText("Primary Hub Server — governs server creation quotas")}>
+                                {uiText("HUB")}
                               </span>
                             )}
                             {guild.invites_paused && (
-                              <span className="paused-ico" title="Invites paused (lockdown active)">
+                              <span className="paused-ico" data-tooltip={uiText("Invites paused (lockdown active)")}>
                                 <Lock size={12} strokeWidth={2.2} />
                               </span>
                             )}
@@ -3478,7 +3430,7 @@ export function Shell({
                     {activeNodeId && <div className="side-notifications"><NotificationMenu nodeId={activeNodeId} scope="guild" target={guild.id} /></div>}
                   </div>
                   {guild.description && (
-                    <div className="side-desc" title={guild.description} dir="auto">
+                    <div className="side-desc" data-tooltip={guild.description} dir="auto">
                       {guild.description}
                     </div>
                   )}
@@ -3488,8 +3440,8 @@ export function Shell({
                     onClick={() => setBotAppsTab("player")}
                   >
                     <Bot size={15} strokeWidth={2} />
-                    <span>Music &amp; Bot Apps</span>
-                    <span className="m-app-pill">UI</span>
+                    <span>{uiText("Music & Bot Apps")}</span>
+                    <span className="m-app-pill">{uiText("UI")}</span>
                   </button>
                 </>
               );
@@ -3506,9 +3458,9 @@ export function Shell({
                     data-sort="uncat"
                     data-sort-id="text"
                   >
-                    <span>Text Channels</span>
+                    <span>{uiText("Text Channels")}</span>
                     {canManageChannels && (
-                      <button type="button" className="sec-add" title="Create text channel" aria-label="Create text channel" onClick={() => openCreateChannel("text")}>
+                      <button type="button" className="sec-add" data-tooltip={uiText("Create text channel")} aria-label={uiText("Create text channel")} onClick={() => openCreateChannel("text")}>
                         <Plus size={14} strokeWidth={2} />
                       </button>
                     )}
@@ -3527,9 +3479,9 @@ export function Shell({
                     data-sort="uncat"
                     data-sort-id="voice"
                   >
-                    <span>Voice Channels</span>
+                    <span>{uiText("Voice Channels")}</span>
                     {canManageChannels && (
-                      <button type="button" className="sec-add" title="Create voice channel" aria-label="Create voice channel" onClick={() => openCreateChannel("voice")}>
+                      <button type="button" className="sec-add" data-tooltip={uiText("Create voice channel")} aria-label={uiText("Create voice channel")} onClick={() => openCreateChannel("voice")}>
                         <Plus size={14} strokeWidth={2} />
                       </button>
                     )}
@@ -3568,37 +3520,37 @@ export function Shell({
                         openContextMenu(e, [
                           { kind: "header", label: cat.name },
                           {
-                            label: "Create Channel in Category",
+                            label: uiText("Create Channel in Category"),
                             icon: <Plus size={14} strokeWidth={1.8} />,
                             onSelect: () => openCreateChannel("text", cat.id),
                           },
                           {
-                            label: "Rename Category",
+                            label: uiText("Rename Category"),
                             icon: <Pencil size={14} strokeWidth={1.8} />,
                             onSelect: () =>
                               setRename({
-                                title: "Rename category",
+                                title: uiText("Rename category"),
                                 initial: cat.name,
                                 save: async (name) => {
                                   await api(`/guilds/${guild.id}/categories/${cat.id}`, "PATCH", { name });
-                                  toast("Category renamed");
+                                  toast(uiText("Category renamed"));
                                 },
                               }),
                           },
                           "separator",
                           {
-                            label: "Delete Category",
+                            label: uiText("Delete Category"),
                             icon: <Trash2 size={14} strokeWidth={1.8} />,
                             destructive: true,
                             onSelect: () =>
                               setConfirm({
-                                title: `Delete category "${cat.name}"?`,
-                                description: "Channels inside will be kept and moved to uncategorized.",
-                                confirmLabel: "Delete",
+                                title: uiText("Delete category \"{0}\"?", { 0: cat.name }),
+                                description: uiText("Channels inside will be kept and moved to uncategorized."),
+                                confirmLabel: uiText("Delete"),
                                 destructive: true,
                                 run: async () => {
                                   await api(`/guilds/${guild.id}/categories/${cat.id}`, "DELETE");
-                                  toast("Category deleted");
+                                  toast(uiText("Category deleted"));
                                 },
                               }),
                           },
@@ -3617,8 +3569,8 @@ export function Shell({
                         <button
                           type="button"
                           className="sec-add"
-                          title={`Add channel to ${cat.name}`}
-                          aria-label={`Add channel to ${cat.name}`}
+                          data-tooltip={uiText("Add channel to {0}", { 0: cat.name })}
+                          aria-label={uiText("Add channel to {0}", { 0: cat.name })}
                           onClick={() => openCreateChannel("text", cat.id)}
                         >
                           <Plus size={14} strokeWidth={2} />
@@ -3634,7 +3586,7 @@ export function Shell({
                 !(dragging.chKind === "text" ? uncatText : uncatVoice).length && (
                   <div data-sort="uncat" data-sort-id={dragging.chKind}
                     className={"sec-head ungroup-drop" + (dropHint?.targetType === "uncat" ? " drop-inside" : "")}>
-                    Move out of category
+                    {uiText("Move out of category")}
                   </div>
                 )}
             </div>
@@ -3652,12 +3604,12 @@ export function Shell({
                 <div className="dock-text">
                   <b>
                     {v.serverDeafened
-                      ? "Server Deafened"
+                      ? uiText("Server Deafened")
                       : v.serverMuted
-                        ? "Server Muted"
+                        ? uiText("Server Muted")
                         : v.status === "connected"
-                          ? "Voice Connected"
-                          : <><Spinner size={12} /> Connecting</>}
+                          ? uiText("Voice Connected")
+                          : <><Spinner size={12} /> {uiText("Connecting")}</>}
                   </b>
                   <small>
                     {v.channel.name}
@@ -3671,8 +3623,8 @@ export function Shell({
                 loading={v.cameraBusy}
                 variant={v.cameraOn ? "primary" : "ghost"}
                 icon={<Video size={15} strokeWidth={1.8} />}
-                title={(v.cameraOn ? "Camera settings" : "Turn on camera") + shortcutHint("camera")}
-                aria-label={v.cameraOn ? "Camera settings" : "Turn on camera"}
+                data-tooltip={(v.cameraOn ? uiText("Camera settings") : uiText("Turn on camera")) + shortcutHint("camera")}
+                aria-label={v.cameraOn ? uiText("Camera settings") : uiText("Turn on camera")}
                 aria-expanded={v.cameraOn ? !!camMenuAnchor : undefined}
                 disabled={v.audioOnly || v.status !== "connected"}
                 onClick={(e) => {
@@ -3693,8 +3645,8 @@ export function Shell({
                 loading={v.shareBusy || streamPickerOpen}
                 variant={v.sharing ? "primary" : "ghost"}
                 icon={voice.sharePaused ? <Pause size={15} /> : <Monitor size={15} strokeWidth={1.8} />}
-                title={v.sharing ? "Stream settings" : "Share screen (choose quality & audio)"}
-                aria-label={v.sharing ? "Stream settings" : "Share screen"}
+                data-tooltip={v.sharing ? uiText("Stream settings") : uiText("Share screen (choose quality & audio)")}
+                aria-label={v.sharing ? uiText("Stream settings") : uiText("Share screen")}
                 aria-expanded={v.sharing ? !!streamMenuAnchor : undefined}
                 disabled={v.status !== "connected" || v.audioOnly || (!v.sharing && !v.canSpeak)}
                 onClick={(e) => {
@@ -3719,24 +3671,24 @@ export function Shell({
                 size="sm"
                 variant="ghost"
                 icon={<AudioLines size={15} strokeWidth={1.8} />}
-                title="Soundboard"
-                aria-label="Open soundboard"
+                data-tooltip={uiText("Soundboard")}
+                aria-label={uiText("Open soundboard")}
                 onClick={() => setSoundboardOpen(true)}
               />
               <Button
                 size="sm"
                 variant={v.whispering ? "danger" : "ghost"}
                 icon={<Radio size={15} strokeWidth={1.8} />}
-                title={v.whispering ? "Stop Whisper" : "Whisper Lists"}
-                aria-label="Whisper lists"
+                data-tooltip={v.whispering ? uiText("Stop Whisper") : uiText("Whisper Lists")}
+                aria-label={uiText("Whisper lists")}
                 onClick={() => (v.whispering ? void voice.stopWhisper() : setWhisperOpen(true))}
               />
               <Button
                 size="sm"
                 variant="danger"
                 icon={<PhoneOff size={15} strokeWidth={1.8} />}
-                title={"Disconnect" + shortcutHint("leave")}
-                aria-label="Disconnect from voice"
+                data-tooltip={uiText("Disconnect") + shortcutHint("leave")}
+                aria-label={uiText("Disconnect from voice")}
                 onClick={() => voice.leave()}
               />
             </div>
@@ -3755,34 +3707,34 @@ export function Shell({
             openContextMenu(e, [
               { kind: "header", label: user.username },
               {
-                label: "View Profile",
+                label: uiText("View Profile"),
                 icon: <UserIcon size={14} strokeWidth={1.8} />,
                 onSelect: () => openProfileFor(user.id, user.username, { x: e.clientX, y: e.clientY - 220 }),
               },
               profileLinkItem(user.id),
               {
-                label: "Copy Username",
+                label: uiText("Copy Username"),
                 icon: <Copy size={14} strokeWidth={1.8} />,
-                onSelect: () => { void navigator.clipboard?.writeText(user.username); toast("Username copied"); },
+                onSelect: () => { void navigator.clipboard?.writeText(user.username); toast(uiText("Username copied")); },
               },
-              { kind: "header", label: "Presence Status" },
-              { label: `Online${(user.presence_status ?? "online") === "online" ? " ✓" : ""}`, onSelect: () => changePresence("online") },
-              { label: `Idle (AFK)${user.presence_status === "idle" ? " ✓" : ""}`, onSelect: () => changePresence("idle") },
-              { label: `Do Not Disturb${user.presence_status === "dnd" ? " ✓" : ""}`, onSelect: () => changePresence("dnd") },
-              { label: `Invisible${user.presence_status === "invisible" ? " ✓" : ""}`, onSelect: () => changePresence("invisible") },
+              { kind: "header", label: uiText("Presence Status") },
+              { label: uiText("Online{0}", { 0: (user.presence_status ?? "online") === "online" ? " ✓" : "" }), onSelect: () => changePresence("online") },
+              { label: uiText("Idle (AFK){0}", { 0: user.presence_status === "idle" ? " ✓" : "" }), onSelect: () => changePresence("idle") },
+              { label: uiText("Do Not Disturb{0}", { 0: user.presence_status === "dnd" ? " ✓" : "" }), onSelect: () => changePresence("dnd") },
+              { label: uiText("Invisible{0}", { 0: user.presence_status === "invisible" ? " ✓" : "" }), onSelect: () => changePresence("invisible") },
               "separator",
               {
-                label: v.muted ? "Unmute Microphone" : "Mute Microphone",
+                label: v.muted ? uiText("Unmute Microphone") : uiText("Mute Microphone"),
                 icon: v.muted ? <Mic size={14} strokeWidth={1.8} /> : <MicOff size={14} strokeWidth={1.8} />,
                 onSelect: () => void voice.toggleMute(),
               },
               {
-                label: v.deafened ? "Undeafen" : "Deafen",
+                label: v.deafened ? uiText("Undeafen") : uiText("Deafen"),
                 icon: v.deafened ? <Headphones size={14} strokeWidth={1.8} /> : <HeadphoneOff size={14} strokeWidth={1.8} />,
                 onSelect: () => void voice.toggleDeafen(),
               },
               {
-                label: "Settings",
+                label: uiText("Settings"),
                 icon: <Settings size={14} strokeWidth={1.8} />,
                 onSelect: () => setDialog("settings"),
               },
@@ -3792,7 +3744,7 @@ export function Shell({
           <button
             type="button"
             className="user-self-btn"
-            aria-label="Open your profile"
+            aria-label={uiText("Open your profile")}
             onClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect();
               openProfileFor(user.id, user.username, { x: r.left, y: r.top - 290 });
@@ -3809,24 +3761,24 @@ export function Shell({
             <div className="user-meta">
               <b>{user.username}</b>
               {conn !== "open" ? (
-                <small title={conn === "connecting" ? "Reconnecting to server events" : "Disconnected"}>
-                  {conn === "connecting" ? "Reconnecting…" : "Offline"}
+                <small data-tooltip={conn === "connecting" ? uiText("Reconnecting to server events") : uiText("Disconnected")}>
+                  {conn === "connecting" ? uiText("Reconnecting…") : uiText("Offline")}
                 </small>
               ) : act.current ? (
                 <small className="game-line">
                   <img className="game-mini-ico" src={gameIconUrl(act.current.game_id)} alt="" />
-                  <span title={activityLabel(act.current)}>{act.current.detail ?? activityLabel(act.current, true)}</span>
+                  <span data-tooltip={activityLabel(act.current)}>{act.current.detail ?? activityLabel(act.current, true)}</span>
                 </small>
               ) : (
                 <small dir="auto">
                   {user.status_text ||
                     (user.presence_status === "dnd"
-                      ? "Do Not Disturb"
+                      ? uiText("Do Not Disturb")
                       : user.presence_status === "idle"
-                        ? "Idle"
+                        ? uiText("Idle")
                         : user.presence_status === "invisible"
-                          ? "Invisible"
-                          : "Online")}
+                          ? uiText("Invisible")
+                          : uiText("Online"))}
                 </small>
               )}
             </div>
@@ -3835,8 +3787,8 @@ export function Shell({
             <button
               type="button"
               className={"ico-btn" + (v.muted || v.serverMuted || v.serverDeafened ? " danger" : "")}
-              title={v.serverMuted || v.serverDeafened ? "Server Muted (by moderator)" : (v.muted ? "Unmute" : "Mute") + shortcutHint("mute")}
-              aria-label={v.muted || v.serverMuted ? "Unmute" : "Mute"}
+              data-tooltip={v.serverMuted || v.serverDeafened ? uiText("Server Muted (by moderator)") : (v.muted ? uiText("Unmute") : uiText("Mute")) + shortcutHint("mute")}
+              aria-label={v.muted || v.serverMuted ? uiText("Unmute") : uiText("Mute")}
               onClick={() => void voice.toggleMute()}
             >
               {v.muted || v.serverMuted || v.serverDeafened ? <MicOff size={16} strokeWidth={1.8} /> : <Mic size={16} strokeWidth={1.8} />}
@@ -3844,8 +3796,8 @@ export function Shell({
             <button
               type="button"
               className={"ico-btn" + (v.deafened || v.serverDeafened ? " danger" : "")}
-              title={v.serverDeafened ? "Server Deafened (by moderator)" : (v.deafened ? "Undeafen" : "Deafen") + shortcutHint("deafen")}
-              aria-label={v.deafened || v.serverDeafened ? "Undeafen" : "Deafen"}
+              data-tooltip={v.serverDeafened ? uiText("Server Deafened (by moderator)") : (v.deafened ? uiText("Undeafen") : uiText("Deafen")) + shortcutHint("deafen")}
+              aria-label={v.deafened || v.serverDeafened ? uiText("Undeafen") : uiText("Deafen")}
               onClick={() => void voice.toggleDeafen()}
             >
               {v.deafened || v.serverDeafened ? <HeadphoneOff size={16} strokeWidth={1.8} /> : <Headphones size={16} strokeWidth={1.8} />}
@@ -3853,8 +3805,8 @@ export function Shell({
             <button
               type="button"
               className="ico-btn"
-              title="Settings"
-              aria-label="Settings"
+              data-tooltip={uiText("Settings")}
+              aria-label={uiText("Settings")}
               onClick={() => setDialog("settings")}
             >
               <Settings size={16} strokeWidth={1.8} />
@@ -3877,7 +3829,7 @@ export function Shell({
             <>
               <header className="view-head">
                 <div className="head-title">
-                  <button type="button" className="ico-btn mobile-only" aria-label="Menu" onClick={() => setMobileNav(true)}>
+                  <button type="button" className="ico-btn mobile-only" aria-label={uiText("Menu")} onClick={() => setMobileNav(true)}>
                     <MenuIcon size={18} strokeWidth={1.8} />
                   </button>
                   <span className="gdm-avatar-chip" style={{ width: 24, height: 24, fontSize: 10.5 }}>
@@ -3885,7 +3837,7 @@ export function Shell({
                   </span>
                   <h2>{activeGroup.name}</h2>
                   <span className="head-meta">
-                    {activeGroup.members.length} members · {activeGroup.members.map((m) => m.username).join(", ")}
+                    {activeGroup.members.length} {uiText("members ·")} {activeGroup.members.map((m) => m.username).join(", ")}
                   </span>
                 </div>
                 <div className="head-actions">
@@ -3895,26 +3847,26 @@ export function Shell({
                     size="sm"
                     variant="ghost"
                     icon={<UserPlus size={15} strokeWidth={1.8} />}
-                    title="Add friend to group"
-                    aria-label="Add friend to group"
+                    data-tooltip={uiText("Add friend to group")}
+                    aria-label={uiText("Add friend to group")}
                     onClick={() => setDialog("addGroupMember")}
                   >
-                    Add
+                    {uiText("Add")}
                   </Button>
                   <Button
                     size="sm"
                     variant="ghost"
                     icon={<Pencil size={15} strokeWidth={1.8} />}
-                    title="Rename group"
-                    aria-label="Rename group"
+                    data-tooltip={uiText("Rename group")}
+                    aria-label={uiText("Rename group")}
                     onClick={() =>
                       setRename({
-                        title: "Rename Group DM",
+                        title: uiText("Rename Group DM"),
                         initial: activeGroup.name,
                         save: async (name) => {
                           const updated = await api<DmGroup>(`/groups/${activeGroup.id}`, "PATCH", { name });
                           setDmGroups((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
-                          toast("Group renamed");
+                          toast(uiText("Group renamed"));
                         },
                       })
                     }
@@ -3923,28 +3875,28 @@ export function Shell({
                     size="sm"
                     variant={searchOpen ? "secondary" : "ghost"}
                     icon={<Search size={15} strokeWidth={1.8} />}
-                    title="Search messages (Ctrl+F)"
-                    aria-label="Search messages"
+                    data-tooltip={uiText("Search messages (Ctrl+F)")}
+                    aria-label={uiText("Search messages")}
                     onClick={() => setSearchOpen((o) => !o)}
                   />
                   <Button
                     size="sm"
                     variant="ghost"
                     icon={<LogOut size={15} strokeWidth={1.8} />}
-                    title="Leave group"
-                    aria-label="Leave group"
+                    data-tooltip={uiText("Leave group")}
+                    aria-label={uiText("Leave group")}
                     onClick={() =>
                       setConfirm({
-                        title: `Leave "${activeGroup.name}"?`,
-                        description: "You can be re-added later by a friend in the group.",
-                        confirmLabel: "Leave group",
+                        title: uiText("Leave \"{0}\"?", { 0: activeGroup.name }),
+                        description: uiText("You can be re-added later by a friend in the group."),
+                        confirmLabel: uiText("Leave group"),
                         destructive: true,
                         run: async () => {
                           await api(`/groups/${activeGroup.id}/members/${user.id}`, "DELETE");
                           setDmGroups((prev) => prev.filter((x) => x.id !== activeGroup.id));
                           setActiveGroupId(null);
                           setHomeTab("friends");
-                          toast(`Left ${activeGroup.name}`);
+                          toast(uiText("Left {0}", { 0: activeGroup.name }));
                         },
                       })
                     }
@@ -3952,8 +3904,8 @@ export function Shell({
                 </div>
               </header>
               <ErrorBoundary
-                title="Unable to display group chat"
-                description="An unexpected error occurred while rendering this group conversation."
+                title={uiText("Unable to display group chat")}
+                description={uiText("An unexpected error occurred while rendering this group conversation.")}
                 resetKey={`group:${activeGroup.id}`}
               >
                 <GroupDmView
@@ -3971,14 +3923,14 @@ export function Shell({
             <>
               <header className="view-head">
                 <div className="head-title">
-                  <button type="button" className="ico-btn mobile-only" aria-label="Menu" onClick={() => setMobileNav(true)}>
+                  <button type="button" className="ico-btn mobile-only" aria-label={uiText("Menu")} onClick={() => setMobileNav(true)}>
                     <MenuIcon size={18} strokeWidth={1.8} />
                   </button>
                   {dmPeer.id === user.id ? (
                     <>
                       <Bookmark size={18} strokeWidth={1.9} />
-                      <h2>Saved Messages</h2>
-                      <span className="head-meta">Personal notes, code, LaTeX math &amp; files</span>
+                      <h2>{uiText("Saved Messages")}</h2>
+                      <span className="head-meta">{uiText("Personal notes, code, LaTeX math & files")}</span>
                     </>
                   ) : (
                     <>
@@ -3996,7 +3948,7 @@ export function Shell({
                       <span className="head-meta" dir="auto">
                         {activeDmFriend?.activity
                           ? activityLabel(activeDmFriend.activity)
-                          : activeDmFriend?.status_text || (activeDmFriend?.online ? "Online" : "Offline")}
+                          : activeDmFriend?.status_text || (activeDmFriend?.online ? uiText("Online") : uiText("Offline"))}
                       </span>
                     </>
                   )}
@@ -4010,16 +3962,16 @@ export function Shell({
                         size="sm"
                         variant="ghost"
                         icon={<Phone size={15} strokeWidth={1.8} />}
-                        title={`Voice call ${dmPeer.username}`}
-                        aria-label={`Voice call ${dmPeer.username}`}
+                        data-tooltip={uiText("Voice call {0}", { 0: dmPeer.username })}
+                        aria-label={uiText("Voice call {0}", { 0: dmPeer.username })}
                         onClick={() => callEngine.start(dmPeer.id, dmPeer.username, activeDmFriend.avatar_updated_at, false)}
                       />
                       <Button
                         size="sm"
                         variant="ghost"
                         icon={<Video size={15} strokeWidth={1.8} />}
-                        title={`Video call ${dmPeer.username}`}
-                        aria-label={`Video call ${dmPeer.username}`}
+                        data-tooltip={uiText("Video call {0}", { 0: dmPeer.username })}
+                        aria-label={uiText("Video call {0}", { 0: dmPeer.username })}
                         onClick={() => callEngine.start(dmPeer.id, dmPeer.username, activeDmFriend.avatar_updated_at, true)}
                       />
                     </>
@@ -4028,8 +3980,8 @@ export function Shell({
                     size="sm"
                     variant={searchOpen ? "secondary" : "ghost"}
                     icon={<Search size={15} strokeWidth={1.8} />}
-                    title="Search messages (Ctrl+F)"
-                    aria-label="Search messages"
+                    data-tooltip={uiText("Search messages (Ctrl+F)")}
+                    aria-label={uiText("Search messages")}
                     onClick={() => setSearchOpen((o) => !o)}
                   />
                   {dmPeer.id !== user.id && activeDmFriend && activeDmFriend.close && activeDmFriend.close_back && activeDmFriend.online && (
@@ -4039,14 +3991,14 @@ export function Shell({
                       icon={<MonitorUp size={15} strokeWidth={1.8} />}
                       onClick={() => remote.request(activeDmFriend.id, activeDmFriend.username)}
                     >
-                      Ask to Remote Desktop
+                      {uiText("Ask to Remote Desktop")}
                     </Button>
                   )}
                 </div>
               </header>
               <ErrorBoundary
-                title="Unable to display direct messages"
-                description="An unexpected error occurred while rendering this conversation."
+                title={uiText("Unable to display direct messages")}
+                description={uiText("An unexpected error occurred while rendering this conversation.")}
                 resetKey={`dm:${dmPeer.id}`}
               >
                 <DmView
@@ -4063,8 +4015,8 @@ export function Shell({
           ) : (
             <>
             <header className="mobile-only mobile-section-head">
-              <button type="button" className="ico-btn" aria-label="Menu" onClick={() => setMobileNav(true)}><MenuIcon size={20} /></button>
-              <b>Friends</b>
+              <button type="button" className="ico-btn" aria-label={uiText("Menu")} onClick={() => setMobileNav(true)}><MenuIcon size={20} /></button>
+              <b>{uiText("Friends")}</b>
             </header>
             <FriendsPanel
               data={friends}
@@ -4105,20 +4057,20 @@ export function Shell({
               onOpenStreamPicker={() => setStreamPickerOpen(true)}
             />
             {voiceChatOpen && (
-              <aside className="voice-chat-pane" aria-label="Voice channel text chat">
+              <aside className="voice-chat-pane" aria-label={uiText("Voice channel text chat")}>
                 <header className="voice-chat-head">
                   {activeNodeId && <NotificationMenu nodeId={activeNodeId} scope="channel" target={v.channel.id} />}
                   {v.e2eeActive && securityButton}
                   <div className="voice-chat-title">
                     <MessageSquare size={15} strokeWidth={1.9} />
                     <b>{v.channel.name}</b>
-                    <span>Text-in-Voice</span>
+                    <span>{uiText("Text-in-Voice")}</span>
                   </div>
                   <Button
                     size="sm"
                     variant="ghost"
-                    title="Close Voice Chat"
-                    aria-label="Close Voice Chat"
+                    data-tooltip={uiText("Close Voice Chat")}
+                    aria-label={uiText("Close Voice Chat")}
                     onClick={() => { setVoiceChatOpen(false); setSearchOpen(false); setActiveThread(null); }}
                   >
                     ✕
@@ -4129,8 +4081,8 @@ export function Shell({
                     isEncrypted={v.e2eeActive} selfName={user.username} avatarVersions={avatarVersions}
                     guildEmojis={emojis} onClose={() => setActiveThread(null)} />
                 ) : <ErrorBoundary
-                  title="Unable to display voice chat"
-                  description="An unexpected error occurred while rendering this voice channel's chat."
+                  title={uiText("Unable to display voice chat")}
+                  description={uiText("An unexpected error occurred while rendering this voice channel's chat.")}
                   resetKey={`voice-chat:${v.channel.id}`}
                 >
                   <ChatView
@@ -4161,27 +4113,27 @@ export function Shell({
           <>
             <header className="view-head">
               <div className="head-title">
-                <button type="button" className="ico-btn mobile-only" aria-label="Menu" onClick={() => setMobileNav(true)}>
+                <button type="button" className="ico-btn mobile-only" aria-label={uiText("Menu")} onClick={() => setMobileNav(true)}>
                   <MenuIcon size={18} strokeWidth={1.8} />
                 </button>
                 {textChannel.kind === "voice" ? <Volume2 size={18} strokeWidth={1.8} /> : <Hash size={18} strokeWidth={1.8} />}
                 <h2>{textChannel.name}</h2>
                 {textChannel.kind === "voice" && (
-                  <span className="slowmode-pill" title="Text chat attached to this voice channel">
+                  <span className="slowmode-pill" data-tooltip={uiText("Text chat attached to this voice channel")}>
                     <MessageSquare size={12} strokeWidth={2} />
-                    <span>Voice Chat</span>
+                    <span>{uiText("Voice Chat")}</span>
                   </span>
                 )}
                 {textChannel.slowmode_secs && textChannel.slowmode_secs > 0 ? (
-                  <span className="slowmode-pill" title="Channel slowmode is active">
+                  <span className="slowmode-pill" data-tooltip={uiText("Channel slowmode is active")}>
                     <Clock size={12} strokeWidth={2} />
                     <span>
-                      Slowmode{" "}
+                      {uiText("Slowmode")}{" "}
                       {textChannel.slowmode_secs >= 3600
-                        ? `${Math.round(textChannel.slowmode_secs / 3600)}h`
+                        ? uiText("{0}h", { 0: Math.round(textChannel.slowmode_secs / 3600) })
                         : textChannel.slowmode_secs >= 60
-                          ? `${Math.round(textChannel.slowmode_secs / 60)}m`
-                          : `${textChannel.slowmode_secs}s`}
+                          ? uiText("{0}m", { 0: Math.round(textChannel.slowmode_secs / 60) })
+                          : uiText("{0}s", { 0: textChannel.slowmode_secs })}
                     </span>
                   </span>
                 ) : null}
@@ -4201,30 +4153,30 @@ export function Shell({
                         : openVoice(textChannel)
                     }
                   >
-                    {v.channel?.id === textChannel.id && v.status !== "idle" ? "Open Voice Room" : "Join Voice"}
+                    {v.channel?.id === textChannel.id && v.status !== "idle" ? uiText("Open Voice Room") : uiText("Join Voice")}
                   </Button>
                 )}
                 <Button
                   size="sm"
                   variant={pinsOpen ? "secondary" : "ghost"}
                   icon={<Pin size={15} strokeWidth={1.8} />}
-                  title="Pinned messages"
-                  aria-label="Pinned messages"
+                  data-tooltip={uiText("Pinned messages")}
+                  aria-label={uiText("Pinned messages")}
                   onClick={() => setPinsOpen((o) => !o)}
                 />
                 <Button
                   size="sm"
                   variant={searchOpen ? "secondary" : "ghost"}
                   icon={<Search size={15} strokeWidth={1.8} />}
-                  title="Search messages (Ctrl+F)"
-                  aria-label="Search messages"
+                  data-tooltip={uiText("Search messages (Ctrl+F)")}
+                  aria-label={uiText("Search messages")}
                   onClick={() => setSearchOpen((o) => !o)}
                 />
                 {canListMembers && <Button
                   size="sm"
                   variant={showMembers ? "secondary" : "ghost"}
                   icon={<Users size={15} strokeWidth={1.8} />}
-                  aria-label="Server members"
+                  aria-label={uiText("Server members")}
                   aria-expanded={showMembers && !activeThread}
                   onClick={() => { setActiveThread(null); setShowMembers(activeThread ? true : !showMembers); }}
                 >
@@ -4234,8 +4186,8 @@ export function Shell({
             </header>
             <div className="guild-split">
               <ErrorBoundary
-                title="Unable to display chat"
-                description="An unexpected error occurred while rendering this channel."
+                title={uiText("Unable to display chat")}
+                description={uiText("An unexpected error occurred while rendering this channel.")}
                 resetKey={`channel:${textChannel.id}`}
               >
                 <ChatView
@@ -4273,8 +4225,8 @@ export function Shell({
                 />
               ) : (
                 canListMembers && showMembers && (
-                  <aside className="members-pane" aria-label="Server members">
-                    <button type="button" className="ui-close members-dismiss" aria-label="Close members"
+                  <aside className="members-pane" aria-label={uiText("Server members")}>
+                    <button type="button" className="ui-close members-dismiss" aria-label={uiText("Close members")}
                       onClick={() => setShowMembers(false)}>✕</button>
                     {hoistedGroups.map((grp) => (
                       <div key={grp.id}>
@@ -4286,9 +4238,9 @@ export function Shell({
                         {grp.members.map(renderMember)}
                       </div>
                     ))}
-                    {plainOnlineMembers.length > 0 && <div className="sec-head"><span>Online — {plainOnlineMembers.length}</span></div>}
+                    {plainOnlineMembers.length > 0 && <div className="sec-head"><span>{uiText("Online —")} {plainOnlineMembers.length}</span></div>}
                     {plainOnlineMembers.map(renderMember)}
-                    {offlineMembers.length > 0 && <div className="sec-head"><span>Offline — {offlineMembers.length}</span></div>}
+                    {offlineMembers.length > 0 && <div className="sec-head"><span>{uiText("Offline —")} {offlineMembers.length}</span></div>}
                     {offlineMembers.map(renderMember)}
                   </aside>
                 )
@@ -4298,16 +4250,16 @@ export function Shell({
         ) : (
           <>
           <header className="mobile-only mobile-section-head">
-            <button type="button" className="ico-btn" aria-label="Menu" onClick={() => setMobileNav(true)}><MenuIcon size={20} /></button>
+            <button type="button" className="ico-btn" aria-label={uiText("Menu")} onClick={() => setMobileNav(true)}><MenuIcon size={20} /></button>
             <b>{guild?.name ?? "Tiscord"}</b>
           </header>
           <div className="empty-state">
             <TiscordLogo size={54} badge />
-            <h3>Welcome to Tiscord</h3>
-            <p>Create your own server, join a friend's server with an invite code, or chat with friends.</p>
+            <h3>{uiText("Welcome to Tiscord")}</h3>
+            <p>{uiText("Create your own server, join a friend's server with an invite code, or chat with friends.")}</p>
             <div className="empty-actions">
-              <Button variant="primary" icon={<Plus size={16} />} onClick={() => setDialog("guild")}>Create or Join Server</Button>
-              <Button icon={<Users size={16} />} onClick={() => { setSection("home"); setHomeTab("friends"); }}>Open Friends</Button>
+              <Button variant="primary" icon={<Plus size={16} />} onClick={() => setDialog("guild")}>{uiText("Create or Join Server")}</Button>
+              <Button icon={<Users size={16} />} onClick={() => { setSection("home"); setHomeTab("friends"); }}>{uiText("Open Friends")}</Button>
             </div>
           </div>
           </>
@@ -4430,9 +4382,9 @@ export function Shell({
             onKickMember={(m) => {
               if (!guild) return;
               setConfirm({
-                title: `Kick ${m.username}?`,
-                description: "They can rejoin later with an invite code.",
-                confirmLabel: "Kick",
+                title: uiText("Kick {0}?", { 0: m.username }),
+                description: uiText("They can rejoin later with an invite code."),
+                confirmLabel: uiText("Kick"),
                 destructive: true,
                 run: async () => {
                   await api(`/guilds/${guild.id}/members/${m.id}`, "DELETE");
@@ -4440,7 +4392,7 @@ export function Shell({
                     const nid = guild._nodeId ?? activeNodeId;
                     if (nid) void e2eeManager.rotateGuildPcs(nid, guild.id, channels.map((c) => c.id)).catch(() => {});
                   }
-                  toast(`Kicked ${m.username}`);
+                  toast(uiText("Kicked {0}", { 0: m.username }));
                 },
               });
             }}
@@ -4532,13 +4484,13 @@ export function Shell({
         voiceChannels={voiceChannels}
         onClose={() => setWhisperOpen(false)}
       />
-      <Modal open={!!regionPicker} onClose={() => setRegionPicker(null)} title="Voice region" size="sm">
+      <Modal open={!!regionPicker} onClose={() => setRegionPicker(null)} title={uiText("Voice region")} size="sm">
         {regionPicker && <div className="region-picker">
           <p>{regionPicker.channel.name} · {regionPicker.policy.current
-            ? "Everyone joins the active region."
-            : "Your choice applies to everyone until this call ends."}</p>
+            ? uiText("Everyone joins the active region.")
+            : uiText("Your choice applies to everyone until this call ends.")}</p>
           {!regionPicker.policy.options.some(o => o.available) && <p role="status">
-            {regionPicker.policy.current ? "This call is pinned to a region that is unavailable. Retry when it recovers." : "No permitted voice region is available right now."}
+            {regionPicker.policy.current ? uiText("This call is pinned to a region that is unavailable. Retry when it recovers.") : uiText("No permitted voice region is available right now.")}
           </p>}
           {regionPicker.policy.options.map(o => (
             <button type="button" className="region-option" key={o.id}
@@ -4548,17 +4500,17 @@ export function Shell({
                 if (regionPicker.node === (guild?._nodeId ?? nodeManager.getActiveNodeId()))
                   openVoice(regionPicker.channel, regionPicker.password, regionPicker.watch, o.id);
               }}>
-              <span><b>{o.country && o.country + " · "}{o.region}</b> · {o.id === "default" ? "Primary" : o.id}
-                <small>{!o.available && o.reason ? o.reason : o.audio_only ? "Microphone only · No camera or screen sharing · Extra traffic costs may apply" : "Standard traffic · Camera and screen sharing supported"}</small>
+              <span><b>{o.country && o.country + " · "}{o.region}</b> · {o.id === "default" ? uiText("Primary") : o.id}
+                <small>{!o.available && o.reason ? o.reason : o.audio_only ? uiText("Microphone only · No camera or screen sharing · Extra traffic costs may apply") : uiText("Standard traffic · Camera and screen sharing supported")}</small>
               </span>
-              <strong>{!o.available ? "Unavailable" : regionPicker.policy.current ? "Join" : "Select"}</strong>
+              <strong>{!o.available ? uiText("Unavailable") : regionPicker.policy.current ? uiText("Join") : uiText("Select")}</strong>
             </button>
           ))}
           <button type="button" className="region-option" onClick={() => {
             setRegionPicker(null);
             if (regionPicker.node === (guild?._nodeId ?? nodeManager.getActiveNodeId()))
               openVoice(regionPicker.channel, regionPicker.password, regionPicker.watch);
-          }}>Refresh regions</button>
+          }}>{uiText("Refresh regions")}</button>
         </div>}
       </Modal>
       <ChannelPasswordModal
@@ -4577,7 +4529,7 @@ export function Shell({
               id: c.id,
               kind: c.kind === "voice" ? "voice" : "text",
               label: c.name,
-              sublabel: guild?.name ?? "Channel",
+              sublabel: guild?.name ?? uiText("Channel"),
               unread: unreadChannels[c.id] ?? 0,
               onSelect: () => {
                 if (c.kind === "voice") openVoice(c);
@@ -4588,14 +4540,14 @@ export function Shell({
             id: g.id,
             kind: "guild",
             label: g.name,
-            sublabel: "Server",
+            sublabel: uiText("Server"),
             onSelect: () => selectGuild(g.id, g._nodeId),
           })),
           ...friends.friends.map((f): QuickSwitchItem => ({
             id: f.id,
             kind: "dm",
             label: f.username,
-            sublabel: "Direct Message",
+            sublabel: uiText("Direct Message"),
             unread: unreadDms[f.id] ?? 0,
             onSelect: () => openDm(f),
           })),
@@ -4603,7 +4555,7 @@ export function Shell({
             id: grp.id,
             kind: "group",
             label: grp.name || grp.members.map((m) => m.username).join(", "),
-            sublabel: `Group DM · ${grp.members.length} members`,
+            sublabel: uiText("Group DM · {0} members", { 0: grp.members.length }),
             unread: unreadGroups[grp.id] ?? 0,
             onSelect: () => openGroup(grp),
           })),
@@ -4622,7 +4574,7 @@ export function Shell({
         actions={
           confirm && (
             <>
-              <Button variant="ghost" onClick={() => setConfirm(null)}>Cancel</Button>
+              <Button variant="ghost" onClick={() => setConfirm(null)}>{uiText("Cancel")}</Button>
               <Button
                 variant={confirm.destructive ? "danger" : "primary"}
                 onClick={() => {
@@ -4656,7 +4608,7 @@ export function Shell({
           if (!resolvedMiniProfile) return;
           void api<{ status: string }>("/friends", "POST", { username: resolvedMiniProfile.username })
             .then((r) => {
-              toast(r.status === "accepted" ? `You and ${resolvedMiniProfile.username} are now friends` : `Friend request sent to ${resolvedMiniProfile.username}`);
+              toast(r.status === "accepted" ? uiText("You and {0} are now friends", { 0: resolvedMiniProfile.username }) : uiText("Friend request sent to {0}", { 0: resolvedMiniProfile.username }));
               loadFriends();
             })
             .catch((e) => toast((e as Error).message, "error"));

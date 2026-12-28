@@ -1,3 +1,4 @@
+import { t as uiText } from "../lib/i18n";
 import {
   BellRing,
   Check,
@@ -68,10 +69,10 @@ export interface MiniProfileData {
 }
 
 const PRESENCE_OPTS: { value: PresenceStatus; label: string; hint: string; dot: string }[] = [
-  { value: "online", label: "Online", hint: "Available for chat & voice", dot: "st-online" },
-  { value: "idle", label: "Idle", hint: "Stepping away", dot: "st-idle" },
-  { value: "dnd", label: "Do Not Disturb", hint: "Mutes notification sounds", dot: "st-dnd" },
-  { value: "invisible", label: "Invisible", hint: "Appear offline to others", dot: "st-invisible" },
+  { value: "online", get label() { return uiText("Online"); }, get hint() { return uiText("Available for chat & voice"); }, dot: "st-online" },
+  { value: "idle", get label() { return uiText("Idle"); }, get hint() { return uiText("Stepping away"); }, dot: "st-idle" },
+  { value: "dnd", get label() { return uiText("Do Not Disturb"); }, get hint() { return uiText("Mutes notification sounds"); }, dot: "st-dnd" },
+  { value: "invisible", get label() { return uiText("Invisible"); }, get hint() { return uiText("Appear offline to others"); }, dot: "st-invisible" },
 ];
 
 function presenceDotClass(st?: PresenceStatus, online?: boolean): string {
@@ -93,17 +94,17 @@ function presenceDotClass(st?: PresenceStatus, online?: boolean): string {
 function presenceLabel(st?: PresenceStatus, online?: boolean): string {
   switch (st) {
     case "online":
-      return "Online";
+      return uiText("Online");
     case "idle":
-      return "Idle (AFK)";
+      return uiText("Idle (AFK)");
     case "dnd":
-      return "Do Not Disturb";
+      return uiText("Do Not Disturb");
     case "invisible":
-      return "Invisible";
+      return uiText("Invisible");
     case "offline":
-      return "Offline";
+      return uiText("Offline");
     default:
-      return online ? "Online" : "Offline";
+      return online ? uiText("Online") : uiText("Offline");
   }
 }
 
@@ -234,7 +235,7 @@ export function MiniProfile({
       const up = below < el.scrollHeight + 2 && above > below;
       el.style.maxHeight = Math.max(0, up ? above : below) + "px";
       el.style.top = (up ? rect.top - el.offsetHeight - 6 : rect.bottom + 6) + "px";
-      el.style.left = Math.max(pad, Math.min(rect.left, innerWidth - pad - el.offsetWidth)) + "px";
+      el.style.left = Math.max(pad, Math.min(document.documentElement.dir === "rtl" ? rect.right - el.offsetWidth : rect.left, innerWidth - pad - el.offsetWidth)) + "px";
     }
     place();
     const observer = new ResizeObserver(place);
@@ -268,7 +269,7 @@ export function MiniProfile({
       className="mini-profile"
       style={{ left: pos.left, top: pos.top }}
       role="dialog"
-      aria-label={`${profile.username} profile`}
+      aria-label={uiText("{0} profile", { 0: profile.username })}
     >
       <div
         className={"mp-banner" + (bannerSrc ? " has-img" : "")}
@@ -295,7 +296,7 @@ export function MiniProfile({
           />
         </div>
         <ActionButton type="button" className="ico-btn" style={{ marginInlineStart: "auto" }}
-          aria-label="Copy Profile Link" title="Copy Profile Link"
+          aria-label={uiText("Copy Profile Link")} data-tooltip={uiText("Copy Profile Link")}
           onClick={() => copyInternalLink(profileLink(profile.id))}>
           <Link2 size={18} />
         </ActionButton>
@@ -323,7 +324,7 @@ export function MiniProfile({
                   <ChevronDown size={12} strokeWidth={2.2} className="mp-pres-chev" />
                 </button>
                 {presMenuOpen && (
-                  <div ref={menu} className="mp-pres-menu" role="menu" aria-label="Change online status">
+                  <div ref={menu} className="mp-pres-menu" role="menu" aria-label={uiText("Change online status")}>
                     {PRESENCE_OPTS.map((opt) => {
                       const active = (profile.presenceStatus ?? "online") === opt.value;
                       return (
@@ -360,11 +361,11 @@ export function MiniProfile({
           <div className="mp-badges">
             {profile.role && profile.role !== "member" && (
               <span className={"role-pill " + profile.role}>
-                {profile.role === "owner" ? "Owner" : "Admin"}
+                {profile.role === "owner" ? uiText("Owner") : uiText("Admin")}
               </span>
             )}
             {profile.isMutualClose && (
-              <span className="pill pill-accent" title="Mutual Close Friend">
+              <span className="pill pill-accent" data-tooltip={uiText("Mutual Close Friend")}>
                 <Star size={11} fill="currentColor" />
               </span>
             )}
@@ -376,9 +377,9 @@ export function MiniProfile({
             e.preventDefault();
             void saveStatus(statusDraft.trim());
           }}>
-            <label htmlFor="custom-status">Custom status <small>{statusDraft.length}/100</small></label>
+            <label htmlFor="custom-status">{uiText("Custom status")} <small>{statusDraft.length}/100</small></label>
             <textarea autoFocus disabled={saving} id="custom-status" dir="auto" rows={2} maxLength={100}
-              placeholder="What are you up to?" value={statusDraft}
+              placeholder={uiText("What are you up to?")} value={statusDraft}
               onChange={e => setStatusDraft(e.target.value)}
               onKeyDown={e => {
                 if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -387,9 +388,9 @@ export function MiniProfile({
                 }
               }} />
             <div>
-              {profile.statusText && <Button size="sm" disabled={saving} variant="ghost" onClick={() => saveStatus("")}>Clear</Button>}
-              <Button size="sm" variant="secondary" onClick={() => setEditingStatus(false)}>Cancel</Button>
-              <Button size="sm" loading={saving} type="submit" variant="primary">Save</Button>
+              {profile.statusText && <Button size="sm" disabled={saving} variant="ghost" onClick={() => saveStatus("")}>{uiText("Clear")}</Button>}
+              <Button size="sm" variant="secondary" onClick={() => setEditingStatus(false)}>{uiText("Cancel")}</Button>
+              <Button size="sm" loading={saving} type="submit" variant="primary">{uiText("Save")}</Button>
             </div>
           </form>
         ) : profile.isSelf && onUpdateStatus ? (
@@ -398,19 +399,19 @@ export function MiniProfile({
             setEditingStatus(true);
             setPresMenuOpen(false);
           }}>
-            <span dir="auto">{profile.statusText || "Set a custom status"}</span><Pencil size={14} />
+            <span dir="auto">{profile.statusText || uiText("Set a custom status")}</span><Pencil size={14} />
           </button>
         ) : profile.statusText ? <div className="profile-status" dir="auto">{profile.statusText}</div> : null}
         {timedOutMins > 0 && (
           <div className="mp-timeout-badge">
             <Clock size={12} strokeWidth={2} />
-            <span>Timed out ({timedOutMins}m left)</span>
+            <span>{uiText("Timed out (")}{timedOutMins}{uiText("m left)")}</span>
           </div>
         )}
 
         {profile.bio && (
           <div className="mp-bio">
-            <div className="mp-bio-head">About Me</div>
+            <div className="mp-bio-head">{uiText("About Me")}</div>
             <p dir="auto">{profile.bio}</p>
           </div>
         )}
@@ -452,8 +453,8 @@ export function MiniProfile({
                         <ActionButton
                           type="button"
                           className="mp-role-remove"
-                          title={`Remove ${r.name}`}
-                          aria-label={`Remove ${r.name}`}
+                          data-tooltip={uiText("Remove {0}", { 0: r.name })}
+                          aria-label={uiText("Remove {0}", { 0: r.name })}
                           disabled={savingRoleId === r.id}
                           onClick={() => toggleRole(r.id)}
                         >
@@ -475,8 +476,8 @@ export function MiniProfile({
                   <button
                     type="button"
                     className={"mp-role-add" + (rolePickerOpen ? " open" : "")}
-                    title="Add or remove roles"
-                    aria-label="Add or remove roles"
+                    data-tooltip={uiText("Add or remove roles")}
+                    aria-label={uiText("Add or remove roles")}
                     aria-expanded={rolePickerOpen}
                     onClick={() => {
                       setRolePickerOpen((v) => !v);
@@ -488,12 +489,12 @@ export function MiniProfile({
                 )}
               </div>
               {canEdit && rolePickerOpen && (
-                <div className="mp-role-picker" role="listbox" aria-label="Manage member roles">
+                <div className="mp-role-picker" role="listbox" aria-label={uiText("Manage member roles")}>
                   {assignable.length > 5 && (
                     <input
                       type="text"
                       className="mp-role-search"
-                      placeholder="Filter roles…"
+                      placeholder={uiText("Filter roles…")}
                       value={roleQuery}
                       autoFocus
                       onChange={(e) => setRoleQuery(e.target.value)}
@@ -501,7 +502,7 @@ export function MiniProfile({
                   )}
                   <div className="mp-role-list">
                     {filteredRoles.length === 0 ? (
-                      <div className="mp-role-empty">No matching roles</div>
+                      <div className="mp-role-empty">{uiText("No matching roles")}</div>
                     ) : (
                       filteredRoles.map((r) => {
                         const assigned = currentIds.has(r.id);
@@ -539,14 +540,14 @@ export function MiniProfile({
           <div className="mp-activity">
             <div className="mp-act-head">
               <Gamepad2 size={12} strokeWidth={2} />
-              <span>{profile.activity.game_id === "vscode" ? "Using an app" : "Playing a Game"}</span>
+              <span>{profile.activity.game_id === "vscode" ? uiText("Using an app") : uiText("Playing a Game")}</span>
             </div>
             <div className="mp-act-row">
               <img className="mp-game-ico" src={gameIconUrl(profile.activity.game_id)} alt="" />
               <div className="mp-act-meta">
                 <b>{profile.activity.name}</b>
-                {profile.activity.detail && <small>{profile.activity.game_id === "vscode" ? "Editing " : ""}{profile.activity.detail}</small>}
-                <small>{elapsed} elapsed</small>
+                {profile.activity.detail && <small>{profile.activity.game_id === "vscode" ? uiText("Editing ") : ""}{profile.activity.detail}</small>}
+                <small>{elapsed} {uiText("elapsed")}</small>
               </div>
             </div>
           </div>
@@ -555,15 +556,15 @@ export function MiniProfile({
         {!profile.isSelf && (
           <div className="mp-audio">
             <div className="mp-audio-head">
-              <span>User Volume</span>
-              <b>{localMuted ? "Muted for me" : `${Math.round(userVol / 5) * 5}%`}</b>
+              <span>{uiText("User Volume")}</span>
+              <b>{localMuted ? uiText("Muted for me") : `${Math.round(userVol / 5) * 5}%`}</b>
             </div>
             <div className="mp-audio-ctl">
               <button
                 type="button"
                 className={"ico-btn" + (localMuted ? " danger" : "")}
-                title={localMuted ? "Unmute for me" : "Mute for me (local)"}
-                aria-label={localMuted ? `Unmute ${profile.username} for me` : `Mute ${profile.username} for me`}
+                data-tooltip={localMuted ? uiText("Unmute for me") : uiText("Mute for me (local)")}
+                aria-label={localMuted ? uiText("Unmute {0} for me", { 0: profile.username }) : uiText("Mute {0} for me", { 0: profile.username })}
                 onClick={() => voice.setUserMuted(profile.id, !localMuted)}
               >
                 {localMuted ? <VolumeX size={15} strokeWidth={1.8} /> : <Volume2 size={15} strokeWidth={1.8} />}
@@ -579,7 +580,7 @@ export function MiniProfile({
                     icon={<MicOff size={13} strokeWidth={1.8} />}
                     onClick={onToggleServerMute}
                   >
-                    {profile.serverMuted ? "Un-Server Mute" : "Server Mute"}
+                    {profile.serverMuted ? uiText("Un-Server Mute") : uiText("Server Mute")}
                   </Button>
                 )}
                 {profile.canVoiceDeafen && onToggleServerDeafen && (
@@ -589,7 +590,7 @@ export function MiniProfile({
                     icon={<HeadphoneOff size={13} strokeWidth={1.8} />}
                     onClick={onToggleServerDeafen}
                   >
-                    {profile.serverDeafened ? "Un-Deafen" : "Server Deafen"}
+                    {profile.serverDeafened ? uiText("Un-Deafen") : uiText("Server Deafen")}
                   </Button>
                 )}
               </div>
@@ -600,42 +601,42 @@ export function MiniProfile({
         <div className="mp-actions">
           {profile.isSelf ? (
             <Button size="sm" variant="secondary" icon={<Settings size={14} strokeWidth={1.8} />} block onClick={() => { onClose(); onOpenSettings(); }}>
-              Edit Profile &amp; Activity
+              {uiText("Edit Profile & Activity")}
             </Button>
           ) : profile.isFriend ? (
             <>
               <Button size="sm" variant="primary" icon={<MessageSquare size={14} strokeWidth={1.8} />} onClick={() => { onClose(); onMessage(); }}>
-                Message
+                {uiText("Message")}
               </Button>
               {profile.online && (
                 <>
-                  <Button size="sm" variant="secondary" icon={<Phone size={14} strokeWidth={1.8} />} title="Voice call" aria-label="Voice call" onClick={() => { onClose(); onVoiceCall(); }} />
-                  <Button size="sm" variant="secondary" icon={<Video size={14} strokeWidth={1.8} />} title="Video call" aria-label="Video call" onClick={() => { onClose(); onVideoCall(); }} />
+                  <Button size="sm" variant="secondary" icon={<Phone size={14} strokeWidth={1.8} />} data-tooltip={uiText("Voice call")} aria-label={uiText("Voice call")} onClick={() => { onClose(); onVoiceCall(); }} />
+                  <Button size="sm" variant="secondary" icon={<Video size={14} strokeWidth={1.8} />} data-tooltip={uiText("Video call")} aria-label={uiText("Video call")} onClick={() => { onClose(); onVideoCall(); }} />
                   {onPoke && (
-                    <Button size="sm" variant="secondary" icon={<BellRing size={14} strokeWidth={1.8} />} title="Poke user" aria-label="Poke user" onClick={() => { onClose(); onPoke(); }} />
+                    <Button size="sm" variant="secondary" icon={<BellRing size={14} strokeWidth={1.8} />} data-tooltip={uiText("Poke user")} aria-label={uiText("Poke user")} onClick={() => { onClose(); onPoke(); }} />
                   )}
                 </>
               )}
               {profile.isMutualClose && profile.online && (
-                <Button size="sm" variant="secondary" icon={<MonitorUp size={14} strokeWidth={1.8} />} title="Ask to Remote Desktop" aria-label="Ask to Remote Desktop" onClick={() => { onClose(); onRemote(); }} />
+                <Button size="sm" variant="secondary" icon={<MonitorUp size={14} strokeWidth={1.8} />} data-tooltip={uiText("Ask to Remote Desktop")} aria-label={uiText("Ask to Remote Desktop")} onClick={() => { onClose(); onRemote(); }} />
               )}
               <Button
                 size="sm"
                 variant={profile.isClose ? "primary" : "ghost"}
                 icon={<Star size={14} strokeWidth={1.8} fill={profile.isClose ? "currentColor" : "none"} />}
-                title={profile.isMutualClose ? "Remove Close Friend" : profile.isClose ? "Cancel Close Friend Request" : profile.hasCloseRequest ? "Accept Close Friend Request" : "Send Close Friend Request"}
-                aria-label="Toggle Close Friend"
+                data-tooltip={profile.isMutualClose ? uiText("Remove Close Friend") : profile.isClose ? uiText("Cancel Close Friend Request") : profile.hasCloseRequest ? uiText("Accept Close Friend Request") : uiText("Send Close Friend Request")}
+                aria-label={uiText("Toggle Close Friend")}
                 onClick={() => { onToggleClose(); onClose(); }}
               />
             </>
           ) : (
             <>
               <Button size="sm" variant="primary" icon={<UserPlus size={14} strokeWidth={1.8} />} onClick={() => { onAddFriend(); onClose(); }}>
-                Add Friend
+                {uiText("Add Friend")}
               </Button>
               {profile.canPoke && profile.online && onPoke && (
-                <Button size="sm" variant="secondary" icon={<BellRing size={14} strokeWidth={1.8} />} title="Poke user" aria-label="Poke user" onClick={() => { onClose(); onPoke(); }}>
-                  Poke
+                <Button size="sm" variant="secondary" icon={<BellRing size={14} strokeWidth={1.8} />} data-tooltip={uiText("Poke user")} aria-label={uiText("Poke user")} onClick={() => { onClose(); onPoke(); }}>
+                  {uiText("Poke")}
                 </Button>
               )}
             </>

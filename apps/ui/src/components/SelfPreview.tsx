@@ -1,3 +1,4 @@
+import { t as localize } from "../lib/i18n";
 import { ArrowLeft, Eye, GripHorizontal, Monitor, MonitorOff, Settings, Video, VideoOff } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, type PointerEvent } from "react";
 import type { Track } from "livekit-client";
@@ -113,27 +114,27 @@ export const SelfPreview = memo(function SelfPreview({
     const audience = isCamera ? cameraViewers : viewers;
     const Icon = isCamera ? Video : Monitor;
     const Stop = isCamera ? VideoOff : MonitorOff;
-    const label = isCamera ? "Camera" : "Screen";
+    const label = isCamera ? localize("Camera") : localize("Screen");
     return (
       <div className="self-tile" key={kind} aria-busy={busy}>
-        {track && <button type="button" className="self-open" aria-label={"Expand " + kind}
+        {track && <button type="button" className="self-open" aria-label={localize("Expand ") + localize(kind)}
           disabled={busy} onClick={e => {
             if (!e.detail || !moved.current) onOpen(kind);
           }}>
           <TrackView track={track} className={"self-video " + kind} />
         </button>}
-        {busy && <div role="status" aria-label={"Updating " + kind} className="self-wait"><Spinner size={22} /></div>}
+        {busy && <div role="status" aria-label={localize("Updating ") + localize(kind)} className="self-wait"><Spinner size={22} /></div>}
         <div className="self-caption">
           <Icon size={13} />
           <span className="self-name">{label}</span>
-          <span className="self-count" title={audience.join(", ") || "No reported viewers"}
-            aria-label={audience.length + (audience.length === 1 ? " viewer" : " viewers")}><Eye size={13} />{audience.length}</span>
+          <span className="self-count" data-tooltip={audience.join(", ") || localize("No reported viewers")}
+            aria-label={audience.length + (audience.length === 1 ? localize(" viewer") : localize(" viewers"))}><Eye size={13} />{audience.length}</span>
           {track && <>
             <Button size="sm" variant="ghost" icon={<Settings size={14} />}
-              disabled={busy} title={label + " settings"} aria-label={label + " settings"}
+              disabled={busy} data-tooltip={label + localize(" settings")} aria-label={label + localize(" settings")}
               onClick={e => onSettings(kind, e.currentTarget)} />
             <Button size="sm" variant="danger" icon={<Stop size={14} />}
-              disabled={busy} title={"Stop " + kind} aria-label={"Stop " + kind}
+              disabled={busy} data-tooltip={localize("Stop ") + localize(kind)} aria-label={localize("Stop ") + localize(kind)}
               onClick={isCamera ? stopCamera : stopShare} />
           </>}
         </div>
@@ -142,12 +143,12 @@ export const SelfPreview = memo(function SelfPreview({
   }
 
   return (
-    <div ref={panel} role="region" aria-label="Your video preview"
+    <div ref={panel} role="region" aria-label={localize("Your video preview")}
       className={"self-preview" + (inCall ? " in-call" : "")}
       onPointerDown={begin} onPointerMove={e => update(e)}
       onPointerUp={e => update(e, true)} onPointerCancel={e => update(e, true)}
       onLostPointerCapture={e => update(e, true)}>
-      <div className="self-grip" title="Drag to move preview"><GripHorizontal size={16} /></div>
+      <div className="self-grip" data-tooltip={localize("Drag to move preview")}><GripHorizontal size={16} /></div>
       {tile("screen", screen, shareBusy)}
       {tile("camera", camera, cameraBusy)}
     </div>
@@ -166,7 +167,7 @@ export function ExpandedPreview({ track, kind, onClose }: {
   }, [onClose]);
   return <div className="expanded-preview">
     <TrackView track={track} className="stage-video" />
-    <Button size="sm" icon={<ArrowLeft size={15} />} onClick={onClose}>Back</Button>
-    <span>Your {kind}</span>
+    <Button size="sm" icon={<ArrowLeft size={15} />} onClick={onClose}>{localize("Back")}</Button>
+    <span>{localize("Your")} {kind}</span>
   </div>;
 }

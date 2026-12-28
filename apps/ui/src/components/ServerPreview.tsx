@@ -1,3 +1,4 @@
+import { t as localize } from "../lib/i18n";
 import { Spinner } from "./ui";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -110,15 +111,15 @@ export const ServerPreview = memo(function ServerPreview({ guild, anchor, roster
     <div ref={card} role="tooltip" id="server-preview" className="server-preview">
       <strong>{guild.name}</strong>
       {node && <small>{nodeManager.nodeDisplayName(node)} · {nodeManager.nodeVersionLabel(node)}</small>}
-      {offline || failed ? <small>{offline ? "Node offline" : `Presence unavailable — ${failed}`}</small> : !summary ? (
-        <span role="status" aria-label="Loading members"><Spinner /></span>
+      {offline || failed ? <small>{offline ? localize("Node offline") : localize("Presence unavailable — {0}", { 0: failed ?? "" })}</small> : !summary ? (
+        <span role="status" aria-label={localize("Loading members")}><Spinner /></span>
       ) : <>
-        <div className="server-count"><i />{summary.online} online <span>·</span> {summary.total} members</div>
+        <div className="server-count"><i />{summary.online} {localize("Online")} <span>·</span> {summary.total} {localize("members")}</div>
         {rooms.visible.length > 0 && (
           <div className="preview-voice">
             {rooms.visible.map(room => (
               <div key={room.id} className="preview-room" role="group"
-                aria-label={`Voice channel, ${room.count} participants: ${room.people.map(p => p.username).join(", ")}`}>
+                aria-label={localize("Voice channel, {0} participants: {1}", { 0: room.count, 1: room.people.map(p => p.username).join(", ") })}>
                 {room.people.map(person => {
                   const profile = profiles.get(person.user_id);
                   return <Avatar key={person.user_id} size={26} nodeId={nodeId} userId={person.user_id}
@@ -128,7 +129,7 @@ export const ServerPreview = memo(function ServerPreview({ guild, anchor, roster
                 {room.count > room.people.length && <span>+{room.count - room.people.length}</span>}
               </div>
             ))}
-            {rooms.hidden > 0 && <small>+{rooms.hidden} more voice {rooms.hidden === 1 ? "channel" : "channels"}</small>}
+            {rooms.hidden > 0 && <small>+{rooms.hidden} {localize("more voice")} {rooms.hidden === 1 ? localize("channel") : localize("channels")}</small>}
           </div>
         )}
       </>}
@@ -138,10 +139,10 @@ export const ServerPreview = memo(function ServerPreview({ guild, anchor, roster
 
 function failureReason(e: unknown): string {
   const status = e instanceof ApiError ? e.status : 0;
-  if (status === 404) return "node is outdated";
-  if (status === 403) return "not a member";
-  if (status === 401) return "session expired";
-  if (status >= 500) return `server error (${status})`;
+  if (status === 404) return localize("node is outdated");
+  if (status === 403) return localize("not a member");
+  if (status === 401) return localize("session expired");
+  if (status >= 500) return localize("server error ({0})", { 0: status });
   if (status) return `HTTP ${status}`;
-  return "network error";
+  return localize("network error");
 }

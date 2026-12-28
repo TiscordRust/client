@@ -1,3 +1,4 @@
+import { formatLocale } from "../lib/i18n";
 import { Bell, Bot, Camera, Copy, Download, ExternalLink, Gamepad2, Heart, HelpCircle, Image as ImageIcon, Keyboard, KeyRound, Laptop, LogOut, Mic, Power, Monitor, Palette, Plus, RefreshCw, Server, ShieldCheck, Star, Trash2, User as UserIcon, Volume2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -35,12 +36,12 @@ function useDevices(open: boolean) {
   }, [open]);
   const items = (kind: MediaDeviceKind, fallback: string) => {
     const list = devices.filter((d) => d.kind === kind && d.deviceId !== "default" && d.deviceId !== "communications");
-    return [{ value: "default", label: "System default" }, ...list.map((d, i) => ({ value: d.deviceId, label: d.label || `${fallback} ${i + 1}` }))];
+    return [{ value: "default", label: t("System default") }, ...list.map((d, i) => ({ value: d.deviceId, label: d.label || `${fallback} ${i + 1}` }))];
   };
   return {
-    inputs: items("audioinput", "Microphone"),
-    outputs: items("audiooutput", "Speakers"),
-    cameras: items("videoinput", "Camera"),
+    inputs: items("audioinput", t("Microphone")),
+    outputs: items("audiooutput", t("Speakers")),
+    cameras: items("videoinput", t("Camera")),
   };
 }
 
@@ -83,10 +84,10 @@ function MicMeter() {
   return (
     <div className="mic-test">
       <Button size="sm" variant={testing ? "primary" : "secondary"} onClick={toggle}>
-        {testing ? "Stop test" : "Test mic"}
+        {testing ? t("Stop test") : t("Test mic")}
       </Button>
-      <Progress aria-label="Processed microphone level" value={Math.round(level * 100)} max={100} />
-      {err && <small role="alert" className="err-msg">{err}</small>}
+      <Progress aria-label={t("Processed microphone level")} value={Math.round(level * 100)} max={100} />
+      {err && <small role="alert" className="err-msg">{t(err)}</small>}
     </div>
   );
 }
@@ -201,7 +202,7 @@ export function SettingsModal({
       setLatestBotToken({ botName: res.bot.username, token: res.token });
       setNewBotName("");
       setNewBotBio("");
-      toast(`Created bot @${res.bot.username}`);
+      toast(t("Created bot @{0}", { 0: res.bot.username }));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -215,7 +216,7 @@ export function SettingsModal({
     try {
       const res = await api<{ token: string }>(`/bots/${bot.id}/regenerate-token`, "POST", {});
       setLatestBotToken({ botName: bot.username, token: res.token });
-      toast(`Regenerated token for @${bot.username}`);
+      toast(t("Regenerated token for @{0}", { 0: bot.username }));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -229,7 +230,7 @@ export function SettingsModal({
     try {
       await api(`/bots/${bot.id}`, "DELETE");
       setBots((prev) => prev.filter((b) => b.id !== bot.id));
-      toast(`Deleted bot @${bot.username}`);
+      toast(t("Deleted bot @{0}", { 0: bot.username }));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -243,7 +244,7 @@ export function SettingsModal({
     setBotBusy(true);
     try {
       await api(`/bots/${bot.id}/invite`, "POST", { guild_id: gid });
-      toast(`Added @${bot.username} to server`);
+      toast(t("Added @{0} to server", { 0: bot.username }));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -257,7 +258,7 @@ export function SettingsModal({
       const res = await api<User>("/me", "PATCH", { status_text: nextText.trim() });
       setStatusDraft(res.status_text ?? "");
       onUserUpdate({ status_text: res.status_text ?? null });
-      toast(res.status_text ? "Status updated" : "Status cleared");
+      toast(res.status_text ? t("Status updated") : t("Status cleared"));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -271,7 +272,7 @@ export function SettingsModal({
       const res = await api<User>("/me", "PATCH", { bio: nextBio.trim() });
       setBioDraft(res.bio ?? "");
       onUserUpdate({ bio: res.bio ?? null });
-      toast(res.bio ? "About Me updated" : "About Me cleared");
+      toast(res.bio ? t("About Me updated") : t("About Me cleared"));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -284,11 +285,11 @@ export function SettingsModal({
     if (avatarFileRef.current) avatarFileRef.current.value = "";
     if (bannerFileRef.current) bannerFileRef.current.value = "";
     if (!file.type.startsWith("image/")) {
-      toast("Please select an image file", "error");
+      toast(t("Please select an image file"), "error");
       return;
     }
     if (file.size > 10 * 1024 * 1024) {
-      toast("Source image exceeds the 10 MB limit", "error");
+      toast(t("Source image exceeds the 10 MB limit"), "error");
       return;
     }
     setCropTarget(target);
@@ -302,12 +303,12 @@ export function SettingsModal({
         const res = await uploadUserBanner(cropped);
         onUserUpdate({ banner_updated_at: res.banner_updated_at });
         setCropFile(null);
-        toast("Profile banner updated");
+        toast(t("Profile banner updated"));
       } else {
         const res = await uploadAvatar(cropped);
         onUserUpdate({ avatar_updated_at: res.avatar_updated_at });
         setCropFile(null);
-        toast("Avatar updated");
+        toast(t("Avatar updated"));
       }
     } catch (e) {
       toast((e as Error).message, "error");
@@ -321,7 +322,7 @@ export function SettingsModal({
     try {
       await api("/me/avatar", "DELETE");
       onUserUpdate({ avatar_updated_at: null });
-      toast("Avatar removed");
+      toast(t("Avatar removed"));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -334,7 +335,7 @@ export function SettingsModal({
     try {
       await api("/me/banner", "DELETE");
       onUserUpdate({ banner_updated_at: null });
-      toast("Profile banner removed");
+      toast(t("Profile banner removed"));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -346,7 +347,7 @@ export function SettingsModal({
   return (
     <Modal open={open} onClose={onClose} title={editProfile ? t("settings.editProfileTitle", undefined, locale) : t("settings.title", undefined, locale)} size={editProfile ? "md" : "lg"}>
       <div className={editProfile ? "profile-layout" : "set-layout"}>
-        {!editProfile && <nav className="set-nav" aria-label="Settings categories">
+        {!editProfile && <nav className="set-nav" aria-label={t("Settings categories")}>
           <button type="button" className={"set-nav-item" + (tab === "account" ? " active" : "")} onClick={() => setTab("account")}>
             <UserIcon size={16} strokeWidth={1.8} /> {t("settings.tab.account", undefined, locale)}
           </button>
@@ -424,7 +425,7 @@ export function SettingsModal({
                       icon={<ImageIcon size={13} strokeWidth={1.8} />}
                       onClick={() => bannerFileRef.current?.click()}
                     >
-                      {user.banner_updated_at ? "Change Banner" : "Upload Banner"}
+                      {user.banner_updated_at ? t("Change Banner") : t("Upload Banner")}
                     </Button>
                     {user.banner_updated_at && (
                       <Button
@@ -432,8 +433,8 @@ export function SettingsModal({
                         variant="ghost"
                         disabled={uploadingMedia}
                         icon={<Trash2 size={13} strokeWidth={1.8} />}
-                        aria-label="Remove profile banner"
-                        title="Remove profile banner"
+                        aria-label={t("Remove profile banner")}
+                        data-tooltip={t("Remove profile banner")}
                         onClick={() => removeBanner()}
                       />
                     )}
@@ -443,7 +444,7 @@ export function SettingsModal({
                   <Avatar name={user.username} userId={user.id} avatarUpdatedAt={user.avatar_updated_at} guildAvatarKey={null} size={56} />
                   <div>
                     <h4>{user.username}</h4>
-                    <small>{user.status_text || `Connected to ${getServer().replace(/^https?:\/\//, "")}`}</small>
+                    <small>{user.status_text || t("Connected to {0}", { 0: getServer().replace(/^https?:\/\//, "") })}</small>
                   </div>
                   <div className="profile-avatar-actions">
                     <input
@@ -460,7 +461,7 @@ export function SettingsModal({
                       icon={<Camera size={14} strokeWidth={1.8} />}
                       onClick={() => avatarFileRef.current?.click()}
                     >
-                      Avatar
+                      {t("Avatar")}
                     </Button>
                     {user.avatar_updated_at && (
                       <Button
@@ -468,8 +469,8 @@ export function SettingsModal({
                         variant="ghost"
                         disabled={uploadingMedia}
                         icon={<Trash2 size={14} strokeWidth={1.8} />}
-                        aria-label="Remove avatar"
-                        title="Remove avatar"
+                        aria-label={t("Remove avatar")}
+                        data-tooltip={t("Remove avatar")}
                         onClick={() => removeAvatar()}
                       />
                     )}
@@ -477,33 +478,33 @@ export function SettingsModal({
                 </div>
               </div>
 
-              <SettingRow title="Custom status" hint="Shown to your friends and server members (up to 100 characters).">
+              <SettingRow title={t("Custom status")} hint={t("Shown to your friends and server members (up to 100 characters).")}>
                 <form className="status-form" onSubmit={(e) => { e.preventDefault(); void saveStatus(statusDraft); }}>
                   <Input
-                    aria-label="Custom status"
-                    placeholder="What are you up to?"
+                    aria-label={t("Custom status")}
+                    placeholder={t("What are you up to?")}
                     maxLength={100}
                     disabled={savingStatus}
                     value={statusDraft}
                     onValueChange={setStatusDraft}
                   />
                   <Button type="submit" size="md" variant="primary" loading={savingStatus}>
-                    Save
+                    {t("Save")}
                   </Button>
                   {user.status_text && (
                     <Button type="button" size="md" variant="ghost" disabled={savingStatus} onClick={() => saveStatus("")}>
-                      Clear
+                      {t("Clear")}
                     </Button>
                   )}
                 </form>
               </SettingRow>
 
-              <SettingRow title="About Me (Bio)" hint="Displayed on your Mini Profile card (up to 300 characters).">
+              <SettingRow title={t("About Me (Bio)")} hint={t("Displayed on your Mini Profile card (up to 300 characters).")}>
                 <form className="bio-form" onSubmit={(e) => { e.preventDefault(); void saveBio(bioDraft); }}>
                   <textarea
                     className="ui-textarea"
-                    aria-label="About Me"
-                    placeholder="Tell people about yourself, favorite games, links…"
+                    aria-label={t("About Me")}
+                    placeholder={t("Tell people about yourself, favorite games, links…")}
                     maxLength={300}
                     rows={3}
                     disabled={savingBio}
@@ -515,19 +516,19 @@ export function SettingsModal({
                     <div>
                       {user.bio && (
                         <Button type="button" size="sm" variant="ghost" disabled={savingBio} onClick={() => saveBio("")}>
-                          Clear
+                          {t("Clear")}
                         </Button>
                       )}
                       <Button type="submit" size="sm" variant="primary" loading={savingBio}>
-                        Save Bio
+                        {t("Save Bio")}
                       </Button>
                     </div>
                   </div>
                 </form>
               </SettingRow>
               {!editProfile && <div className="settings-inline">
-                <Button variant="secondary" onClick={() => setTab("password")}>Password &amp; recovery</Button>
-                <Button variant="secondary" onClick={() => setTab("devices")}>Devices</Button>
+                <Button variant="secondary" onClick={() => setTab("password")}>{t("Password & recovery")}</Button>
+                <Button variant="secondary" onClick={() => setTab("devices")}>{t("Devices")}</Button>
               </div>}
             </div>
           )}
@@ -535,15 +536,15 @@ export function SettingsModal({
           {open && tab === "devices" && (
             <div className="set-section">
               <SettingRow
-                title="This device"
-                hint="Your private device key stays on this device. Regional outage grants and revocations are managed in the installation admin panel."
+                title={t("This device")}
+                hint={t("Your private device key stays on this device. Regional outage grants and revocations are managed in the installation admin panel.")}
               >
                 {activeNode && activeNode.token && activeNode.user && activeNode.serverNodeId &&
                 activeNode.capabilities.includes("hybrid-discovery-v1") ? (
                   <HybridSetup node={activeNode} />
                 ) : (
                   <p className="set-hint">
-                    Automatic regional outage switching is not enabled on this installation.
+                    {t("Automatic regional outage switching is not enabled on this installation.")}
                   </p>
                 )}
               </SettingRow>
@@ -552,9 +553,9 @@ export function SettingsModal({
 
           {open && tab === "password" && <PasswordSettings key={user.id} onLogout={onLogout} />}
           {isDesktop && tab === "server" && <div className="set-section">
-            <SettingRow title="Connected server" hint="Changing servers signs you out and opens the server address screen.">
+            <SettingRow title={t("Connected server")} hint={t("Changing servers signs you out and opens the server address screen.")}>
               <strong style={{overflowWrap: "anywhere"}}>{getServer()}</strong>
-              <div><Button variant="primary" icon={<Server size={15} />} onClick={onChangeServer}>Sign out and change server</Button></div>
+              <div><Button variant="primary" icon={<Server size={15} />} onClick={onChangeServer}>{t("Sign out and change server")}</Button></div>
             </SettingRow>
           </div>}
           {open && isDesktop && tab === "startup" && <StartupSettings />}
@@ -565,40 +566,40 @@ export function SettingsModal({
           {tab === "notifications" && (
             <div className="set-section">
               <ToggleRow
-                title="Streamer Mode"
-                hint="Mutes local alerts and masks invite codes in server settings and chat text. Does not disable web push."
+                title={t("Streamer Mode")}
+                hint={t("Mutes local alerts and masks invite codes in server settings and chat text. Does not disable web push.")}
                 checked={streamerActive}
                 onChange={(v) => setStreamerModeEnabled(v)}
               />
               <ToggleRow
-                title="Auto-enable Streamer Mode while screen sharing"
-                hint="Automatically activates Streamer Mode when sharing your screen and restores prior preferences afterward."
+                title={t("Auto-enable Streamer Mode while screen sharing")}
+                hint={t("Automatically activates Streamer Mode when sharing your screen and restores prior preferences afterward.")}
                 checked={s.streamerModeAuto}
                 onChange={(v) => updateSettings({ streamerModeAuto: v })}
               />
               {!isDesktop && <WebAppSettings key={`${nodeId}:${user.id}`} nodeId={nodeId} userId={user.id} />}
-              <p className="set-hint">Use the bell in a server, channel, or conversation to save its notification settings to your account.</p>
+              <p className="set-hint">{t("Use the bell in a server, channel, or conversation to save its notification settings to your account.")}</p>
               <ToggleRow
-                title="Notification sounds"
-                hint="Do Not Disturb silences automatic sounds and desktop alerts."
+                title={t("Notification sounds")}
+                hint={t("Do Not Disturb silences automatic sounds and desktop alerts.")}
                 checked={s.soundsEnabled}
                 onChange={(v) => updateSettings({ soundsEnabled: v })}
               />
-              {s.soundsEnabled && <SettingRow title="Alert volume" value={s.alertVolume + "%"}>
-                <Slider aria-label="Alert volume" min={0} max={100} value={s.alertVolume} onValueChange={alertVolume => updateSettings({ alertVolume })} />
+              {s.soundsEnabled && <SettingRow title={t("Alert volume")} value={s.alertVolume + "%"}>
+                <Slider aria-label={t("Alert volume")} min={0} max={100} value={s.alertVolume} onValueChange={alertVolume => updateSettings({ alertVolume })} />
                 <div className="alert-previews">
                   {(["dm", "join", "leave", "mute", "deafen", "stream", "accept", "decline", "cancel", "missed", "end", "pause", "resume"] as const).map(kind =>
                     <Button key={kind} size="sm" variant="secondary" disabled={!s.alertVolume}
                       icon={<Volume2 size={14} />} onClick={() => previewAlert(kind)}>
-                      {{dm: "Message", join: "Join", leave: "Leave", mute: "Mute", deafen: "Deafen", stream: "Stream",
-                        accept: "Accept", decline: "Decline", cancel: "Cancel call", missed: "Missed call",
-                        end: "Hang up", pause: "Pause stream", resume: "Resume stream"}[kind]}
+                      {{dm: t("Message"), join: t("Join"), leave: t("Leave"), mute: t("Mute"), deafen: t("Deafen"), stream: t("Stream"),
+                        accept: t("Accept"), decline: t("Decline"), cancel: t("Cancel call"), missed: t("Missed call"),
+                        end: t("Hang up"), pause: t("Pause stream"), resume: t("Resume stream")}[kind]}
                     </Button>)}
                 </div>
               </SettingRow>}
               <ToggleRow
-                title="Desktop notifications"
-                hint="Show system alerts when Tiscord is in the background."
+                title={t("Desktop notifications")}
+                hint={t("Show system alerts when Tiscord is in the background.")}
                 checked={s.desktopNotifications}
                 onChange={async (v) => {
                   if (!v) {
@@ -608,31 +609,31 @@ export function SettingsModal({
                   const ok = await requestNotificationPermission();
                   if (ok) {
                     updateSettings({ desktopNotifications: true });
-                    toast("Desktop notifications enabled");
+                    toast(t("Desktop notifications enabled"));
                   } else {
-                    toast("Notification permission was blocked by the browser/OS", "error");
+                    toast(t("Notification permission was blocked by the browser/OS"), "error");
                   }
                 }}
               />
-              {s.desktopNotifications && <ToggleRow title="Hide notification previews"
-                hint="Keep names and message contents out of system alerts."
+              {s.desktopNotifications && <ToggleRow title={t("Hide notification previews")}
+                hint={t("Keep names and message contents out of system alerts.")}
                 checked={s.hidePreviews} onChange={hidePreviews => updateSettings({ hidePreviews })} />}
               {s.desktopNotifications && <div>
                 <Button size="sm" variant="secondary" onClick={() => {
-                  void showNotification("Tiscord", "Desktop notifications are working.").catch(() =>
-                    toast("Could not send notification. Check system permissions.", "error"));
-                }}>Send test notification</Button>
+                  void showNotification("Tiscord", t("Desktop notifications are working.")).catch(() =>
+                    toast(t("Could not send notification. Check system permissions."), "error"));
+                }}>{t("Send test notification")}</Button>
               </div>}
               <div className="alert-list">
-                <div className="alert-row alert-header"><span>Event</span><span>Sound</span><span>Desktop</span></div>
+                <div className="alert-row alert-header"><span>{t("Event")}</span><span>{t("Sound")}</span><span>{t("Desktop")}</span></div>
                 {(Object.keys(alertLabels) as AlertKind[]).map(kind => (
                   <div className="alert-row" key={kind}>
-                    <span>{alertLabels[kind]}</span>
-                    <Switch aria-label={alertLabels[kind] + " sound"} disabled={!s.soundsEnabled}
+                    <span>{t(alertLabels[kind])}</span>
+                    <Switch aria-label={t(alertLabels[kind]) + t(" sound")} disabled={!s.soundsEnabled}
                       checked={s.soundAlerts[kind] !== false}
                       onCheckedChange={v => updateSettings({soundAlerts: {...s.soundAlerts, [kind]: v}})} />
-                    {kind === "connection" || kind === "mute" ? <span aria-label="Unavailable">—</span> :
-                      <Switch aria-label={alertLabels[kind] + " desktop notification"} disabled={!s.desktopNotifications}
+                    {kind === "connection" || kind === "mute" ? <span aria-label={t("Unavailable")}>—</span> :
+                      <Switch aria-label={t(alertLabels[kind]) + t(" desktop notification")} disabled={!s.desktopNotifications}
                         checked={s.desktopAlerts[kind] ?? defaultDesktopAlerts[kind] ?? true}
                         onCheckedChange={v => updateSettings({desktopAlerts: {...s.desktopAlerts, [kind]: v}})} />}
                   </div>
@@ -640,34 +641,34 @@ export function SettingsModal({
               </div>
               <div><Button variant="ghost" size="sm" onClick={() => updateSettings({
                 soundAlerts: {}, desktopAlerts: defaultDesktopAlerts, alertVolume: 100,
-              })}>Reset events and volume</Button></div>
+              })}>{t("Reset events and volume")}</Button></div>
             </div>
           )}
 
           {(editProfile || tab === "activity") && (
             <div className="set-section">
-              {editProfile && <h3>Game Activity</h3>}
+              {editProfile && <h3>{t("Game Activity")}</h3>}
               <ToggleRow
-                title="Share running game activity"
+                title={t("Share running game activity")}
                 hint={
                   isDesktop
-                    ? "Automatically detects popular PC games using the server's game catalog and displays what you're playing."
-                    : "Automatic process detection runs in the Tiscord desktop app; on the web you can select a game manually below."
+                    ? t("Automatically detects popular PC games using the server's game catalog and displays what you're playing.")
+                    : t("Automatic process detection runs in the Tiscord desktop app; on the web you can select a game manually below.")
                 }
                 checked={s.gameDetectionEnabled}
                 onChange={(v) => updateSettings({ gameDetectionEnabled: v })}
               />
               <ToggleRow
-                title="Share activity details"
-                hint="Show game status or the language open in VS Code. Windows checks supported foreground windows locally. File names and window titles stay on this device."
+                title={t("Share activity details")}
+                hint={t("Show game status or the language open in VS Code. Windows checks supported foreground windows locally. File names and window titles stay on this device.")}
                 checked={s.gameDetectionEnabled && s.shareActivityDetails}
                 disabled={!s.gameDetectionEnabled}
                 onChange={(v) => updateSettings({ shareActivityDetails: v })}
               />
               {s.shareActivityDetails && act.current && act.current.game_id !== "vscode" && (
-                <SettingRow title="Game status" hint="If detection is unavailable, choose a status for this session. It resets when the game changes.">
-                  <Select aria-label="Game status" value={act.override ?? ""}
-                    items={[{ value: "", label: "Automatic" }, ...gameStates.map(value => ({ value, label: value }))]}
+                <SettingRow title={t("Game status")} hint={t("If detection is unavailable, choose a status for this session. It resets when the game changes.")}>
+                  <Select aria-label={t("Game status")} value={act.override ?? ""}
+                    items={[{ value: "", label: t("Automatic") }, ...gameStates.map(value => ({ value, label: t(value) }))]}
                     onValueChange={state => activityTracker.setGameState(state)} />
                 </SettingRow>
               )}
@@ -678,26 +679,26 @@ export function SettingsModal({
                     <img className="mp-game-ico" src={gameIconUrl(act.current.game_id)} alt="" />
                     <div className="mp-act-meta">
                       <b>{activityLabel(act.current)}</b>
-                      <small>{act.detected ? "Detected automatically" : "Selected manually"} · {formatElapsed(act.current.started_at)} elapsed</small>
+                      <small>{act.detected ? t("Detected automatically") : t("Selected manually")} · {formatElapsed(act.current.started_at)} {t("elapsed")}</small>
                     </div>
                   </div>
                 ) : (
                   <div className="act-none">
                     <Gamepad2 size={18} strokeWidth={1.7} />
-                    <span>No game currently active</span>
+                    <span>{t("No game currently active")}</span>
                   </div>
                 )}
               </div>
 
               <SettingRow
-                title="Manual game override"
-                hint={s.gameDetectionEnabled ? "Used when no game is auto-detected." : "Activity sharing is off. Your selection stays private."}
+                title={t("Manual game override")}
+                hint={s.gameDetectionEnabled ? t("Used when no game is auto-detected.") : t("Activity sharing is off. Your selection stays private.")}
               >
                 <Select
-                  aria-label="Manual game activity"
+                  aria-label={t("Manual game activity")}
                   value={s.manualGameId ?? ""}
                   items={[
-                    { value: "", label: "None (auto-detect only)" },
+                    { value: "", label: t("None (auto-detect only)") },
                     ...act.catalog.map((g) => ({ value: g.id, label: `${g.name} (${g.category})` })),
                   ]}
                   onValueChange={(v) => updateSettings({ manualGameId: v || null })}
@@ -710,30 +711,30 @@ export function SettingsModal({
           {tab === "voice" && (
             <div className="set-section">
               <div className="set-grid-2">
-                <SettingRow title="Input device">
-                  <Select aria-label="Input device" items={inputs} value={s.inputDeviceId} onValueChange={(v) => updateSettings({ inputDeviceId: v })} />
+                <SettingRow title={t("Input device")}>
+                  <Select aria-label={t("Input device")} items={inputs} value={s.inputDeviceId} onValueChange={(v) => updateSettings({ inputDeviceId: v })} />
                 </SettingRow>
-                <SettingRow title="Output device">
-                  <Select aria-label="Output device" items={outputs} value={s.outputDeviceId} onValueChange={(v) => updateSettings({ outputDeviceId: v })} />
+                <SettingRow title={t("Output device")}>
+                  <Select aria-label={t("Output device")} items={outputs} value={s.outputDeviceId} onValueChange={(v) => updateSettings({ outputDeviceId: v })} />
                 </SettingRow>
               </div>
-              <SettingRow title="Input volume" value={`${s.inputVolume}%`}>
-                <Slider aria-label="Input volume" min={0} max={200} value={s.inputVolume} onValueChange={(v) => updateSettings({ inputVolume: v })} />
+              <SettingRow title={t("Input volume")} value={`${s.inputVolume}%`}>
+                <Slider aria-label={t("Input volume")} min={0} max={200} value={s.inputVolume} onValueChange={(v) => updateSettings({ inputVolume: v })} />
               </SettingRow>
-              <SettingRow title="Output volume" value={`${s.outputVolume}%`}>
-                <Slider aria-label="Output volume" min={0} max={100} value={s.outputVolume} onValueChange={(v) => updateSettings({ outputVolume: v })} />
+              <SettingRow title={t("Output volume")} value={`${s.outputVolume}%`}>
+                <Slider aria-label={t("Output volume")} min={0} max={100} value={s.outputVolume} onValueChange={(v) => updateSettings({ outputVolume: v })} />
               </SettingRow>
-              <SettingRow title="Microphone test" hint="Hear your processed voice locally. Calls are muted and deafened during the test. Use headphones to avoid feedback.">
+              <SettingRow title={t("Microphone test")} hint={t("Hear your processed voice locally. Calls are muted and deafened during the test. Use headphones to avoid feedback.")}>
                 <MicMeter />
               </SettingRow>
               <div className="mic-effects">
-                <SettingRow title="Noise suppression" hint="Reduces keyboard clicks and fan noise. Recommended: RNNoise.">
+                <SettingRow title={t("Noise suppression")} hint={t("Reduces keyboard clicks and fan noise. Recommended: RNNoise.")}>
                   <Segmented
                     block
-                    aria-label="Noise suppression"
+                    aria-label={t("Noise suppression")}
                     items={[
-                      { value: "off", label: "Off" },
-                      { value: "standard", label: "Built-in" },
+                      { value: "off", label: t("Off") },
+                      { value: "standard", label: t("Built-in") },
                       { value: "strong", label: "RNNoise" },
                       { value: "sonora", label: "Sonora" },
                     ]}
@@ -741,26 +742,26 @@ export function SettingsModal({
                     onValueChange={(v) => updateSettings({ noiseSuppression: v as NoiseMode })}
                   />
                 </SettingRow>
-                <SettingRow title="Echo cancellation" hint="Reduces echo when you use speakers. Recommended: Built-in.">
+                <SettingRow title={t("Echo cancellation")} hint={t("Reduces echo when you use speakers. Recommended: Built-in.")}>
                   <Segmented
                     block
-                    aria-label="Echo cancellation"
+                    aria-label={t("Echo cancellation")}
                     items={[
-                      { value: "off", label: "Off" },
-                      { value: "built-in", label: "Built-in" },
+                      { value: "off", label: t("Off") },
+                      { value: "built-in", label: t("Built-in") },
                       { value: "sonora", label: "Sonora (AEC3)" },
                     ]}
                     value={s.echoCancellation}
                     onValueChange={(v) => updateSettings({ echoCancellation: v as AudioEffectMode })}
                   />
                 </SettingRow>
-                <SettingRow title="Automatic gain control" hint="Keeps your voice at a steady volume. Recommended: Sonora (AGC2).">
+                <SettingRow title={t("Automatic gain control")} hint={t("Keeps your voice at a steady volume. Recommended: Sonora (AGC2).")}>
                   <Segmented
                     block
-                    aria-label="Automatic gain control"
+                    aria-label={t("Automatic gain control")}
                     items={[
-                      { value: "off", label: "Off" },
-                      { value: "built-in", label: "Built-in" },
+                      { value: "off", label: t("Off") },
+                      { value: "built-in", label: t("Built-in") },
                       { value: "sonora", label: "Sonora (AGC2)" },
                     ]}
                     value={s.autoGainControl}
@@ -768,11 +769,11 @@ export function SettingsModal({
                   />
                 </SettingRow>
               </div>
-              <SettingRow title="Voice gate sensitivity" hint={s.sensitivity === 0 ? "Off — mic stays open" : "Mic opens only above this threshold"} value={s.sensitivity === 0 ? "Off" : `${s.sensitivity}%`}>
-                <Slider aria-label="Input sensitivity" min={0} max={100} value={s.sensitivity} onValueChange={(v) => updateSettings({ sensitivity: v })} />
+              <SettingRow title={t("Voice gate sensitivity")} hint={s.sensitivity === 0 ? t("Off — mic stays open") : t("Mic opens only above this threshold")} value={s.sensitivity === 0 ? t("Off") : `${s.sensitivity}%`}>
+                <Slider aria-label={t("Input sensitivity")} min={0} max={100} value={s.sensitivity} onValueChange={(v) => updateSettings({ sensitivity: v })} />
               </SettingRow>
               <KeybindSettings pttOnly />
-              <div><Button size="sm" variant="secondary" icon={<Keyboard size={15}/>} onClick={() => setTab("keybinds")}>Manage all shortcuts</Button></div>
+              <div><Button size="sm" variant="secondary" icon={<Keyboard size={15}/>} onClick={() => setTab("keybinds")}>{t("Manage all shortcuts")}</Button></div>
               <CameraSettingsPanel cameras={cameras} />
             </div>
           )}
@@ -782,15 +783,15 @@ export function SettingsModal({
               <div className="info-banner">
                 <ShieldCheck size={20} strokeWidth={1.8} />
                 <div>
-                  <b>Safe by default</b>
-                  <p>Ask to Remote Desktop only works between mutual Close Friends with explicit per-session approval.</p>
+                  <b>{t("Safe by default")}</b>
+                  <p>{t("Ask to Remote Desktop only works between mutual Close Friends with explicit per-session approval.")}</p>
                 </div>
               </div>
               <ul className="rules-list">
-                <li>Send a <b>Close Friend (★)</b> request. Your friend can accept or decline it in Friends → Pending.</li>
-                <li>Every session requires explicit approval: choose <b>View only</b> or <b>Allow control</b> each time.</li>
-                <li>{isDesktop ? "Control requires a second native OS dialog and can be revoked instantly with Ctrl/Cmd + Alt + Shift + Q." : "Hosting remote control requires the Tiscord desktop app."}</li>
-                <li>Removing Close Friend or disconnecting ends the session and evicts the LiveKit room immediately.</li>
+                <li>{t("Send a")} <b>{t("Close Friend (★)")}</b> {t("request. Your friend can accept or decline it in Friends → Pending.")}</li>
+                <li>{t("Every session requires explicit approval: choose")} <b>{t("View only")}</b> {t("or")} <b>{t("Allow control")}</b> {t("each time.")}</li>
+                <li>{isDesktop ? t("Control requires a second native OS dialog and can be revoked instantly with Ctrl/Cmd + Alt + Shift + Q.") : t("Hosting remote control requires the Tiscord desktop app.")}</li>
+                <li>{t("Removing Close Friend or disconnecting ends the session and evicts the LiveKit room immediately.")}</li>
               </ul>
             </div>
           )}
@@ -800,9 +801,9 @@ export function SettingsModal({
               <div className="info-banner">
                 <Bot size={20} strokeWidth={1.8} />
                 <div>
-                  <b>Developer Bot Accounts</b>
+                  <b>{t("Developer Bot Accounts")}</b>
                   <p>
-                    Authenticate REST requests with <code>Authorization: Bot &lt;token&gt;</code> and connect to <code>/ws?format=json|msgpack</code>. Grant the <b>Masquerade</b> role permission to let bridges override display names &amp; avatars.
+                    {t("Authenticate REST requests with")} <code>Authorization: Bot &lt;token&gt;</code> {t("and connect to")} <code>/ws?format=json|msgpack</code>{t(". Grant the")} <b>{t("Masquerade")}</b> {t("role permission to let bridges override display names & avatars.")}
                   </p>
                 </div>
               </div>
@@ -811,7 +812,7 @@ export function SettingsModal({
                 <div className="info-banner" style={{ borderColor: "var(--accent)" }}>
                   <ShieldCheck size={18} strokeWidth={2} />
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <b>One-time Bot Token for @{latestBotToken.botName}</b>
+                    <b>{t("One-time Bot Token for @")}{latestBotToken.botName}</b>
                     <p style={{ wordBreak: "break-all", fontFamily: "monospace", fontSize: 12 }}>
                       {latestBotToken.token}
                     </p>
@@ -822,10 +823,10 @@ export function SettingsModal({
                     icon={<Copy size={13} />}
                     onClick={() => {
                       void navigator.clipboard?.writeText(latestBotToken.token);
-                      toast("Bot token copied");
+                      toast(t("Bot token copied"));
                     }}
                   >
-                    Copy
+                    {t("Copy")}
                   </Button>
                 </div>
               )}
@@ -833,24 +834,24 @@ export function SettingsModal({
               <form className="modal-stack" onSubmit={(e) => { e.preventDefault(); void createBotAccount(); }}>
                 <div className="set-grid-2">
                   <div className="field">
-                    <label htmlFor="bot-uname-in">Bot Username</label>
-                    <Input id="bot-uname-in" placeholder="e.g. bridge_bot" maxLength={32} value={newBotName} onValueChange={setNewBotName} />
+                    <label htmlFor="bot-uname-in">{t("Bot Username")}</label>
+                    <Input id="bot-uname-in" placeholder={t("e.g. bridge_bot")} maxLength={32} value={newBotName} onValueChange={setNewBotName} />
                   </div>
                   <div className="field">
-                    <label htmlFor="bot-bio-in">Description (optional)</label>
-                    <Input id="bot-bio-in" placeholder="Matrix/Telegram bridge or moderation bot" maxLength={160} value={newBotBio} onValueChange={setNewBotBio} />
+                    <label htmlFor="bot-bio-in">{t("Description (optional)")}</label>
+                    <Input id="bot-bio-in" placeholder={t("Matrix/Telegram bridge or moderation bot")} maxLength={160} value={newBotBio} onValueChange={setNewBotBio} />
                   </div>
                 </div>
                 <div>
                   <Button type="submit" size="sm" variant="primary" loading={botBusy} disabled={newBotName.trim().length < 2} icon={<Plus size={14} />}>
-                    Create Bot Account
+                    {t("Create Bot Account")}
                   </Button>
                 </div>
               </form>
 
               <div className="modal-stack" style={{ marginTop: 8 }}>
                 {bots.length === 0 ? (
-                  <p className="side-empty">You haven't created any bots yet.</p>
+                  <p className="side-empty">{t("You haven't created any bots yet.")}</p>
                 ) : (
                   bots.map((b) => (
                     <div key={b.id} className="assign-role-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 8, cursor: "default" }}>
@@ -859,14 +860,14 @@ export function SettingsModal({
                           <Avatar name={b.username} userId={b.id} avatarUpdatedAt={b.avatar_updated_at} size={28} />
                           <div>
                             <div className="set-title">
-                              @{b.username} <span className="bot-tag">BOT</span>
+                              @{b.username} <span className="bot-tag">{t("BOT")}</span>
                             </div>
                             {b.bio && <div className="set-hint">{b.bio}</div>}
                           </div>
                         </div>
                         <div style={{ display: "flex", gap: 6 }}>
                           <Button size="sm" variant="secondary" disabled={botBusy} icon={<RefreshCw size={13} />} onClick={() => rotateBotToken(b)}>
-                            Reset Token
+                            {t("Reset Token")}
                           </Button>
                           <Button size="sm" variant="ghost" disabled={botBusy} icon={<Trash2 size={13} />} onClick={() => removeBot(b)} />
                         </div>
@@ -875,14 +876,14 @@ export function SettingsModal({
                         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                           <div style={{ flex: 1 }}>
                             <Select
-                              aria-label={`Select server for ${b.username}`}
+                              aria-label={t("Select server for {0}", { 0: b.username })}
                               value={inviteGuildByBot[b.id] ?? myGuilds[0].id}
                               onValueChange={(v) => setInviteGuildByBot((prev) => ({ ...prev, [b.id]: v }))}
                               items={myGuilds.map((g) => ({ value: g.id, label: g.name }))}
                             />
                           </div>
                           <Button size="sm" variant="primary" disabled={botBusy} onClick={() => addBotToGuild(b)}>
-                            Add to Server
+                            {t("Add to Server")}
                           </Button>
                         </div>
                       )}
@@ -896,17 +897,17 @@ export function SettingsModal({
           {tab === "updates" && isDesktop && (
             <div className="set-section">
               <SettingRow
-                title="Tiscord Desktop"
+                title={t("Tiscord Desktop")}
                 hint={
                   upd.status === "available" && upd.available
-                    ? `Version v${upd.available.version} is ready to install.`
+                    ? t("Version v{0} is ready to install.", { 0: upd.available.version })
                     : upd.status === "up-to-date"
-                      ? "You are running the latest version."
+                      ? t("You are running the latest version.")
                       : upd.status === "checking"
-                        ? "Checking GitHub Releases…"
+                        ? t("Checking GitHub Releases…")
                         : upd.status === "downloading"
-                          ? "Downloading and verifying signature…"
-                          : "Signed updates are downloaded directly from GitHub Releases."
+                          ? t("Downloading and verifying signature…")
+                          : t("Signed updates are downloaded directly from GitHub Releases.")
                 }
                 value={upd.currentVersion ? `v${upd.currentVersion}` : undefined}
               >
@@ -919,7 +920,7 @@ export function SettingsModal({
                     icon={<RefreshCw size={14} />}
                     onClick={() => void desktopUpdater.check(true)}
                   >
-                    Check for Updates
+                    {t("Check for Updates")}
                   </Button>
                   {upd.status === "available" && upd.available && (
                     <Button
@@ -928,7 +929,7 @@ export function SettingsModal({
                       icon={<Download size={14} />}
                       onClick={() => desktopUpdater.install()}
                     >
-                      Install v{upd.available.version} &amp; Restart
+                      {t("Install v")}{upd.available.version} {t("& Restart")}
                     </Button>
                   )}
                 </div>
@@ -937,29 +938,29 @@ export function SettingsModal({
               {upd.status === "downloading" && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                   <Progress
-                    aria-label="Update download progress"
+                    aria-label={t("Update download progress")}
                     value={upd.total && upd.total > 0 ? Math.min(100, Math.round((upd.downloaded / upd.total) * 100)) : 0}
                     max={100}
                   />
                   <small className="set-hint">
                     {upd.total && upd.total > 0
-                      ? `${Math.min(100, Math.round((upd.downloaded / upd.total) * 100))}% downloaded`
-                      : "Downloading…"}
+                      ? t("{0}% downloaded", { 0: Math.min(100, Math.round((upd.downloaded / upd.total) * 100)) })
+                      : t("Downloading…")}
                   </small>
                 </div>
               )}
 
-              {upd.error && <small className="err-msg">{upd.error}</small>}
+              {upd.error && <small className="err-msg">{t(upd.error)}</small>}
 
               <ToggleRow
-                title="Check for updates automatically"
-                hint="Checks in the background shortly after Tiscord starts."
+                title={t("Check for updates automatically")}
+                hint={t("Checks in the background shortly after Tiscord starts.")}
                 checked={s.autoCheckUpdates}
                 onChange={(v) => updateSettings({ autoCheckUpdates: v })}
               />
               <ToggleRow
-                title="Include dev pre-releases"
-                hint="Receive preview builds (e.g. v0.4.0-dev.x) in addition to stable releases."
+                title={t("Include dev pre-releases")}
+                hint={t("Receive preview builds (e.g. v0.4.0-dev.x) in addition to stable releases.")}
                 checked={s.updateIncludePrerelease}
                 disabled={upd.status === "checking" || upd.status === "downloading"}
                 onChange={(v) => v ? setDevWarning(true) : setDevUpdates(false)}
@@ -972,15 +973,15 @@ export function SettingsModal({
               <div className="info-banner">
                 <Star size={20} strokeWidth={1.8} />
                 <div>
-                  <b>Love Tiscord? Star us on GitHub!</b>
+                  <b>{t("Love Tiscord? Star us on GitHub!")}</b>
                   <p>
-                    Tiscord is 100% free, open-source (AGPL-3.0), and self-hosted with zero ads or tracking. Leaving a star on GitHub helps more communities discover private voice &amp; chat and directly motivates new releases.
+                    {t("Tiscord is 100% free, open-source (AGPL-3.0), and self-hosted with zero ads or tracking. Leaving a star on GitHub helps more communities discover private voice & chat and directly motivates new releases.")}
                   </p>
                 </div>
               </div>
               <SettingRow
-                title="GitHub repository"
-                hint="Star the project, explore releases, report bugs, or request new features."
+                title={t("GitHub repository")}
+                hint={t("Star the project, explore releases, report bugs, or request new features.")}
               >
                 <div className="settings-inline">
                   <Button
@@ -989,7 +990,7 @@ export function SettingsModal({
                     icon={<Star size={14} />}
                     onClick={() => openHelpUrl("github", "https://github.com/TiscordRust/client")}
                   >
-                    Star on GitHub
+                    {t("Star on GitHub")}
                   </Button>
                   <Button
                     size="sm"
@@ -997,7 +998,7 @@ export function SettingsModal({
                     icon={<ExternalLink size={14} />}
                     onClick={() => openHelpUrl("issues", "https://github.com/TiscordRust/client/issues")}
                   >
-                    Report a Bug / Issues
+                    {t("Report a Bug / Issues")}
                   </Button>
                 </div>
               </SettingRow>
@@ -1005,14 +1006,14 @@ export function SettingsModal({
               <div className="info-banner">
                 <Heart size={20} strokeWidth={1.8} />
                 <div>
-                  <b>Support Tiscord Development</b>
+                  <b>{t("Support Tiscord Development")}</b>
                   <p>
-                    Your donation helps cover testing servers, build infrastructure, and ongoing work on Post-Quantum E2EE, regional nodes, and desktop apps.
+                    {t("Your donation helps cover testing servers, build infrastructure, and ongoing work on Post-Quantum E2EE, regional nodes, and desktop apps.")}
                   </p>
                 </div>
               </div>
               <SettingRow
-                title="Donate (NOWPayments)"
+                title={t("Donate (NOWPayments)")}
                 hint="https://nowpayments.io/donation/MattDev"
               >
                 <div className="settings-inline">
@@ -1022,7 +1023,7 @@ export function SettingsModal({
                     icon={<Heart size={14} />}
                     onClick={() => openHelpUrl("donate", "https://nowpayments.io/donation/MattDev")}
                   >
-                    Donate Now
+                    {t("Donate Now")}
                   </Button>
                   <Button
                     size="sm"
@@ -1031,32 +1032,32 @@ export function SettingsModal({
                     onClick={() => {
                       const clip = navigator.clipboard?.writeText("https://nowpayments.io/donation/MattDev");
                       if (!clip) {
-                        toast("Could not copy link", "error");
+                        toast(t("Could not copy link"), "error");
                         return;
                       }
                       void clip
-                        .then(() => toast("Donation link copied"))
-                        .catch(() => toast("Could not copy link", "error"));
+                        .then(() => toast(t("Donation link copied")))
+                        .catch(() => toast(t("Could not copy link"), "error"));
                     }}
                   >
-                    Copy link
+                    {t("Copy link")}
                   </Button>
                 </div>
               </SettingRow>
 
               <SettingRow
-                title="Quick tips"
-                hint={upd.currentVersion ? `Tiscord Desktop v${upd.currentVersion}` : "Tiscord Client"}
+                title={t("Quick tips")}
+                hint={upd.currentVersion ? t("Tiscord Desktop v{0}", { 0: upd.currentVersion }) : t("Tiscord Client")}
               >
                 <ul className="rules-list">
-                  <li>Press <b>Ctrl/Cmd + Alt + Shift + Q</b> anytime to immediately stop Remote Desktop control or native screen capture.</li>
-                  <li>Installation owners and delegated admins can manage the instance, Primary Hub, voice routing, and hosts at <code>/admin/</code>.</li>
+                  <li>{t("Press")} <b>Ctrl/Cmd + Alt + Shift + Q</b> {t("anytime to immediately stop Remote Desktop control or native screen capture.")}</li>
+                  <li>{t("Installation owners and delegated admins can manage the instance, Primary Hub, voice routing, and hosts at")} <code>/admin/</code>.</li>
                 </ul>
               </SettingRow>
 
               <SettingRow
-                title="Local diagnostics report"
-                hint="Exports redacted desktop logs and runtime metadata for troubleshooting. Tokens, keys, and message text are stripped automatically."
+                title={t("Local diagnostics report")}
+                hint={t("Exports redacted desktop logs and runtime metadata for troubleshooting. Tokens, keys, and message text are stripped automatically.")}
               >
                 <Button
                   variant="secondary"
@@ -1075,13 +1076,13 @@ export function SettingsModal({
                       a.download = "tiscord-diagnostics.txt";
                       a.click();
                       window.setTimeout(() => URL.revokeObjectURL(url), 5000);
-                      toast("Diagnostics report exported (redacted)");
+                      toast(t("Diagnostics report exported (redacted)"));
                     } catch (e) {
-                      toast((e as Error).message || "Failed to export diagnostics", "error");
+                      toast((e as Error).message || t("Failed to export diagnostics"), "error");
                     }
                   }}
                 >
-                  Export diagnostics report
+                  {t("Export diagnostics report")}
                 </Button>
               </SettingRow>
 
@@ -1093,11 +1094,11 @@ export function SettingsModal({
       <ConfirmDialog
         open={open && devWarning}
         onClose={() => setDevWarning(false)}
-        title="Enable dev pre-releases?"
-        description="Development builds are unstable. They may crash or break features you rely on. Keep stable updates for everyday use."
+        title={t("Enable dev pre-releases?")}
+        description={t("Development builds are unstable. They may crash or break features you rely on. Keep stable updates for everyday use.")}
         actions={<>
-          <Button variant="secondary" onClick={() => setDevWarning(false)}>Keep stable</Button>
-          <Button variant="danger" onClick={() => setDevUpdates(true)}>Enable dev builds</Button>
+          <Button variant="secondary" onClick={() => setDevWarning(false)}>{t("Keep stable")}</Button>
+          <Button variant="danger" onClick={() => setDevUpdates(true)}>{t("Enable dev builds")}</Button>
         </>}
       />
       <AvatarCropModal
@@ -1105,8 +1106,8 @@ export function SettingsModal({
         busy={uploadingMedia}
         aspect={cropTarget === "banner" ? 16 / 9 : 1}
         shape={cropTarget === "banner" ? "rect" : "circle"}
-        title={cropTarget === "banner" ? "Adjust & Crop Profile Banner" : "Adjust & Crop Avatar"}
-        saveLabel={cropTarget === "banner" ? "Save Banner" : "Save Avatar"}
+        title={cropTarget === "banner" ? t("Adjust & Crop Profile Banner") : t("Adjust & Crop Avatar")}
+        saveLabel={cropTarget === "banner" ? t("Save Banner") : t("Save Avatar")}
         onClose={() => setCropFile(null)}
         onApply={uploadCroppedMedia}
       />
@@ -1124,7 +1125,7 @@ function AppearanceSettings() {
       : { base: "dark", accent: "#5865f2", background: "#1e2028", text: "#eef0f6" };
     const code = JSON.stringify({ version: 1, palette: activePalette, font, avatarRadius });
     setShare(code);
-    void navigator.clipboard?.writeText(code).then(() => toast("Theme code copied")).catch(() => {});
+    void navigator.clipboard?.writeText(code).then(() => toast(t("Theme code copied"))).catch(() => {});
   }
   const colorFields = [["background", "Background"], ["accent", "Accent"], ["text", "Text"]] as const;
   return <div className="set-section">
@@ -1140,10 +1141,10 @@ function AppearanceSettings() {
         { value: "custom", label: t("settings.themeCustom", undefined, locale) },
       ]} value={theme} onValueChange={v => updateSettings({ theme: v as ThemeMode })} />
     </SettingRow>
-    <SettingRow title="Reduce Motion" hint="Turn off animations and smooth scrolling. Your system’s reduced motion setting also applies.">
-      <Switch aria-label="Reduce Motion" checked={reduceMotion} onCheckedChange={value => updateSettings({ reduceMotion: value })} />
+    <SettingRow title={t("Reduce Motion")} hint={t("Turn off animations and smooth scrolling. Your system’s reduced motion setting also applies.")}>
+      <Switch aria-label={t("Reduce Motion")} checked={reduceMotion} onCheckedChange={value => updateSettings({ reduceMotion: value })} />
     </SettingRow>
-    <SettingRow title="Quick presets" hint="Apply a curated palette with one click.">
+    <SettingRow title={t("Quick presets")} hint={t("Apply a curated palette with one click.")}>
       <div className="theme-presets">
         {themePresets.map((preset) => {
           const active = theme === "custom" && palette.background === preset.palette.background && palette.accent === preset.palette.accent;
@@ -1155,39 +1156,37 @@ function AppearanceSettings() {
               onClick={() => updateSettings({ theme: "custom", palette: preset.palette })}
             >
               <span className="theme-preset-swatch" style={{ background: preset.palette.background, borderColor: preset.palette.accent }} />
-              <span>{preset.name}</span>
+              <span>{t(preset.name)}</span>
             </button>
           );
         })}
       </div>
     </SettingRow>
-    {theme === "custom" && <SettingRow title="Custom colors">
+    {theme === "custom" && <SettingRow title={t("Custom colors")}>
       <div className="settings-inline">
-        <Select aria-label="Color scheme" value={palette.base} onValueChange={base => updateSettings({
+        <Select aria-label={t("Color scheme")} value={palette.base} onValueChange={base => updateSettings({
           palette: { ...palette, base: base as "dark" | "light" },
-        })} items={[{ value: "dark", label: "Dark controls" }, { value: "light", label: "Light controls" }]} />
-        {colorFields.map(([key, label]) => <label className="theme-color" key={key}>
-          <input type="color" value={palette[key]} onChange={e => updateSettings({ palette: { ...palette, [key]: e.target.value } })} />
-          {label}
-        </label>)}
+        })} items={[{ value: "dark", label: t("Dark controls") }, { value: "light", label: t("Light controls") }]} />
+        {colorFields.map(([key, label]) => <ThemeColor key={key} label={t(label)} value={palette[key]}
+          onChange={color => updateSettings({ palette: { ...palette, [key]: color } })}/> )}
       </div>
     </SettingRow>}
     <SettingRow title={t("settings.interfaceFont", undefined, locale)}>
       <Select aria-label={t("settings.interfaceFont", undefined, locale)} value={font} onValueChange={value => updateSettings({ font: value as ThemeFont })}
-        items={[{ value: "default", label: "Inter" }, { value: "vazirmatn", label: "Vazirmatn" },
-          { value: "system", label: "System" }, { value: "serif", label: "Serif" }, { value: "mono", label: "Monospace" }]} />
+        items={[{ value: "default", label: "Inter" }, { value: "vazirmatn", label: t("Vazirmatn") },
+          { value: "system", label: t("System") }, { value: "serif", label: t("Serif") }, { value: "mono", label: t("Monospace") }]} />
     </SettingRow>
     <SettingRow title={t("settings.fontScale", undefined, locale)} value={`${fontScale}px`}>
       <Slider min={12} max={20} aria-label={t("settings.fontScale", undefined, locale)} value={fontScale} onValueChange={value => updateSettings({ fontScale: value })} />
     </SettingRow>
-    <SettingRow title={t("settings.density", undefined, locale)} hint="Compact reduces vertical spacing between messages.">
+    <SettingRow title={t("settings.density", undefined, locale)} hint={t("Compact reduces vertical spacing between messages.")}>
       <Segmented aria-label={t("settings.density", undefined, locale)} items={[
-        { value: "cozy", label: "Cozy" }, { value: "compact", label: "Compact" },
+        { value: "cozy", label: t("Cozy") }, { value: "compact", label: t("Compact") },
       ]} value={messageDensity} onValueChange={v => updateSettings({ messageDensity: v as MessageDensity })} />
     </SettingRow>
     <ToggleRow
       title={t("settings.highContrast", undefined, locale)}
-      hint="Increases border and secondary text contrast for better legibility."
+      hint={t("Increases border and secondary text contrast for better legibility.")}
       checked={highContrast}
       onChange={value => updateSettings({ highContrast: value })}
     />
@@ -1197,15 +1196,15 @@ function AppearanceSettings() {
         <Slider min={0} max={50} aria-label={t("settings.avatarRoundness", undefined, locale)} value={avatarRadius} onValueChange={value => updateSettings({ avatarRadius: value })} />
       </div>
     </SettingRow>
-    <SettingRow title="Share or import a theme" hint="Copy your theme code, or paste a Tiscord theme code to apply it.">
-      <textarea className="ui-textarea theme-code" aria-label="Theme code" value={share} maxLength={2000}
+    <SettingRow title={t("Share or import a theme")} hint={t("Copy your theme code, or paste a Tiscord theme code to apply it.")}>
+      <textarea className="ui-textarea theme-code" aria-label={t("Theme code")} value={share} maxLength={2000}
         rows={3} onChange={e => setShare(e.target.value)} />
       <div className="settings-inline">
-        <Button size="sm" variant="secondary" onClick={exportTheme}>Copy theme code</Button>
+        <Button size="sm" variant="secondary" onClick={exportTheme}>{t("Copy theme code")}</Button>
         <Button size="sm" variant="secondary" disabled={!share.trim()} onClick={() => {
-          try { updateSettings(readTheme(share)); toast("Theme applied"); }
-          catch { toast("Paste a valid Tiscord theme code", "error"); }
-        }}>Apply theme code</Button>
+          try { updateSettings(readTheme(share)); toast(t("Theme applied")); }
+          catch { toast(t("Paste a valid Tiscord theme code"), "error"); }
+        }}>{t("Apply theme code")}</Button>
       </div>
     </SettingRow>
   </div>;
@@ -1217,13 +1216,13 @@ function WebAppSettings({ nodeId, userId }: { nodeId: string | null; userId: str
   const [installHelp, setInstallHelp] = useState(false);
   const canPush = supportsPush(nodeId);
   return <>
-    {!isInstalled() && <SettingRow title="Install Tiscord">
-      <Button size="sm" variant="secondary" onClick={() => installWebApp().then(shown => setInstallHelp(!shown))}>Install web app</Button>
-      {installHelp && <p className="set-hint">Open your browser menu and choose Install or Add to Home Screen. On iPhone and iPad, use Safari’s Share menu.</p>}
+    {!isInstalled() && <SettingRow title={t("Install Tiscord")}>
+      <Button size="sm" variant="secondary" onClick={() => installWebApp().then(shown => setInstallHelp(!shown))}>{t("Install web app")}</Button>
+      {installHelp && <p className="set-hint">{t("Open your browser menu and choose Install or Add to Home Screen. On iPhone and iPad, use Safari’s Share menu.")}</p>}
     </SettingRow>}
-    <ToggleRow title="Background push"
-      hint={canPush ? "Receive new-message and call alerts on this device when the app is closed."
-        : "Open this server over HTTPS in a supported browser. On iPhone and iPad, open Tiscord from the Home Screen first."}
+    <ToggleRow title={t("Background push")}
+      hint={canPush ? t("Receive new-message and call alerts on this device when the app is closed.")
+        : t("Open this server over HTTPS in a supported browser. On iPhone and iPad, open Tiscord from the Home Screen first.")}
       checked={enabled} disabled={!nodeId || !canPush || busy}
       onChange={value => {
         if (!nodeId) return;
@@ -1260,21 +1259,21 @@ function StartupSettings() {
   return <div className="set-section">
     <div className="set-toggle">
       <div>
-        <div className="set-title">Launch Tiscord at startup</div>
-        <div className="set-hint">Open Tiscord when you sign in to this computer.</div>
+        <div className="set-title">{t("Launch Tiscord at startup")}</div>
+        <div className="set-hint">{t("Open Tiscord when you sign in to this computer.")}</div>
       </div>
-      <Switch aria-label="Launch Tiscord at startup" checked={enabled ?? false} disabled={busy || enabled === null}
+      <Switch aria-label={t("Launch Tiscord at startup")} checked={enabled ?? false} disabled={busy || enabled === null}
         onCheckedChange={v => void sync(v)} />
     </div>
     <div className="set-toggle">
       <div>
-        <div className="set-title">Minimize to tray on startup</div>
-        <div className="set-hint">{enabled ? "Start in the background at sign-in. Opening Tiscord manually still shows the window." : "Enable launch at startup to use this option."}</div>
+        <div className="set-title">{t("Minimize to tray on startup")}</div>
+        <div className="set-hint">{enabled ? t("Start in the background at sign-in. Opening Tiscord manually still shows the window.") : t("Enable launch at startup to use this option.")}</div>
       </div>
-      <Switch aria-label="Minimize to tray on startup" checked={!!enabled && tray} disabled={busy || !enabled}
+      <Switch aria-label={t("Minimize to tray on startup")} checked={!!enabled && tray} disabled={busy || !enabled}
         onCheckedChange={v => void sync(undefined, v)} />
     </div>
-    {error && <p role="alert" className="err-msg">Could not access startup settings. <ActionButton className="link-btn" onClick={() => sync()}>Retry</ActionButton></p>}
+    {error && <p role="alert" className="err-msg">{t("Could not access startup settings.")} <ActionButton className="link-btn" onClick={() => sync()}>{t("Retry")}</ActionButton></p>}
   </div>;
 }
 
@@ -1336,17 +1335,17 @@ function CameraSettingsPanel({ cameras }: { cameras: { value: string; label: str
   return (
     <div style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
       <div className="set-grid-2">
-        <SettingRow title="Camera device">
+        <SettingRow title={t("Camera device")}>
           <Select
-            aria-label="Camera device"
+            aria-label={t("Camera device")}
             items={cameras}
             value={s.cameraDeviceId}
             onValueChange={(v) => updateSettings({ cameraDeviceId: v })}
           />
         </SettingRow>
-        <SettingRow title="Camera quality">
+        <SettingRow title={t("Camera quality")}>
           <Select
-            aria-label="Camera quality"
+            aria-label={t("Camera quality")}
             items={Object.entries(CAMERA_PRESETS).map(([value, p]) => ({ value, label: p.label }))}
             value={s.cameraQuality}
             onValueChange={(v) => updateSettings({ cameraQuality: v as CameraQuality })}
@@ -1354,26 +1353,26 @@ function CameraSettingsPanel({ cameras }: { cameras: { value: string; label: str
         </SettingRow>
       </div>
       <div className="set-grid-2" style={{ marginTop: 8 }}>
-        <SettingRow title="Background effect" hint="Applies identically in preview and live calls.">
+        <SettingRow title={t("Background effect")} hint={t("Applies identically in preview and live calls.")}>
           <Segmented
-            aria-label="Camera background effect"
+            aria-label={t("Camera background effect")}
             items={[
-              { value: "none", label: "Off" },
-              { value: "blur", label: "Blur" },
-              { value: "virtual", label: "Virtual" },
+              { value: "none", label: t("Off") },
+              { value: "blur", label: t("Blur") },
+              { value: "virtual", label: t("Virtual") },
             ]}
             value={s.cameraBackground}
             onValueChange={(v) => updateSettings({ cameraBackground: v as CameraBackgroundMode })}
           />
         </SettingRow>
         {s.cameraBackground === "virtual" && (
-          <SettingRow title="Virtual backdrop color">
+          <SettingRow title={t("Virtual backdrop color")}>
             <div style={{ display: "flex", gap: 6 }}>
               {["#1e293b", "#1e3a8a", "#312e81", "#064e3b", "#4c1d95"].map((color) => (
                 <button
                   key={color}
                   type="button"
-                  aria-label={`Backdrop ${color}`}
+                  aria-label={t("Backdrop {0}", { 0: color })}
                   onClick={() => updateSettings({ cameraBackgroundColor: color })}
                   style={{
                     width: 24,
@@ -1389,7 +1388,7 @@ function CameraSettingsPanel({ cameras }: { cameras: { value: string; label: str
           </SettingRow>
         )}
       </div>
-      <SettingRow title="Camera preview" hint="Tests your selected camera, quality, and background effect.">
+      <SettingRow title={t("Camera preview")} hint={t("Tests your selected camera, quality, and background effect.")}>
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           <div style={{ display: "flex", gap: 8 }}>
             <Button
@@ -1398,14 +1397,14 @@ function CameraSettingsPanel({ cameras }: { cameras: { value: string; label: str
               icon={<Camera size={14} />}
               onClick={() => (previewing ? stopPreview() : void startPreview())}
             >
-              {previewing ? "Stop preview" : "Test camera"}
+              {previewing ? t("Stop preview") : t("Test camera")}
             </Button>
           </div>
           {error && (
             <p role="alert" className="err-msg">
-              {error}{" "}
+              {t(error)}{" "}
               <ActionButton type="button" className="link-btn" onClick={() => startPreview()}>
-                Retry
+                {t("Retry")}
               </ActionButton>
             </p>
           )}
@@ -1471,19 +1470,19 @@ function SystemPermissionsPanel() {
   const openOs = (kind: "microphone" | "camera" | "screen" | "accessibility") => {
     const bridge = tauri();
     if (!bridge) {
-      toast("Open your browser site settings to manage permissions.");
+      toast(t("Open your browser site settings to manage permissions."));
       return;
     }
     void bridge.core.invoke("open_system_permission_settings", { kind }).catch((e) => {
-      toast((e as Error).message || "Could not open system settings", "error");
+      toast((e as Error).message || t("Could not open system settings"), "error");
     });
   };
 
   const rows: { kind: "microphone" | "camera" | "screen" | "accessibility"; label: string; state: string }[] = [
-    { kind: "microphone", label: "Microphone", state: mic },
-    { kind: "camera", label: "Camera", state: cam },
-    { kind: "screen", label: "Screen Recording", state: isDesktop ? "OS managed" : "prompt on share" },
-    { kind: "accessibility", label: "Accessibility (Global PTT / Remote)", state: isDesktop ? "OS managed" : "desktop only" },
+    { kind: "microphone", label: t("Microphone"), state: mic },
+    { kind: "camera", label: t("Camera"), state: cam },
+    { kind: "screen", label: t("Screen Recording"), state: isDesktop ? "OS managed" : t("prompt on share") },
+    { kind: "accessibility", label: t("Accessibility (Global PTT / Remote)"), state: isDesktop ? "OS managed" : t("desktop only") },
   ];
 
   const webrtc = getWebRtcDiagnostics();
@@ -1491,8 +1490,8 @@ function SystemPermissionsPanel() {
 
   return (
     <SettingRow
-      title="System permissions"
-      hint="Check media and accessibility permissions. Changes made in OS settings reflect automatically."
+      title={t("System permissions")}
+      hint={t("Check media and accessibility permissions. Changes made in OS settings reflect automatically.")}
     >
       <div className="pw-form" style={{ gap: "8px" }}>
         <div
@@ -1508,14 +1507,14 @@ function SystemPermissionsPanel() {
           }}
         >
           <div>
-            <div style={{ fontSize: "13px", fontWeight: 500 }}>WebRTC (Voice &amp; Video)</div>
+            <div style={{ fontSize: "13px", fontWeight: 500 }}>{t("WebRTC (Voice & Video)")}</div>
             <small style={{ color: webrtc.supported ? "var(--mut)" : "var(--bad, #f87171)" }}>
-              Status: {webrtc.supported ? "available" : "unavailable in this WebView"}
+              {t("Status:")} {webrtc.supported ? t("available") : t("unavailable in this WebView")}
             </small>
           </div>
           {!webrtc.supported && isDesktop && browserUrl && (
             <Button size="sm" variant="secondary" onClick={() => void openValidatedLink(browserUrl)}>
-              Open in Browser
+              {t("Open in Browser")}
             </Button>
           )}
         </div>
@@ -1536,11 +1535,11 @@ function SystemPermissionsPanel() {
             <div>
               <div style={{ fontSize: "13px", fontWeight: 500 }}>{r.label}</div>
               <small style={{ color: r.state === "denied" ? "var(--bad, #f87171)" : "var(--mut)" }}>
-                Status: {r.state}
+                {t("Status:")} {t(r.state)}
               </small>
             </div>
             <Button size="sm" variant="secondary" onClick={() => openOs(r.kind)}>
-              Open settings
+              {t("Open settings")}
             </Button>
           </div>
         ))}
@@ -1587,7 +1586,7 @@ function PasswordSettings({ onLogout }: { onLogout: () => void }) {
         return;
       }
       setSessions((prev) => prev.filter((item) => item.id !== s.id));
-      toast("Session revoked");
+      toast(t("Session revoked"));
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -1614,7 +1613,7 @@ function PasswordSettings({ onLogout }: { onLogout: () => void }) {
         setCurrent("");
         setNext("");
         setConfirm("");
-        toast("Password updated. Other sessions signed out.");
+        toast(t("Password updated. Other sessions signed out."));
       }
     } catch (e) {
       toast((e as Error).message, "error");
@@ -1622,31 +1621,31 @@ function PasswordSettings({ onLogout }: { onLogout: () => void }) {
   }
 
   return <div className="set-section">
-    <SettingRow title="Change password" hint="Use at least 8 characters. This changes your password on this server.">
+    <SettingRow title={t("Change password")} hint={t("Use at least 8 characters. This changes your password on this server.")}>
       <form className="pw-form" onSubmit={e => { e.preventDefault(); void save(false); }}>
-        <Input type="password" aria-label="Current password" placeholder="Current password" value={current} onValueChange={setCurrent} autoComplete="current-password" />
-        <Input type="password" aria-label="New password" placeholder="New password" value={next} onValueChange={setNext} autoComplete="new-password" />
-        <Input type="password" aria-label="Confirm new password" placeholder="Confirm new password" value={confirm} onValueChange={setConfirm} autoComplete="new-password" />
-        {confirm && next !== confirm && <small className="err-msg">Passwords do not match</small>}
-        <Button type="submit" variant="primary" loading={savingAction === "password"} disabled={busy || !current || next.length < 8 || next !== confirm}>Update password</Button>
+        <Input type="password" aria-label={t("Current password")} placeholder={t("Current password")} value={current} onValueChange={setCurrent} autoComplete="current-password" />
+        <Input type="password" aria-label={t("New password")} placeholder={t("New password")} value={next} onValueChange={setNext} autoComplete="new-password" />
+        <Input type="password" aria-label={t("Confirm new password")} placeholder={t("Confirm new password")} value={confirm} onValueChange={setConfirm} autoComplete="new-password" />
+        {confirm && next !== confirm && <small className="err-msg">{t("Passwords do not match")}</small>}
+        <Button type="submit" variant="primary" loading={savingAction === "password"} disabled={busy || !current || next.length < 8 || next !== confirm}>{t("Update password")}</Button>
       </form>
     </SettingRow>
-    <SettingRow title="Password recovery" hint="Create a single-use code for Forgot password. It lasts one year and replaces your previous code. Key-only accounts use their encrypted backup instead.">
+    <SettingRow title={t("Password recovery")} hint={t("Create a single-use code for Forgot password. It lasts one year and replaces your previous code. Key-only accounts use their encrypted backup instead.")}>
       {code ? <div className="pw-form">
-        <p role="status">Save this code in a password manager. It is shown only once.</p>
+        <p role="status">{t("Save this code in a password manager. It is shown only once.")}</p>
         <code style={{ userSelect: "all", overflowWrap: "anywhere" }}>{code}</code>
-        <Button variant="secondary" onClick={() => setCode("")}>I saved my code</Button>
+        <Button variant="secondary" onClick={() => setCode("")}>{t("I saved my code")}</Button>
       </div> : <form className="pw-form" onSubmit={e => { e.preventDefault(); void save(true); }}>
-        <Input type="password" aria-label="Verify password for recovery" placeholder="Current password" value={verify} onValueChange={setVerify} autoComplete="current-password" />
-        <Button type="submit" variant="secondary" loading={savingAction === "recovery"} disabled={busy || !verify}>Generate recovery code</Button>
+        <Input type="password" aria-label={t("Verify password for recovery")} placeholder={t("Current password")} value={verify} onValueChange={setVerify} autoComplete="current-password" />
+        <Button type="submit" variant="secondary" loading={savingAction === "recovery"} disabled={busy || !verify}>{t("Generate recovery code")}</Button>
       </form>}
     </SettingRow>
-    <SettingRow title="Active sessions" hint="Signed-in devices on this server. Revoking a session immediately invalidates its token.">
+    <SettingRow title={t("Active sessions")} hint={t("Signed-in devices on this server. Revoking a session immediately invalidates its token.")}>
       <div className="pw-form" style={{ gap: "8px" }}>
         {sessionsLoading && sessions.length === 0 ? (
-          <span role="status" aria-label="Loading sessions"><Spinner /></span>
+          <span role="status" aria-label={t("Loading sessions")}><Spinner /></span>
         ) : sessions.length === 0 ? (
-          <small style={{ color: "var(--mut)" }}>No tracked sessions found.</small>
+          <small style={{ color: "var(--mut)" }}>{t("No tracked sessions found.")}</small>
         ) : (
           sessions.map((s) => (
             <div
@@ -1664,10 +1663,10 @@ function PasswordSettings({ onLogout }: { onLogout: () => void }) {
             >
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: "13px", fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  {s.user_agent || "Unknown device"} {s.is_current ? "(This device)" : ""}
+                  {s.user_agent || t("Unknown device")} {s.is_current ? t("(This device)") : ""}
                 </div>
                 <small style={{ color: "var(--mut)" }}>
-                  ID: {s.id.slice(0, 8)} · Active {new Date(s.last_seen_at * 1000).toLocaleDateString()}
+                  {t("ID:")} {s.id.slice(0, 8)} {t("· Active")} {new Date(s.last_seen_at * 1000).toLocaleDateString(formatLocale())}
                 </small>
               </div>
               <Button
@@ -1676,7 +1675,7 @@ function PasswordSettings({ onLogout }: { onLogout: () => void }) {
                 disabled={revokingId === s.id}
                 onClick={() => revokeSession(s)}
               >
-                {s.is_current ? "Log out" : "Revoke"}
+                {s.is_current ? t("Log out") : t("Revoke")}
               </Button>
             </div>
           ))
@@ -1684,4 +1683,31 @@ function PasswordSettings({ onLogout }: { onLogout: () => void }) {
       </div>
     </SettingRow>
   </div>;
+}
+
+function ThemeColor({ label, value, onChange }: { label: string; value: string; onChange: (color: string) => void }) {
+  const [draft, setDraft] = useState<string>();
+  const valid = !!draft && /^#[0-9a-f]{6}$/i.test(draft);
+  const color = valid ? draft : value;
+  return <>
+    <Button size="sm" onClick={() => setDraft(value)} icon={<span className="theme-chip" style={{ backgroundColor: value }}/>}>{label}</Button>
+    <Modal open={draft !== undefined} title={label} size="sm" onClose={() => setDraft(undefined)}>
+      <div className="modal-stack">
+        <div className="theme-sample" style={{ backgroundColor: color }}/>
+        <Input aria-label={t("Color code")} dir="ltr" maxLength={7} value={draft ?? value} onValueChange={setDraft}/>
+        {["Red", "Green", "Blue"].map((channel, i) => {
+          const start = 1 + 2 * i;
+          const part = parseInt(color.slice(start, start + 2), 16);
+          return <SettingRow key={channel} title={t(channel)} value={String(part)}>
+            <Slider aria-label={t(channel)} max={255} value={part} onValueChange={n =>
+              setDraft(color.slice(0, start) + n.toString(16).padStart(2, "0") + color.slice(start + 2))}/>
+          </SettingRow>;
+        })}
+        <div className="ui-dialog-actions">
+          <Button onClick={() => setDraft(undefined)}>{t("Cancel")}</Button>
+          <Button variant="primary" disabled={!valid} onClick={() => { onChange(color); setDraft(undefined); }}>{t("Save")}</Button>
+        </div>
+      </div>
+    </Modal>
+  </>;
 }

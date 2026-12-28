@@ -1,3 +1,4 @@
+import { t as localize } from "../lib/i18n";
 import { AlertCircle, CheckCircle2, X } from "lucide-react";
 
 import { dismiss, useToasts } from "../lib/toast";
@@ -10,7 +11,7 @@ export function Toasts() {
       {toasts.map((t) => (
         <div key={t.id} className={"toast " + t.kind}>
           {t.kind === "error" ? <AlertCircle size={16} strokeWidth={2} /> : <CheckCircle2 size={16} strokeWidth={2} />}
-          <span>{t.text}</span>
+          <span>{localize(t.text)}</span>
           {t.action && (
             <button
               type="button"
@@ -20,10 +21,10 @@ export function Toasts() {
                 dismiss(t.id);
               }}
             >
-              {t.action.label}
+              {localize(t.action.label)}
             </button>
           )}
-          <button type="button" className="toast-x" aria-label="Dismiss" onClick={() => dismiss(t.id)}>
+          <button type="button" className="toast-x" aria-label={localize("Dismiss")} onClick={() => dismiss(t.id)}>
             <X size={14} strokeWidth={2} />
           </button>
         </div>

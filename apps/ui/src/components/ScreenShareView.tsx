@@ -1,3 +1,4 @@
+import { t as localize } from "../lib/i18n";
 import { ExternalLink, Maximize, Minimize, PictureInPicture2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { TrackEvent, type Track } from "livekit-client";
@@ -93,10 +94,10 @@ export function ScreenShareView({ track, children }: { track: Track | MediaStrea
     try {
       const ok = await streamWatch.togglePiP(video);
       if (!ok && !streamWatch.isPiPActive() && (!video?.requestPictureInPicture || document.pictureInPictureEnabled === false)) {
-        toast("Picture-in-Picture is not supported in this browser", "error");
+        toast(localize("Picture-in-Picture is not supported in this browser"), "error");
       }
     } catch {
-      toast("Could not enter Picture-in-Picture", "error");
+      toast(localize("Could not enter Picture-in-Picture"), "error");
     }
   }
 
@@ -107,30 +108,30 @@ export function ScreenShareView({ track, children }: { track: Track | MediaStrea
     }
     const video = player.current?.querySelector("video") ?? null;
     const src = video?.srcObject instanceof MediaStream ? video.srcObject : null;
-    if (!streamWatch.openPopout("Tiscord Stream", src)) {
-      toast("Popout window was blocked by the browser", "error");
+    if (!streamWatch.openPopout(localize("Tiscord Stream"), src)) {
+      toast(localize("Popout window was blocked by the browser"), "error");
     }
   }
 
-  const label = expanded ? "Exit fullscreen" : "Fullscreen screen share";
+  const label = expanded ? localize("Exit fullscreen") : localize("Fullscreen screen share");
   return (
     <div ref={player} className={"share-player" + (expanded ? " expanded" : "") + (expanded && idle ? " idle" : "")}
       onPointerMove={expanded ? reveal : undefined} onPointerDown={expanded ? reveal : undefined}
       onFocus={expanded ? reveal : undefined}
       onDoubleClick={e => { if (e.target instanceof HTMLVideoElement) void toggle(); }}>
       <TrackView track={track} className="stage-video" />
-      {paused && <div className="stage-paused remote-pause">Screen sharing paused</div>}
+      {paused && <div className="stage-paused remote-pause">{localize("Screen sharing paused")}</div>}
       {children}
-      <div style={{ position: "absolute", right: 12, bottom: 12, display: "flex", gap: 6, zIndex: 4 }}>
-        <button type="button" className="share-fullscreen" style={{ position: "static" }} title="Picture-in-Picture" aria-label="Picture-in-Picture"
+      <div style={{ position: "absolute", insetInlineEnd: 12, bottom: 12, display: "flex", gap: 6, zIndex: 4 }}>
+        <button type="button" className="share-fullscreen" style={{ position: "static" }} data-tooltip={localize("Picture-in-Picture")} aria-label={localize("Picture-in-Picture")}
           onClick={() => void togglePiP()}>
           <PictureInPicture2 size={18} />
         </button>
-        <button type="button" className="share-fullscreen" style={{ position: "static" }} title="Popout stream window" aria-label="Popout stream window"
+        <button type="button" className="share-fullscreen" style={{ position: "static" }} data-tooltip={localize("Popout stream window")} aria-label={localize("Popout stream window")}
           onClick={togglePopout}>
           <ExternalLink size={18} />
         </button>
-        <button type="button" className="share-fullscreen" style={{ position: "static" }} title={label} aria-label={label}
+        <button type="button" className="share-fullscreen" style={{ position: "static" }} data-tooltip={label} aria-label={label}
           aria-pressed={expanded} onClick={() => void toggle()}>
           {expanded ? <Minimize size={18} /> : <Maximize size={18} />}
         </button>

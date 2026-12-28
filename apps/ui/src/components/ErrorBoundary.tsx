@@ -1,3 +1,4 @@
+import { t as localize } from "../lib/i18n";
 import { Component, type ErrorInfo, type ReactNode } from "react";
 
 export interface ErrorBoundaryProps {
@@ -22,7 +23,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   static getDerivedStateFromError(error: unknown): Partial<ErrorBoundaryState> {
     return {
-      error: error instanceof Error ? error : new Error(String(error ?? "Unknown rendering error")),
+      error: error instanceof Error ? error : new Error(String(error ?? localize("Unknown rendering error"))),
     };
   }
 
@@ -31,7 +32,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     if (typeof window !== "undefined") {
       const bridge = (window as { __TAURI__?: { core?: { invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> } } }).__TAURI__;
       if (bridge?.core?.invoke) {
-        const msg = error instanceof Error ? `${error.name}: ${error.message}` : String(error ?? "Unknown error");
+        const msg = error instanceof Error ? `${error.name}: ${error.message}` : String(error ?? localize("Unknown error"));
         void bridge.core.invoke("diagnostics_log", { level: "ERROR", message: `[ErrorBoundary] ${msg}` }).catch(() => {});
       }
     }
@@ -54,10 +55,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       return <div key={retryCount} style={{ display: "contents" }}>{this.props.children}</div>;
     }
 
-    const title = this.props.title ?? "Something went wrong";
+    const title = this.props.title ?? localize("Something went wrong");
     const description =
       this.props.description ??
-      "This view ran into an unexpected error. Your session is still intact — you can try rendering it again.";
+      localize("This view ran into an unexpected error. Your session is still intact — you can try rendering it again.");
 
     return (
       <div
@@ -120,7 +121,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             className="ui-btn ui-btn-primary"
             onClick={this.handleRetry}
           >
-            Try again
+            {localize("Try again")}
           </button>
           {this.props.showReload && (
             <button
@@ -128,7 +129,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
               className="ui-btn ui-btn-secondary"
               onClick={() => window.location.reload()}
             >
-              Reload app
+              {localize("Reload app")}
             </button>
           )}
         </div>

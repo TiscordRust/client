@@ -1,3 +1,4 @@
+import { t as localize } from "../lib/i18n";
 import { Download, X } from "lucide-react";
 import { useEffect } from "react";
 
@@ -23,7 +24,7 @@ export function UpdateBanner() {
       aria-live="polite"
       style={{
         position: "fixed",
-        right: 16,
+        insetInlineEnd: 16,
         bottom: 16,
         zIndex: 900,
         width: 320,
@@ -42,14 +43,14 @@ export function UpdateBanner() {
           <Download size={15} />
           <span>
             {u.status === "downloading"
-              ? `Downloading v${u.available?.version ?? ""}…`
-              : `Tiscord v${u.available?.version ?? ""} is available`}
+              ? localize("Downloading v{0}…", { 0: u.available?.version ?? "" })
+              : localize("Tiscord v{0} is available", { 0: u.available?.version ?? "" })}
           </span>
         </div>
         {u.status !== "downloading" && (
           <button
             type="button"
-            aria-label="Dismiss update notification"
+            aria-label={localize("Dismiss update notification")}
             onClick={() => desktopUpdater.dismiss()}
             style={{
               background: "transparent",
@@ -67,18 +68,18 @@ export function UpdateBanner() {
 
       {u.status === "downloading" ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-          <Progress aria-label="Update download progress" value={pct ?? 0} max={100} />
+          <Progress aria-label={localize("Update download progress")} value={pct ?? 0} max={100} />
           <div style={{ fontSize: 11, color: "var(--text-muted, #9aa0ae)" }}>
-            {pct !== null ? `${pct}% — installing automatically when ready…` : "Downloading signed update…"}
+            {pct !== null ? localize("{0}% — installing automatically when ready…", { 0: pct }) : localize("Downloading signed update…")}
           </div>
         </div>
       ) : (
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           <span style={{ fontSize: 12, color: "var(--text-muted, #9aa0ae)" }}>
-            Current: v{u.available?.current_version ?? u.currentVersion ?? "?"}
+            {localize("Current: v")}{u.available?.current_version ?? u.currentVersion ?? "?"}
           </span>
           <Button size="sm" variant="primary" onClick={() => desktopUpdater.install()}>
-            Update &amp; Restart
+            {localize("Update & Restart")}
           </Button>
         </div>
       )}

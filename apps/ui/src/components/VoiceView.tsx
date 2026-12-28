@@ -1,3 +1,4 @@
+import { t as uiText } from "../lib/i18n";
 import {
   Maximize2,
   Minimize2,
@@ -91,7 +92,7 @@ function PeerTile({
   function openMenu(e: React.MouseEvent) {
     const items: CtxItem[] = [{ kind: "header", label: peer.name }];
     items.push({
-      label: "View Profile",
+      label: uiText("View Profile"),
       icon: <UserIcon size={14} strokeWidth={1.8} />,
       onSelect: () => onOpenProfile(peer.identity, peer.name, { x: e.clientX, y: e.clientY }),
     });
@@ -99,27 +100,27 @@ function PeerTile({
       items.push(
         "separator",
         {
-          label: localMuted ? "Unmute for Me" : "Mute for Me (Local)",
+          label: localMuted ? uiText("Unmute for Me") : uiText("Mute for Me (Local)"),
           icon: localMuted ? <Volume2 size={14} strokeWidth={1.8} /> : <VolumeX size={14} strokeWidth={1.8} />,
           onSelect: () => voice.setUserMuted(peer.identity, !localMuted),
         },
         {
-          label: `Volume: 50%${vol === 50 && !localMuted ? " ✓" : ""}`,
+          label: uiText("Volume: 50%{0}", { 0: vol === 50 && !localMuted ? " ✓" : "" }),
           icon: <Volume2 size={14} strokeWidth={1.8} />,
           onSelect: () => { voice.setUserMuted(peer.identity, false); voice.setUserVolume(peer.identity, 50); },
         },
         {
-          label: `Volume: 100%${vol === 100 && !localMuted ? " ✓" : ""}`,
+          label: uiText("Volume: 100%{0}", { 0: vol === 100 && !localMuted ? " ✓" : "" }),
           icon: <Volume2 size={14} strokeWidth={1.8} />,
           onSelect: () => { voice.setUserMuted(peer.identity, false); voice.setUserVolume(peer.identity, 100); },
         },
         {
-          label: `Volume: 150%${vol === 150 && !localMuted ? " ✓" : ""}`,
+          label: uiText("Volume: 150%{0}", { 0: vol === 150 && !localMuted ? " ✓" : "" }),
           icon: <Volume2 size={14} strokeWidth={1.8} />,
           onSelect: () => { voice.setUserMuted(peer.identity, false); voice.setUserVolume(peer.identity, 150); },
         },
         {
-          label: `Volume: 200% (Boost)${vol === 200 && !localMuted ? " ✓" : ""}`,
+          label: uiText("Volume: 200% (Boost){0}", { 0: vol === 200 && !localMuted ? " ✓" : "" }),
           icon: <Volume2 size={14} strokeWidth={1.8} />,
           onSelect: () => { voice.setUserMuted(peer.identity, false); voice.setUserVolume(peer.identity, 200); },
         },
@@ -128,7 +129,7 @@ function PeerTile({
         items.push("separator");
         if (canMute) {
           items.push({
-            label: serverMuted ? "Remove Server Mute" : "Server Mute",
+            label: serverMuted ? uiText("Remove Server Mute") : uiText("Server Mute"),
             icon: <MicOff size={14} strokeWidth={1.8} />,
             destructive: !serverMuted,
             onSelect: () => onModerate(peer.identity, { server_muted: !serverMuted }),
@@ -136,7 +137,7 @@ function PeerTile({
         }
         if (canDeafen) {
           items.push({
-            label: serverDeafened ? "Remove Server Deafen" : "Server Deafen",
+            label: serverDeafened ? uiText("Remove Server Deafen") : uiText("Server Deafen"),
             icon: <HeadphoneOff size={14} strokeWidth={1.8} />,
             destructive: !serverDeafened,
             onSelect: () => onModerate(peer.identity, { server_deafened: !serverDeafened }),
@@ -145,13 +146,13 @@ function PeerTile({
         if (canMove) {
           for (const ch of otherVoice) {
             items.push({
-              label: `Move to ${ch.name}`,
+              label: uiText("Move to {0}", { 0: ch.name }),
               icon: <ArrowRightLeft size={14} strokeWidth={1.8} />,
               onSelect: () => onModerate(peer.identity, { move_channel_id: ch.id }),
             });
           }
           items.push({
-            label: "Disconnect from Voice",
+            label: uiText("Disconnect from Voice"),
             icon: <PhoneOff size={14} strokeWidth={1.8} />,
             destructive: true,
             onSelect: () => onModerate(peer.identity, { disconnect: true }),
@@ -183,7 +184,7 @@ function PeerTile({
         >
           <img
             src={thumbnail}
-            alt={`${peer.name}'s stream preview`}
+            alt={uiText("{0}'s stream preview", { 0: peer.name })}
             style={{ width: "100%", height: "100%", objectFit: "cover", opacity: 0.85 }}
           />
           {!peer.isLocal && (
@@ -193,7 +194,7 @@ function PeerTile({
               style={{ position: "absolute" }}
               onClick={() => voice.watch(peer.identity)}
             >
-              Watch Stream
+              {uiText("Watch Stream")}
             </Button>
           )}
         </div>
@@ -207,51 +208,51 @@ function PeerTile({
         />
       )}
       <button type="button" className="v-expand" aria-pressed={enlarged}
-        aria-label={(enlarged ? "Restore grid for " : "Enlarge ") + peer.name} onClick={onExpand}>
+        aria-label={(enlarged ? uiText("Restore grid for ") : uiText("Enlarge ")) + peer.name} onClick={onExpand}>
         {enlarged ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
       </button>
       <div className="v-tile-footer">
         <div className="v-tile-name">
           {priority && (
-            <span className="v-badge-prio" title="Priority Speaker">
+            <span className="v-badge-prio" data-tooltip={uiText("Priority Speaker")}>
               <Star size={12} strokeWidth={2} fill="currentColor" />
             </span>
           )}
           {serverMuted ? (
-            <span className="v-flag danger" title="Server Muted"><MicOff size={13} strokeWidth={2} /></span>
+            <span className="v-flag danger" data-tooltip={uiText("Server Muted")}><MicOff size={13} strokeWidth={2} /></span>
           ) : peer.micMuted ? (
-            <span className="v-flag" title="Muted"><MicOff size={13} strokeWidth={2} /></span>
+            <span className="v-flag" data-tooltip={uiText("Muted")}><MicOff size={13} strokeWidth={2} /></span>
           ) : null}
           {serverDeafened ? (
-            <span className="v-flag danger" title="Server Deafened"><HeadphoneOff size={13} strokeWidth={2} /></span>
+            <span className="v-flag danger" data-tooltip={uiText("Server Deafened")}><HeadphoneOff size={13} strokeWidth={2} /></span>
           ) : selfDeafened ? (
-            <span className="v-flag" title="Deafened"><HeadphoneOff size={13} strokeWidth={2} /></span>
+            <span className="v-flag" data-tooltip={uiText("Deafened")}><HeadphoneOff size={13} strokeWidth={2} /></span>
           ) : null}
           <span className="nav-label">{member?.nickname || peer.name}</span>
-          {peer.cameraOn && <Video size={14} aria-label="Camera on" />}
+          {peer.cameraOn && <Video size={14} aria-label={uiText("Camera on")} />}
           {peer.sharing && <LiveBadge name={peer.name} watching={peer.watching}
             target={{ nodeId: v.nodeId, channelId: currentChannelId, userId: peer.identity, encrypted: v.e2eeActive }}
             onWatch={peer.isLocal ? undefined : enabled => voice.watch(enabled ? peer.identity : null)} />}
           {peer.sharing && peer.viewers.length > 0 && (
             <span
               className="stream-viewers-chip"
-              title={`Watching: ${peer.viewers.map((w) => w.name).join(", ")}`}
-              aria-label={`${peer.viewers.length} watching: ${peer.viewers.map((w) => w.name).join(", ")}`}
+              data-tooltip={uiText("Watching: {0}", { 0: peer.viewers.map((w) => w.name).join(", ") })}
+              aria-label={uiText("{0} watching: {1}", { 0: peer.viewers.length, 1: peer.viewers.map((w) => w.name).join(", ") })}
             >
               <Eye size={12} strokeWidth={2} />
               <span>{peer.viewers.length}</span>
             </span>
           )}
-          {peer.isLocal && <span className="you-tag">You</span>}
-          {!peer.isLocal && localMuted && <span className="v-flag danger" title="Muted for you"><VolumeX size={13} strokeWidth={2} /></span>}
+          {peer.isLocal && <span className="you-tag">{uiText("You")}</span>}
+          {!peer.isLocal && localMuted && <span className="v-flag danger" data-tooltip={uiText("Muted for you")}><VolumeX size={13} strokeWidth={2} /></span>}
         </div>
         {!peer.isLocal && (
           <div className="v-tile-vol">
             <button
               type="button"
               className={"v-mute-btn" + (localMuted ? " on" : "")}
-              title={localMuted ? "Unmute for me" : "Mute for me (local)"}
-              aria-label={localMuted ? `Unmute ${peer.name} for me` : `Mute ${peer.name} for me`}
+              data-tooltip={localMuted ? uiText("Unmute for me") : uiText("Mute for me (local)")}
+              aria-label={localMuted ? uiText("Unmute {0} for me", { 0: peer.name }) : uiText("Mute {0} for me", { 0: peer.name })}
               onClick={() => voice.setUserMuted(peer.identity, !localMuted)}
             >
               {localMuted ? <VolumeX size={14} strokeWidth={1.8} /> : <Volume2 size={14} strokeWidth={1.8} />}
@@ -278,8 +279,8 @@ export function StreamViewersBadge({ viewers }: { viewers: { identity: string; n
   }, [open]);
 
   const title = viewers.length
-    ? `Watching (${viewers.length}): ${viewers.map((v) => v.name).join(", ")}`
-    : "No viewers yet";
+    ? uiText("Watching ({0}): {1}", { 0: viewers.length, 1: viewers.map((v) => v.name).join(", ") })
+    : uiText("No viewers yet");
 
   return (
     <div
@@ -291,7 +292,7 @@ export function StreamViewersBadge({ viewers }: { viewers: { identity: string; n
       <button
         type="button"
         className={"stream-viewers-btn" + (viewers.length ? " has-viewers" : "")}
-        title={title}
+        data-tooltip={title}
         aria-label={title}
         aria-expanded={open}
         onClick={(e) => {
@@ -305,7 +306,7 @@ export function StreamViewersBadge({ viewers }: { viewers: { identity: string; n
       {open && (
         <div className="stream-viewers-pop" role="tooltip">
           <div className="stream-viewers-head">
-            Watching ({viewers.length})
+            {uiText("Watching (")}{viewers.length})
           </div>
           {viewers.length ? (
             <ul className="stream-viewers-list">
@@ -314,7 +315,7 @@ export function StreamViewersBadge({ viewers }: { viewers: { identity: string; n
               ))}
             </ul>
           ) : (
-            <div className="stream-viewers-empty">Nobody is watching yet.</div>
+            <div className="stream-viewers-empty">{uiText("Nobody is watching yet.")}</div>
           )}
         </div>
       )}
@@ -428,16 +429,16 @@ export function VoiceView({
     <section className="voice-view">
       <header className="view-head">
         <div className="head-title">
-          <button type="button" className="ico-btn mobile-only" aria-label="Menu" onClick={onOpenMenu}>
+          <button type="button" className="ico-btn mobile-only" aria-label={uiText("Menu")} onClick={onOpenMenu}>
             <Menu size={18} />
           </button>
           <Volume2 size={18} strokeWidth={1.8} />
           <h2>{v.channel.name}</h2>
-          {v.region && <span className="region-badge">{v.region}{v.audioOnly && " · Audio only"}</span>}
+          {v.region && <span className="region-badge">{v.region}{v.audioOnly && uiText(" · Audio only")}</span>}
           <span className="head-meta">
             {v.status === "connecting"
               ? <Spinner size={15} />
-              : `${v.peers.length}${v.channel.user_limit ? ` / ${v.channel.user_limit}` : ""} connected · ${bitrateKbps} kbps`}
+              : uiText("{0}{1} connected · {2} kbps", { 0: v.peers.length, 1: v.channel.user_limit ? ` / ${v.channel.user_limit}` : "", 2: bitrateKbps })}
           </span>
           {editingStatus ? (
             <form
@@ -451,15 +452,15 @@ export function VoiceView({
                     setEditingStatus(false);
                   })
                   .catch((err) => {
-                    toast(err instanceof Error ? err.message : "Could not update voice status", "error");
+                    toast(err instanceof Error ? err.message : uiText("Could not update voice status"), "error");
                   });
               }}
             >
               <input
-                aria-label="Voice channel status"
+                aria-label={uiText("Voice channel status")}
                 value={statusDraft}
                 maxLength={120}
-                placeholder="Set voice status…"
+                placeholder={uiText("Set voice status…")}
                 onChange={(e) => setStatusDraft(e.target.value)}
                 style={{
                   fontSize: 12,
@@ -470,8 +471,8 @@ export function VoiceView({
                   color: "var(--txt)",
                 }}
               />
-              <Button type="submit" size="sm" variant="primary">Save</Button>
-              <Button type="button" size="sm" variant="ghost" onClick={() => setEditingStatus(false)}>Cancel</Button>
+              <Button type="submit" size="sm" variant="primary">{uiText("Save")}</Button>
+              <Button type="button" size="sm" variant="ghost" onClick={() => setEditingStatus(false)}>{uiText("Cancel")}</Button>
             </form>
           ) : (hasPerm(myPerms, PERM.VOICE_CONNECT) || hasPerm(myPerms, PERM.MANAGE_CHANNELS)) ? (
             <button
@@ -483,7 +484,7 @@ export function VoiceView({
                 setEditingStatus(true);
               }}
             >
-              {channelStatus?.status ? `• ${channelStatus.status}` : "+ Set status"}
+              {channelStatus?.status ? `• ${channelStatus.status}` : uiText("+ Set status")}
             </button>
           ) : channelStatus?.status ? (
             <span style={{ fontSize: 12, marginInlineStart: 8, color: "var(--mut)" }}>
@@ -495,8 +496,8 @@ export function VoiceView({
           {!chatOpen && securityButton}
           {onInvite && (
             <Button size="sm" variant="ghost" icon={<UserPlus size={16} />} onClick={onInvite}
-              title="Invite friends to voice" aria-label="Invite friends to voice">
-              Invite
+              data-tooltip={uiText("Invite friends to voice")} aria-label={uiText("Invite friends to voice")}>
+              {uiText("Invite")}
             </Button>
           )}
           {(v.serverMuted || v.serverDeafened || !v.canSpeak) && (
@@ -504,10 +505,10 @@ export function VoiceView({
               <ShieldAlert size={14} strokeWidth={2} />
               <span>
                 {v.serverDeafened
-                  ? "Server Deafened"
+                  ? uiText("Server Deafened")
                   : v.serverMuted
-                    ? "Server Muted"
-                    : "Listen-only"}
+                    ? uiText("Server Muted")
+                    : uiText("Listen-only")}
               </span>
             </div>
           )}
@@ -515,40 +516,40 @@ export function VoiceView({
             size="sm"
             variant={v.whispering ? "danger" : "ghost"}
             icon={<Radio size={14} strokeWidth={1.8} />}
-            aria-label={v.whispering ? "Stop Whisper" : "Whisper"}
-            title="TeamSpeak Whisper Lists"
+            aria-label={v.whispering ? uiText("Stop Whisper") : uiText("Whisper")}
+            data-tooltip={uiText("TeamSpeak Whisper Lists")}
             onClick={() => (v.whispering ? void voice.stopWhisper() : onOpenWhisper())}
           >
-            {v.whispering ? "Stop Whisper" : "Whisper"}
+            {v.whispering ? uiText("Stop Whisper") : uiText("Whisper")}
           </Button>
           <Button
             size="sm"
             variant="ghost"
             icon={<AudioLines size={14} strokeWidth={1.8} />}
-            aria-label="Soundboard"
-            title="Server Soundboard"
+            aria-label={uiText("Soundboard")}
+            data-tooltip={uiText("Server Soundboard")}
             onClick={onOpenSoundboard}
           >
-            Soundboard
+            {uiText("Soundboard")}
           </Button>
           {onOpenMusic && (
             <Button
               size="sm"
               variant="secondary"
               icon={<Music size={14} strokeWidth={1.8} />}
-              aria-label="Music Player"
-              title="Open Interactive Music Player Bot UI"
+              aria-label={uiText("Music Player")}
+              data-tooltip={uiText("Open Interactive Music Player Bot UI")}
               onClick={onOpenMusic}
             >
-              Music
+              {uiText("Music")}
             </Button>
           )}
           <Button
             size="sm"
             loading={v.shareBusy || pickingStream}
             variant={v.sharing ? "primary" : "secondary"}
-            title={v.sharing ? "Stream settings" : "Stream"}
-            aria-label={v.sharing ? "Stream settings" : "Stream"}
+            data-tooltip={v.sharing ? uiText("Stream settings") : uiText("Stream")}
+            aria-label={v.sharing ? uiText("Stream settings") : uiText("Stream")}
             aria-expanded={v.sharing ? !!streamMenuAnchor : undefined}
             icon={<Monitor size={14} strokeWidth={1.8} />}
             disabled={v.status !== "connected" || v.audioOnly || (!v.sharing && !v.canSpeak)}
@@ -557,7 +558,7 @@ export function VoiceView({
               else onOpenStreamPicker();
             }}
           >
-            {voice.sharePaused ? "Paused" : v.sharing ? "Streaming" : "Stream"}
+            {voice.sharePaused ? uiText("Paused") : v.sharing ? uiText("Streaming") : uiText("Stream")}
           </Button>
           {v.sharing && streamMenuAnchor && (
             <StreamControlsPopover
@@ -577,11 +578,11 @@ export function VoiceView({
               size="sm"
               variant={chatOpen ? "primary" : "ghost"}
               icon={<MessageSquare size={14} strokeWidth={1.8} />}
-              title={chatOpen ? "Hide Voice Text Chat" : "Open Voice Text Chat"}
-              aria-label={chatOpen ? "Hide Voice Text Chat" : "Open Voice Text Chat"}
+              data-tooltip={chatOpen ? uiText("Hide Voice Text Chat") : uiText("Open Voice Text Chat")}
+              aria-label={chatOpen ? uiText("Hide Voice Text Chat") : uiText("Open Voice Text Chat")}
               onClick={onToggleChat}
             >
-              Chat{!chatOpen && chatUnread > 0 ? ` (${chatUnread > 99 ? "99+" : chatUnread})` : ""}
+              {uiText("Chat")}{!chatOpen && chatUnread > 0 ? ` (${chatUnread > 99 ? "99+" : chatUnread})` : ""}
             </Button>
           )}
         </div>
@@ -592,34 +593,34 @@ export function VoiceView({
         {v.incomingWhisper && (
           <div className="voice-live-banner whisper">
             <Radio size={15} strokeWidth={2} />
-            <span>Incoming whisper from <b>{v.incomingWhisper.fromUsername}</b></span>
+            <span>{uiText("Incoming whisper from")} <b>{v.incomingWhisper.fromUsername}</b></span>
           </div>
         )}
         {v.lastSound && (
           <div className="voice-live-banner sound">
             <span>{v.lastSound.emoji}</span>
-            <span><b>{v.lastSound.byUsername}</b> played <b>{v.lastSound.name}</b></span>
+            <span><b>{v.lastSound.byUsername}</b> {uiText("played")} <b>{v.lastSound.name}</b></span>
           </div>
         )}
         {watchingId && !screens.some(p => p.identity === watchingId) && <div className="strip">
-          <Spinner size={16} /><span>Connecting to stream</span>
-          <Button size="sm" variant="secondary" onClick={() => voice.watch(null)}>Cancel</Button>
+          <Spinner size={16} /><span>{uiText("Connecting to stream")}</span>
+          <Button size="sm" variant="secondary" onClick={() => voice.watch(null)}>{uiText("Cancel")}</Button>
         </div>}
         {!selected && focused?.screen && (
           <div className="stage" data-local-share={focused.isLocal ? "true" : "false"}>
             {focused.isLocal && voice.sharePaused ? (
               <div className="stage-paused">
                 <Pause size={28} />
-                <strong>{voice.changingSource ? "Switching source…" : "Screen sharing paused"}</strong>
-                <Button size="sm" disabled={voice.changingSource} onClick={() => voice.setSharePaused(false)}>Resume stream</Button>
+                <strong>{voice.changingSource ? uiText("Switching source…") : uiText("Screen sharing paused")}</strong>
+                <Button size="sm" disabled={voice.changingSource} onClick={() => voice.setSharePaused(false)}>{uiText("Resume stream")}</Button>
               </div>
             ) : <ScreenShareView key={focused.identity} track={focused.screen}>
               <div className="stage-label">
                 <Monitor size={14} strokeWidth={1.8} />
-                <span>{focused.name}'s screen</span>
+                <span>{focused.name}{uiText("'s screen")}</span>
                 <StreamViewersBadge viewers={focused.viewers} />
-                {focused.isLocal && <Button size="sm" variant="secondary" onClick={() => voice.setSharePaused(true)}>Pause</Button>}
-                {focused.watching && <Button size="sm" variant="secondary" onClick={() => voice.watch(null)}>Stop watching</Button>}
+                {focused.isLocal && <Button size="sm" variant="secondary" onClick={() => voice.setSharePaused(true)}>{uiText("Pause")}</Button>}
+                {focused.watching && <Button size="sm" variant="secondary" onClick={() => voice.watch(null)}>{uiText("Stop watching")}</Button>}
               </div>
             </ScreenShareView>}
           </div>
@@ -628,7 +629,7 @@ export function VoiceView({
           <div className="strip">
             {screens.map((p) => (
               <Button key={p.identity} size="sm" variant={p === focused ? "primary" : "secondary"} onClick={() => setFocus(p.identity)}>
-                {p.name}'s screen
+                {p.name}{uiText("'s screen")}
               </Button>
             ))}
           </div>

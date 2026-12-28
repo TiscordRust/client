@@ -1,3 +1,5 @@
+import { formatLocale } from "../lib/i18n";
+import { t as uiText } from "../lib/i18n";
 import {
   AlertTriangle,
   Check,
@@ -130,16 +132,16 @@ export function E2eeSecurityModal({
       setConfirmRevokeId(null);
       if (revokingCurrent) {
         e2eeManager.clearSession(nodeId);
-        toast(`Revoked this device ("${d.label}"). Sign back in or re-initialize E2EE to register a new device.`);
+        toast(uiText("Revoked this device (\"{0}\"). Sign back in or re-initialize E2EE to register a new device.", { 0: d.label }));
       } else {
-        toast(`Revoked E2EE device "${d.label}"`);
+        toast(uiText("Revoked E2EE device \"{0}\"", { 0: d.label }));
       }
       await loadMyDevices();
       if (guild?.is_encrypted) {
         await loadDirectory();
       }
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Failed to revoke device", "error");
+      toast(e instanceof Error ? e.message : uiText("Failed to revoke device"), "error");
     } finally {
       setBusyId(null);
     }
@@ -155,10 +157,10 @@ export function E2eeSecurityModal({
     setBusyId(d.device_id);
     try {
       await e2eeManager.admitDeviceAndRotate(nodeId, guild.id, d.device_id, allTextChannelIds);
-      toast(`Admitted ${d.username}'s device & rotated Post-Quantum keys`);
+      toast(uiText("Admitted {0}'s device & rotated Post-Quantum keys", { 0: d.username }));
       await loadDirectory();
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Failed to admit device", "error");
+      toast(e instanceof Error ? e.message : uiText("Failed to admit device"), "error");
     } finally {
       setBusyId(null);
     }
@@ -171,10 +173,10 @@ export function E2eeSecurityModal({
       await nodeApi(nodeId, `/guilds/${guild.id}/e2ee/admissions/${encodeURIComponent(d.device_id)}`, "POST", {
         approve: false,
       });
-      toast(`Rejected ${d.username}'s device request`);
+      toast(uiText("Rejected {0}'s device request", { 0: d.username }));
       await loadDirectory();
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Failed to reject device", "error");
+      toast(e instanceof Error ? e.message : uiText("Failed to reject device"), "error");
     } finally {
       setBusyId(null);
     }
@@ -185,9 +187,9 @@ export function E2eeSecurityModal({
     setRotating(true);
     try {
       await e2eeManager.commitNewEpoch(nodeId, channel.id, "text", guild.id, true);
-      toast("Post-Quantum X-Wing epoch rotated (fresh ML-KEM-768 + X25519 keys)");
+      toast(uiText("Post-Quantum X-Wing epoch rotated (fresh ML-KEM-768 + X25519 keys)"));
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Key rotation failed", "error");
+      toast(e instanceof Error ? e.message : uiText("Key rotation failed"), "error");
     } finally {
       setRotating(false);
     }
@@ -197,9 +199,9 @@ export function E2eeSecurityModal({
     setVaultBusy(true);
     try {
       await e2eeManager.backupVaultToNode(nodeId);
-      toast("Encrypted Recovery Vault backed up (Zero-Knowledge Argon2id + AES-256-GCM)");
+      toast(uiText("Encrypted Recovery Vault backed up (Zero-Knowledge Argon2id + AES-256-GCM)"));
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Backup failed", "error");
+      toast(e instanceof Error ? e.message : uiText("Backup failed"), "error");
     } finally {
       setVaultBusy(false);
     }
@@ -212,10 +214,10 @@ export function E2eeSecurityModal({
       await e2eeManager.restoreVaultFromNode(nodeId, restoreInput.trim());
       await e2eeManager.ensureDeviceRegistered(nodeId).catch(() => {});
       setRestoreInput("");
-      toast("Identity & device keys restored from Recovery Vault!");
+      toast(uiText("Identity & device keys restored from Recovery Vault!"));
       await loadMyDevices();
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Restore failed — check your Recovery Key", "error");
+      toast(e instanceof Error ? e.message : uiText("Restore failed — check your Recovery Key"), "error");
     } finally {
       setVaultBusy(false);
     }
@@ -226,13 +228,13 @@ export function E2eeSecurityModal({
     try {
       await e2eeManager.resetIdentityOnNode(nodeId);
       setConfirmResetIdentity(false);
-      toast("Cryptographic identity reset and linked to this device!");
+      toast(uiText("Cryptographic identity reset and linked to this device!"));
       await loadMyDevices();
       if (guild?.is_encrypted) {
         await loadDirectory();
       }
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Failed to reset identity", "error");
+      toast(e instanceof Error ? e.message : uiText("Failed to reset identity"), "error");
     } finally {
       setVaultBusy(false);
     }
@@ -241,7 +243,7 @@ export function E2eeSecurityModal({
   const node = nodeManager.getNode(nodeId);
 
   return (
-    <Modal open={open} onClose={onClose} title="Post-Quantum E2EE Security Center" size="md">
+    <Modal open={open} onClose={onClose} title={uiText("Post-Quantum E2EE Security Center")} size="md">
       <div className="modal-stack">
         {downgradeAlert && (
           <div className="e2ee-banner danger">
@@ -254,21 +256,21 @@ export function E2eeSecurityModal({
           <div className="e2ee-banner warn">
             <AlertTriangle size={15} strokeWidth={2} />
             <span>
-              Your browser stores identity secrets locally. Scripts served by this node can access them. Use a trusted desktop build for OS key storage.
+              {uiText("Your browser stores identity secrets locally. Scripts served by this node can access them. Use a trusted desktop build for OS key storage.")}
             </span>
           </div>
         )}
 
         <Segmented
           block
-          aria-label="Security tabs"
+          aria-label={uiText("Security tabs")}
           items={[
             {
               value: "overview",
-              label: pendingDevices.length > 0 ? `Overview (${pendingDevices.length} Pending)` : "Overview & Epochs",
+              label: pendingDevices.length > 0 ? uiText("Overview ({0} Pending)", { 0: pendingDevices.length }) : uiText("Overview & Epochs"),
             },
-            ...(guild ? [{ value: "members", label: "Safety Numbers" }] : []),
-            { value: "vault", label: "Identity & Vault" },
+            ...(guild ? [{ value: "members", label: uiText("Safety Numbers") }] : []),
+            { value: "vault", label: uiText("Identity & Vault") },
           ]}
           value={tab}
           onValueChange={(v) => setTab(v as "overview" | "members" | "vault")}
@@ -280,45 +282,44 @@ export function E2eeSecurityModal({
               <div className="node-card-top">
                 <div className="node-card-title">
                   <ShieldCheck size={16} style={{ color: "#23a55a" }} />
-                  <strong>End-to-end encryption · X-Wing</strong>
+                  <strong>{uiText("End-to-end encryption · X-Wing")}</strong>
                 </div>
                 <span className="node-tag pq">FIPS 203</span>
               </div>
               <div className="node-card-sub">
-                New messages and files are protected. Older messages sent before encryption was enabled remain unencrypted.
+                {uiText("New messages and files are protected. Older messages sent before encryption was enabled remain unencrypted.")}
               </div>
               <div className="node-card-sub">
-                KEM: <b>ML-KEM-768 + X25519 (X-Wing)</b> · AEAD: <b>AES-256-GCM</b> · Signatures: <b>Ed25519</b> ·
-                Voice: <b>LiveKit SFrame 256-bit</b>
+                {uiText("KEM:")} <b>ML-KEM-768 + X25519 (X-Wing)</b> {uiText("· AEAD:")} <b>AES-256-GCM</b> {uiText("· Signatures:")} <b>Ed25519</b> {uiText("· Voice:")} <b>{uiText("LiveKit SFrame 256-bit")}</b>
               </div>
               <div className="node-card-sub">
-                Engine: <b>{e2ee.nativeCrypto ? "Native signing and WebCrypto" : "WebCrypto + @noble/post-quantum"}</b>{" "}
-                · Key Storage: <b>{e2ee.keychainBacked ? "OS Native Keychain" : isDesktop ? "Unavailable" : "Browser Local Storage"}</b>
+                {uiText("Engine:")} <b>{e2ee.nativeCrypto ? uiText("Native signing and WebCrypto") : "WebCrypto + @noble/post-quantum"}</b>{" "}
+                {uiText("· Key Storage:")} <b>{e2ee.keychainBacked ? uiText("OS Native Keychain") : isDesktop ? uiText("Unavailable") : uiText("Browser Local Storage")}</b>
               </div>
             </div>
 
-            {(channel || privateChat) && !groupState && <p className="set-hint">Preparing keys…</p>}
+            {(channel || privateChat) && !groupState && <p className="set-hint">{uiText("Preparing keys…")}</p>}
             {groupState && (channel || privateChat) && (
               <div className="node-card">
                 <div className="node-card-top">
                   <div className="node-card-title">
                     <Lock size={14} style={{ color: "#23a55a" }} />
                     <strong>
-                      {privateChat?.name ?? "#" + channel?.name} · Epoch #{groupState.currentEpoch}
+                      {privateChat?.name ?? "#" + channel?.name} {uiText("· Epoch #")}{groupState.currentEpoch}
                     </strong>
                   </div>
                   {channel && guild && (
                     <Button size="sm" variant="secondary" loading={rotating} icon={<RefreshCw size={13} />} onClick={() => void rotateNow()}>
-                      Rotate PQ Keys
+                      {uiText("Rotate PQ Keys")}
                     </Button>
                   )}
                 </div>
                 <div className="node-card-sub">
-                  Admitted devices in epoch: <b>{groupState.roster.length}</b> · Auto-ratchets via X-Wing every 50 messages
+                  {uiText("Admitted devices in epoch:")} <b>{groupState.roster.length}</b> {uiText("· Auto-ratchets via X-Wing every 50 messages")}
                 </div>
                 {groupState.verificationCode && (
                   <>
-                    <small className="set-hint">Epoch Verification Code (compare out-of-band with peers):</small>
+                    <small className="set-hint">{uiText("Epoch Verification Code (compare out-of-band with peers):")}</small>
                     <div className="e2ee-safety-grid">
                       {groupState.verificationCode.split(" ").map((grp, i) => (
                         <span key={i}>{grp}</span>
@@ -333,7 +334,7 @@ export function E2eeSecurityModal({
               <div className="node-card">
                 <div className="node-card-title">
                   <Shield size={14} style={{ color: "#23a55a" }} />
-                  <strong>Voice verification code{voiceEpoch ? ` · Epoch #${voiceEpoch}` : ""}</strong>
+                  <strong>{uiText("Voice verification code")}{voiceEpoch ? uiText(" · Epoch #{0}", { 0: voiceEpoch }) : ""}</strong>
                 </div>
                 <div className="e2ee-safety-grid">
                   {voiceEpochCode.split(" ").map((grp, i) => (
@@ -346,23 +347,23 @@ export function E2eeSecurityModal({
             {guild?.is_encrypted && (
               <div className="node-card">
                 <div className="node-card-top">
-                  <strong>Zero-Trust Device Admission Queue ({pendingDevices.length})</strong>
+                  <strong>{uiText("Zero-Trust Device Admission Queue (")}{pendingDevices.length})</strong>
                   <Button size="sm" variant="ghost" loading={loading} icon={<RefreshCw size={13} />} onClick={() => void loadDirectory()}>
-                    Refresh
+                    {uiText("Refresh")}
                   </Button>
                 </div>
                 <p className="set-hint">
-                  Verify the device fingerprint with its owner before signing an admission.
+                  {uiText("Verify the device fingerprint with its owner before signing an admission.")}
                 </p>
                 {guild.e2ee_admission_mode === "signed_ticket" && !canManage && (
                   <div className="srv-upload-row">
-                    <Input placeholder="Single-use ticket from the server owner" value={ticket} onValueChange={setTicket} />
+                    <Input placeholder={uiText("Single-use ticket from the server owner")} value={ticket} onValueChange={setTicket} />
                     <Button disabled={!ticket.trim()} onClick={() => e2eeManager.redeemTicket(nodeId, guild.id, ticket.trim())
-                      .then(() => { setTicket(""); void loadDirectory(); }).catch(err => toast(String(err), "error"))}>Redeem</Button>
+                      .then(() => { setTicket(""); void loadDirectory(); }).catch(err => toast(String(err), "error"))}>{uiText("Redeem")}</Button>
                   </div>
                 )}
                 {pendingDevices.length === 0 ? (
-                  <p className="set-hint">No pending device admission requests.</p>
+                  <p className="set-hint">{uiText("No pending device admission requests.")}</p>
                 ) : (
                   pendingDevices.map((d) => (
                     <div key={d.device_id} className="node-subform">
@@ -370,16 +371,16 @@ export function E2eeSecurityModal({
                         <div>
                           <strong>{d.username}</strong> · <small>{d.device_label}</small>
                           <div className="node-card-sub">
-                            Fingerprint: <code>{d.fingerprint ?? "unlinked"}</code>
-                            <div>Device {d.device_id}</div>
+                            {uiText("Fingerprint:")} <code>{d.fingerprint ?? uiText("unlinked")}</code>
+                            <div>{uiText("Device")} {d.device_id}</div>
                           </div>
                         </div>
                         {canManage && (
                           <div className="node-card-actions">
                             {guild.e2ee_admission_mode === "signed_ticket" && (
                               <Button size="sm" onClick={() => e2eeManager.signAdmission(nodeId, guild.id, d.device_id)
-                                .then(proof => navigator.clipboard.writeText(proof)).then(() => toast("Device ticket copied"))
-                                .catch(err => toast(String(err), "error"))}>Copy signed ticket</Button>
+                                .then(proof => navigator.clipboard.writeText(proof)).then(() => toast(uiText("Device ticket copied")))
+                                .catch(err => toast(String(err), "error"))}>{uiText("Copy signed ticket")}</Button>
                             )}
                             <Button
                               size="sm"
@@ -388,7 +389,7 @@ export function E2eeSecurityModal({
                               icon={<UserCheck size={13} />}
                               onClick={() => void approveDevice(d)}
                             >
-                              Approve &amp; Grant Keys
+                              {uiText("Approve & Grant Keys")}
                             </Button>
                             <Button
                               size="sm"
@@ -397,7 +398,7 @@ export function E2eeSecurityModal({
                               icon={<UserX size={13} />}
                               onClick={() => void rejectDevice(d)}
                             >
-                              Reject
+                              {uiText("Reject")}
                             </Button>
                           </div>
                         )}
@@ -413,7 +414,7 @@ export function E2eeSecurityModal({
         {tab === "members" && (
           <div className="node-list">
             {uniqueUsers.length === 0 ? (
-              <p className="set-hint">Open an encrypted server to verify member Safety Numbers.</p>
+              <p className="set-hint">{uiText("Open an encrypted server to verify member Safety Numbers.")}</p>
             ) : (
               uniqueUsers.map((u) => {
                 const isSelf = u.user_id === selfUserId;
@@ -425,15 +426,15 @@ export function E2eeSecurityModal({
                     <div className="node-card-top">
                       <div className="node-card-title">
                         <strong>{u.username}</strong>
-                        {isSelf && <span className="node-tag primary">You</span>}
+                        {isSelf && <span className="node-tag primary">{uiText("You")}</span>}
                         {trust?.verified && (
                           <span className="node-tag pq">
-                            <CheckCircle2 size={11} /> Verified
+                            <CheckCircle2 size={11} /> {uiText("Verified")}
                           </span>
                         )}
                         {trust?.changedWarning && (
                           <span className="node-tag" style={{ background: "var(--bad-soft)", color: "var(--bad)" }}>
-                            Key Changed!
+                            {uiText("Key Changed!")}
                           </span>
                         )}
                       </div>
@@ -444,15 +445,15 @@ export function E2eeSecurityModal({
                           icon={<Check size={13} />}
                           onClick={() => {
                             e2eeManager.markPeerVerified(nodeId, u.user_id);
-                            toast(`Marked ${u.username} as cryptographically verified`);
+                            toast(uiText("Marked {0} as cryptographically verified", { 0: u.username }));
                           }}
                         >
-                          Mark Verified
+                          {uiText("Mark Verified")}
                         </Button>
                       )}
                     </div>
                     <div className="node-card-sub">
-                      Devices: {userDevices.map((d) => `${d.device_label} (${d.admission_status ?? "none"})`).join(", ")}
+                      {uiText("Devices:")} {userDevices.map((d) => `${d.device_label} (${uiText(d.admission_status ?? "none")})`).join(", ")}
                     </div>
                     {sn && (
                       <div className="e2ee-safety-grid">
@@ -473,31 +474,31 @@ export function E2eeSecurityModal({
             <div className="node-card">
               <div className="node-card-title">
                 <KeyRound size={15} />
-                <strong>Unified Cryptographic Identity</strong>
+                <strong>{uiText("Unified Cryptographic Identity")}</strong>
               </div>
               <div className="node-card-sub">
-                Fingerprint: <code>{e2ee.fingerprint ?? "Initializing..."}</code>
+                {uiText("Fingerprint:")} <code>{e2ee.fingerprint ?? uiText("Initializing...")}</code>
               </div>
               <div className="node-card-sub">
-                Device ID: <code>{e2ee.deviceId ?? "—"}</code>
+                {uiText("Device ID:")} <code>{e2ee.deviceId ?? "—"}</code>
               </div>
               <div className="node-card-sub">
-                Active Node: <b>{node ? nodeManager.nodeDisplayName(node) : "Current"}</b>
+                {uiText("Active Node:")} <b>{node ? nodeManager.nodeDisplayName(node) : uiText("Current")}</b>
               </div>
             </div>
 
             <div className="node-card">
               <div className="node-card-top">
-                <strong>My Registered E2EE Devices ({myDevices.filter((d) => !d.revoked_at).length})</strong>
+                <strong>{uiText("My Registered E2EE Devices (")}{myDevices.filter((d) => !d.revoked_at).length})</strong>
                 <Button size="sm" variant="ghost" loading={myDevicesLoading} icon={<RefreshCw size={13} />} onClick={() => void loadMyDevices()}>
-                  Refresh
+                  {uiText("Refresh")}
                 </Button>
               </div>
               <p className="set-hint">
-                Revoking a device permanently removes it from future Post-Quantum key rotations.
+                {uiText("Revoking a device permanently removes it from future Post-Quantum key rotations.")}
               </p>
               {myDevices.filter((d) => !d.revoked_at).length === 0 ? (
-                <p className="set-hint">{myDevicesLoading ? <span role="status" aria-label="Loading devices"><Spinner /></span> : "No active E2EE devices registered on this node."}</p>
+                <p className="set-hint">{myDevicesLoading ? <span role="status" aria-label={uiText("Loading devices")}><Spinner /></span> : uiText("No active E2EE devices registered on this node.")}</p>
               ) : (
                 myDevices
                   .filter((d) => !d.revoked_at)
@@ -509,9 +510,9 @@ export function E2eeSecurityModal({
                         <div className="node-card-top">
                           <div>
                             <strong>{d.label}</strong>{" "}
-                            {isCurrent && <span className="node-tag primary">This device</span>}
+                            {isCurrent && <span className="node-tag primary">{uiText("This device")}</span>}
                             <div className="node-card-sub">
-                              Device <code>{d.id}</code> · Added {new Date(d.created_at * 1000).toLocaleDateString()}
+                              {uiText("Device")} <code>{d.id}</code> {uiText("· Added")} {new Date(d.created_at * 1000).toLocaleDateString(formatLocale())}
                             </div>
                           </div>
                           <div className="node-card-actions">
@@ -524,10 +525,10 @@ export function E2eeSecurityModal({
                                   icon={<Trash2 size={13} />}
                                   onClick={() => void revokeMyDevice(d)}
                                 >
-                                  Confirm revoke
+                                  {uiText("Confirm revoke")}
                                 </Button>
                                 <Button size="sm" variant="ghost" onClick={() => setConfirmRevokeId(null)}>
-                                  Cancel
+                                  {uiText("Cancel")}
                                 </Button>
                               </>
                             ) : (
@@ -537,7 +538,7 @@ export function E2eeSecurityModal({
                                 icon={<Trash2 size={13} />}
                                 onClick={() => setConfirmRevokeId(d.id)}
                               >
-                                Revoke
+                                {uiText("Revoke")}
                               </Button>
                             )}
                           </div>
@@ -549,10 +550,9 @@ export function E2eeSecurityModal({
             </div>
 
             <div className="node-card">
-              <strong>Master Recovery Key (Keep Offline!)</strong>
+              <strong>{uiText("Master Recovery Key (Keep Offline!)")}</strong>
               <p className="set-hint">
-                This key encrypts your Zero-Knowledge Vault locally with Argon2id + AES-256-GCM before uploading. The
-                server never sees your Recovery Key and cannot decrypt your backup even with root SSH.
+                {uiText("This key encrypts your Zero-Knowledge Vault locally with Argon2id + AES-256-GCM before uploading. The server never sees your Recovery Key and cannot decrypt your backup even with root SSH.")}
               </p>
               <div className="srv-upload-row">
                 <Input
@@ -560,7 +560,7 @@ export function E2eeSecurityModal({
                   value={showRecovery ? (recoveryKey ?? "") : "••••••-••••••-••••••-••••••-••••••-••••••-••••••-••••••"}
                 />
                 <Button size="sm" variant="secondary" onClick={() => setShowRecovery((s) => !s)}>
-                  {showRecovery ? "Hide" : "Reveal"}
+                  {showRecovery ? uiText("Hide") : uiText("Reveal")}
                 </Button>
                 <Button
                   size="sm"
@@ -569,16 +569,16 @@ export function E2eeSecurityModal({
                   onClick={() => {
                     if (recoveryKey) {
                       void navigator.clipboard?.writeText(recoveryKey);
-                      toast("Recovery Key copied — store it offline safely!");
+                      toast(uiText("Recovery Key copied — store it offline safely!"));
                     }
                   }}
                 >
-                  Copy
+                  {uiText("Copy")}
                 </Button>
               </div>
               <div className="node-card-actions">
                 <Button size="sm" variant="primary" loading={vaultBusy} icon={<UploadCloud size={14} />} onClick={() => void backupVault()}>
-                  Backup Encrypted Vault to Node
+                  {uiText("Backup Encrypted Vault to Node")}
                 </Button>
                 <Button size="sm" variant="secondary" onClick={() => e2eeManager.exportVault(nodeId).then(vault => {
                   const link = document.createElement("a");
@@ -586,43 +586,43 @@ export function E2eeSecurityModal({
                   link.download = "tiscord-recovery.json";
                   link.click();
                   window.setTimeout(() => URL.revokeObjectURL(link.href), 5000);
-                }).catch(err => toast(String(err), "error"))}>Download encrypted backup</Button>
-                <p className="set-hint">For key-only sign-in, save this file and the recovery key separately. The backup restores your identity. Message history keys stay on this device.</p>
+                }).catch(err => toast(String(err), "error"))}>{uiText("Download encrypted backup")}</Button>
+                <p className="set-hint">{uiText("For key-only sign-in, save this file and the recovery key separately. The backup restores your identity. Message history keys stay on this device.")}</p>
               </div>
             </div>
 
             <div className="node-card">
-              <strong>Restore Identity on a New Device</strong>
+              <strong>{uiText("Restore Identity on a New Device")}</strong>
               <div className="srv-upload-row">
                 <Input
-                  placeholder="Paste your Recovery Key"
+                  placeholder={uiText("Paste your Recovery Key")}
                   value={restoreInput}
                   onValueChange={setRestoreInput}
                 />
                 <Button size="sm" variant="secondary" loading={vaultBusy} disabled={!restoreInput.trim()} onClick={() => void restoreVault()}>
-                  Restore
+                  {uiText("Restore")}
                 </Button>
               </div>
             </div>
 
             <div className="node-card">
-              <strong>Reset Identity on This Device</strong>
+              <strong>{uiText("Reset Identity on This Device")}</strong>
               <p className="set-hint">
-                Lost access to your old device or Recovery Key? Resetting replaces the cryptographic identity linked to your account with this device&apos;s key and revokes older devices so you can send messages and join voice again.
+                {uiText("Lost access to your old device or Recovery Key? Resetting replaces the cryptographic identity linked to your account with this device's key and revokes older devices so you can send messages and join voice again.")}
               </p>
               <div className="node-card-actions">
                 {confirmResetIdentity ? (
                   <>
                     <Button size="sm" variant="danger" loading={vaultBusy} onClick={() => void resetIdentity()}>
-                      Confirm Identity Reset
+                      {uiText("Confirm Identity Reset")}
                     </Button>
                     <Button size="sm" variant="ghost" onClick={() => setConfirmResetIdentity(false)}>
-                      Cancel
+                      {uiText("Cancel")}
                     </Button>
                   </>
                 ) : (
                   <Button size="sm" variant="danger" onClick={() => setConfirmResetIdentity(true)}>
-                    Reset Cryptographic Identity
+                    {uiText("Reset Cryptographic Identity")}
                   </Button>
                 )}
               </div>
