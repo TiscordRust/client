@@ -146,7 +146,7 @@ jobs:
           releaseName: "Tiscord ${{ needs.prepare.outputs.tag }}"
           releaseDraft: true
           prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
-          includeUpdaterJson: true
+          uploadUpdaterJson: true
           args: ${{ steps.sync-ver.outputs.args }}
 
   publish:
