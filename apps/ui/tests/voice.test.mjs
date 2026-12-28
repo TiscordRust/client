@@ -898,11 +898,35 @@ test("personal mute survives deafen, disconnect and a new engine", async () => {
   assert.equal(restarted.getSnapshot().muted, false);
 });
 
+test("holding push-to-mute leaves personal mute intact across deafen and release", async () => {
+  const { voice } = await vite.ssrLoadModule("/src/lib/voice.ts");
+  const engine = new voice.constructor();
+  if (engine.getSnapshot().deafened) await engine.toggleDeafen();
+  if (engine.getSnapshot().muted) await engine.toggleMute();
+  engine.setPushToMute(true);
+  assert.equal(engine.getSnapshot().muted, true);
+  assert.equal(new voice.constructor().getSnapshot().muted, false);
+  await engine.toggleDeafen();
+  engine.setPushToMute(false);
+  assert.equal(engine.getSnapshot().muted, true);
+  await engine.toggleDeafen();
+  assert.equal(engine.getSnapshot().muted, false);
+  await engine.toggleMute();
+  engine.setPushToMute(true);
+  engine.setPushToMute(false);
+  assert.equal(engine.getSnapshot().muted, true);
+  await engine.toggleMute();
+});
+
 test("desktop alerts use native delivery and respect DND, focus and opt-out", async () => {
   const { requestNotificationPermission, notifyDesktop, setDndMode } = await vite.ssrLoadModule("/src/lib/sound.ts");
   const { updateSettings } = await vite.ssrLoadModule("/src/lib/settings.ts");
   assert.equal(await requestNotificationPermission(), true);
   updateSettings({ desktopNotifications: true });
+  const { setStreamerModeEnabled } = await vite.ssrLoadModule("/src/lib/streamerMode.ts");
+  setStreamerModeEnabled(true);
+  notifyDesktop("Suppressed", "Sharing");
+  setStreamerModeEnabled(false);
   notifyDesktop("One", "Background");
   setDndMode(true);
   notifyDesktop("Two", "DND");

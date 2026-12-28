@@ -71,6 +71,7 @@ import {
   e2eeManager,
   useE2ee,
 } from "../lib/crypto/e2eeManager";
+import { t as translate, useLocale } from "../lib/i18n";
 import { on, send as sendWs } from "../lib/events";
 import { InternalLinkCard } from "./InternalLinkCard";
 import { copyInternalLink, parseInternalLink, profileLink, serverLink } from "../lib/internalLinks";
@@ -699,8 +700,9 @@ function Conversation({
   const notificationMessage = useContext(NotificationMessage);
   const jumped = useRef<typeof notificationMessage>(null);
   const [messages, setMessages] = useState<TimelineMsg[]>([]);
+  useLocale();
   const [optimistic, setOptimistic] = useState<OptimisticMessage[]>([]);
-  const optimisticMeta = useRef(new Map<string, { replyId?: string; replyTo?: ReplyRef; createdAt: number }>());
+  const optimisticMeta = useRef(new Map<string, { replyId?: string; replyTo?: ReplyRef }>());
   const [uploadedCount, setUploadedCount] = useState(0);
   const [uploadProgress, setUploadProgress] = useState<Record<string, number>>({});
   const activeUploadCancel = useRef<(() => void) | null>(null);
@@ -1137,7 +1139,9 @@ function Conversation({
 
   async function sendTextOptimistically(nonce: string, content: string, replyId?: string) {
     try {
-      const sent = await onSend(content, undefined, replyId, undefined, nonce);
+      const result = await onSend(content, undefined, replyId, undefined, nonce);
+      // The HTTP response may contain an encrypted quote. Keep the local preview.
+      const sent = { ...result, replyTo: optimisticMeta.current.get(nonce)?.replyTo };
       if (!detachedRef.current) {
         setMessages(prev => prev.some(m => m.id === sent.id) ? prev : [...prev, sent]);
       }
@@ -1185,8 +1189,8 @@ function Conversation({
 
     // Fast-path: text-only messages use optimistic rendering with retry on failure.
     if (staged.length === 0 && content) {
-      const nonce = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-      optimisticMeta.current.set(nonce, { replyId, replyTo: replyRef, createdAt: Math.floor(Date.now() / 1000) });
+      const nonce = crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      optimisticMeta.current.set(nonce, { replyId, replyTo: replyRef });
       setOptimistic((prev) => enqueueOptimisticSend(prev, nonce, content));
       if (drafts.get(draftId) === draft) drafts.delete(draftId);
       setDraft("");
@@ -1394,7 +1398,7 @@ function Conversation({
                   if (unreadAnchor.firstUnreadId) jumpToMessage(unreadAnchor.firstUnreadId);
                 }}
               >
-                Jump to unread
+                {translate("chat.jumpToUnread")}
               </Button>
               <Button size="sm" variant="ghost" onClick={markReadLatest}>
                 Mark as read
@@ -1440,7 +1444,7 @@ function Conversation({
               {newDay && <div className="day"><span>{day}</span></div>}
               {unreadAnchor.firstUnreadId === m.id && (
                 <div className="unread-divider" role="separator" aria-label="New messages">
-                  <span>NEW</span>
+                  <span>{translate("chat.newDivider")}</span>
                 </div>
               )}
               <div
@@ -1802,7 +1806,7 @@ function Conversation({
                   <div className="msg-optimistic-actions">
                     <small className="msg-optimistic-err">{o.error || "Could not deliver message"}</small>
                     <Button size="sm" variant="secondary" onClick={() => retryOptimistic(o)}>
-                      Try again
+                      {translate("chat.retry")}
                     </Button>
                     <Button size="sm" variant="ghost" onClick={() => dismissOptimistic(o.clientNonce)}>
                       Dismiss
@@ -1897,10 +1901,10 @@ function Conversation({
                     <button
                       type="button"
                       className="att-cancel-upload"
-                      aria-label="Cancel upload"
+                      aria-label={translate("chat.uploadCancel")}
                       onClick={() => activeUploadCancel.current?.()}
                     >
-                      Cancel
+                      {translate("chat.uploadCancel")}
                     </button>
                   </div>
                 )}
@@ -2294,7 +2298,7 @@ export function ChatView({
       threadKey={`ch:${effectiveNodeId}:${channel.id}`}
       uploadScope="channel"
       uploadScopeId={channel.id}
-      placeholder={`Message #${channel.name}`}
+      placeholder={translate("chat.placeholder", { channel: channel.name })}
       emptyTitle={`Welcome to #${channel.name}`}
       emptySubtitle="This is the start of the channel. Say hi, drag a file, or paste a screenshot."
       emptyIcon={<Hash size={36} strokeWidth={1.5} />}

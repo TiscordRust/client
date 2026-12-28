@@ -1,3 +1,4 @@
+import { t as translate } from "../lib/i18n";
 import {
   HeadphoneOff,
   Headphones,
@@ -223,7 +224,7 @@ export function CallLayer() {
 
             {c.reconnecting && (
               <div className="call-reconnect-banner" role="status" aria-live="polite">
-                Reconnecting to call…
+                {translate("chat.reconnecting")}
               </div>
             )}
 
