@@ -10,6 +10,8 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  Eye,
+  EyeOff,
   FolderPlus,
   Globe,
   Hash,
@@ -2076,6 +2078,7 @@ export function Shell({
     if (guild && canManageServer && canTarget && typeof m.hidden === "boolean") {
       items.push({
         label: m.hidden ? uiText("Unhide member") : uiText("Hide a member"),
+        icon: m.hidden ? <Eye size={14} strokeWidth={1.8} /> : <EyeOff size={14} strokeWidth={1.8} />,
         onSelect: () => {
           void api("/guilds/" + guild.id + "/members/" + m.id + "/visibility", "PUT", { hidden: !m.hidden })
             .then(() => toast(m.hidden ? uiText("Member visible in the list") : uiText("Member hidden from the list")))

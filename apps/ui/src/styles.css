@@ -2546,7 +2546,7 @@ button.profile-status:hover { border-color: var(--acc); color: var(--txt); }
   gap: 8px;
 }
 .mp-badges { display: flex; align-items: center; gap: 5px; flex: none; padding-top: 2px; }
-.mp-body { padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+.mp-body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 12px; }
 .mp-identity { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .mp-identity h3 { font-size: 16.5px; font-weight: 700; line-height: 1.2; }
 .mp-identity small { font-size: 12px; color: var(--mut); }
@@ -2640,7 +2640,7 @@ button.profile-status:hover { border-color: var(--acc); color: var(--txt); }
 .mp-act-meta { min-width: 0; display: grid; gap: 2px; line-height: 1.25; }
 .mp-act-meta b { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mp-act-meta small { font-size: 12px; color: var(--mut); }
-.mp-actions { display: flex; align-items: center; gap: 6px; padding-top: 2px; }
+.mp-actions { display: flex; align-items: center; gap: 8px; padding-top: 2px; }
 .mp-actions > .ui-btn:first-child:not(.ui-btn-icon) { flex: 1; }
 
 /* ---------- Avatar Adjust & Crop Modal ---------- */
@@ -3077,27 +3077,30 @@ button.profile-status:hover { border-color: var(--acc); color: var(--txt); }
 .mp-role-check { flex: none; color: var(--ok); }
 .mp-role-empty { padding: 8px; font-size: 12px; color: var(--mut); text-align: center; }
 .mp-audio {
-  padding: 10px;
-  border-radius: 9px;
+  padding: 12px;
+  border-radius: 10px;
   background: var(--bg-main);
   border: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 .mp-audio-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11.5px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
   color: var(--mut);
 }
-.mp-audio-head b { color: var(--txt); font-weight: 600; }
-.mp-audio-ctl { display: flex; align-items: center; gap: 8px; }
+.mp-audio-head b { color: var(--txt); font-weight: 600; font-variant-numeric: tabular-nums; }
+.mp-audio-ctl { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+.mp-audio-ctl .ico-btn { width: 28px; height: 28px; padding: 0; border-radius: 7px; flex: none; }
 .peer-volume { flex: 1; }
 
-.mp-mod-row { display: flex; gap: 6px; padding-top: 4px; border-top: 1px solid var(--border); }
-.mp-mod-row > * { flex: 1; }
+.mp-mod-row { display: flex; gap: 8px; padding-top: 10px; margin-top: 2px; border-top: 1px solid var(--border); }
+.mp-mod-row > * { flex: 1; justify-content: center; min-height: 32px; padding-inline: 10px; white-space: nowrap; }
 
 /* ---------- Voice Flags, Priority & Server Enforcement ---------- */
 .v-flag { display: inline-flex; align-items: center; justify-content: center; color: var(--mut); flex: none; }
@@ -3602,13 +3605,13 @@ button.profile-status:hover { border-color: var(--acc); color: var(--txt); }
   background-position: center;
 }
 .mp-bio {
-  padding: 9px 10px;
-  border-radius: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
   background: var(--bg-main);
   border: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
 }
 .mp-bio-head {
   font-size: 10.5px;

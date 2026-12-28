@@ -21,7 +21,7 @@ export function PeerVolume({ id, name, value }: { id: string; name: string; valu
     voice.setUserVolume(id, n);
   }
   return (
-    <input ref={ref} type="range" className="ui-slider peer-volume" aria-label={name + localize(" volume")}
+    <input ref={ref} type="range" dir="ltr" className="ui-slider peer-volume" aria-label={name + localize(" volume")}
       min={0} max={200} step={5} value={Math.round(value / 5) * 5}
       aria-valuetext={Math.round(value / 5) * 5 + "%"}
       style={{ "--pct": Math.round(value / 5) * 2.5 + "%" } as React.CSSProperties}
