@@ -4,6 +4,23 @@ All notable changes to Tiscord are documented in this file.
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-28 (Stable)
+
+### Added
+- Ctrl+K Quick Switcher, theme presets and appearance/accessibility controls.
+- Optimistic message send, upload progress/cancel and unread divider.
+- Streamer Mode, Push-to-Mute and call reconnect controller.
+- Expanded English/Persian translations, language switchers and RTL logical CSS.
+- Screen switching, live previews and remote pointer fixes; both web entry points.
+
+### Changed
+- Code splitting, service-worker chunk caching and timeline virtualization.
+- Patched zbus (5.19.1 and 6.9.0); audit ignores RUSTSEC-2026-0724 until upstream zbus 5.x consumers update.
+- Dependency and CI action updates.
+
+### Fixed
+- WebRTC Room guards, diagnostics and browser fallback; cross-platform lint fixes.
+
 ## [0.4.16] - 2026-12-19 (Server)
 
 ### Added
