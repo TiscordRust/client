@@ -3077,13 +3077,13 @@ button.profile-status:hover { border-color: var(--acc); color: var(--txt); }
 .mp-role-check { flex: none; color: var(--ok); }
 .mp-role-empty { padding: 8px; font-size: 12px; color: var(--mut); text-align: center; }
 .mp-audio {
-  padding: 12px;
+  padding: 10px 12px;
   border-radius: 10px;
   background: var(--bg-main);
   border: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 .mp-audio-head {
   display: flex;
@@ -3095,12 +3095,28 @@ button.profile-status:hover { border-color: var(--acc); color: var(--txt); }
   color: var(--mut);
 }
 .mp-audio-head b { color: var(--txt); font-weight: 600; font-variant-numeric: tabular-nums; }
-.mp-audio-ctl { display: flex; align-items: center; gap: 10px; min-height: 28px; }
-.mp-audio-ctl .ico-btn { width: 28px; height: 28px; padding: 0; border-radius: 7px; flex: none; }
-.peer-volume { flex: 1; }
+.mp-audio-ctl { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.mp-audio-ctl .ico-btn { width: 24px; height: 24px; padding: 0; margin-inline-start: -4px; border-radius: 6px; flex: none; }
+.peer-volume { flex: 1; min-width: 0; }
 
-.mp-mod-row { display: flex; gap: 8px; padding-top: 10px; margin-top: 2px; border-top: 1px solid var(--border); }
-.mp-mod-row > * { flex: 1; justify-content: center; min-height: 32px; padding-inline: 10px; white-space: nowrap; }
+.mp-mod-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.mp-mod-row > .ui-btn {
+  width: 100%;
+  min-width: 0;
+  flex-shrink: 1;
+  height: 30px;
+  padding: 0 8px;
+  gap: 5px;
+  font-size: 12px;
+}
+.mp-mod-row > .ui-btn > svg { flex: none; }
+.mp-mod-row > .ui-btn > span { overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------- Voice Flags, Priority & Server Enforcement ---------- */
 .v-flag { display: inline-flex; align-items: center; justify-content: center; color: var(--mut); flex: none; }
