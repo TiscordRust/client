@@ -36,7 +36,7 @@ export function uploadWithProgress<T>(
         try {
           resolve(JSON.parse(xhr.responseText) as T);
         } catch {
-          resolve(xhr.responseText as unknown as T);
+          reject(new Error("Invalid upload response"));
         }
       } else {
         reject(new Error(`Upload failed (${xhr.status})`));

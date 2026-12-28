@@ -707,7 +707,7 @@ class NodeManager {
   }
 
   /** Node-scoped HTTP request with automatic failover across fallbackUrls when network fails. */
-  async request<T = unknown>(nodeId: string, path: string, method = "GET", body?: unknown): Promise<T> {
+  async request<T = unknown>(nodeId: string, path: string, method = "GET", body?: unknown, nonce?: string): Promise<T> {
     const node = this.getNode(nodeId);
     if (!node) throw Object.assign(new Error("Node not found"), { status: 0 });
     const endpoints = [node.activeUrl, node.url, ...node.fallbackUrls].filter(
@@ -716,7 +716,7 @@ class NodeManager {
     const needsIdempotency =
       method === "POST" &&
       (/\/(channels|dms|threads|groups)\/[^/]+\/messages$/.test(path) || path === "/saved-messages");
-    const idempotencyKey = needsIdempotency ? makeLocalId() : null;
+    const idempotencyKey = needsIdempotency ? nonce ?? makeLocalId() : null;
 
     let lastNetErr = false;
     let mismatch = false;

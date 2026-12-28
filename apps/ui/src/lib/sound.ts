@@ -1,3 +1,4 @@
+import { streamerMode } from "./streamerMode";
 // Authentic Stoat (AGPL-3.0) audio assets for notifications, Poke, calls, voice UI, and screen sharing,
 // plus custom/built-in Soundboard playback and desktop alerts.
 import { soundUrl } from "./api";
@@ -54,7 +55,7 @@ export function setDndMode(dnd: boolean) {
 
 function audible(kind: AlertKind) {
   const s = getSettings();
-  return !dndActive && s.soundsEnabled && s.alertVolume > 0 && s.soundAlerts[kind] !== false;
+  return !streamerMode.isActive() && !dndActive && s.soundsEnabled && s.alertVolume > 0 && s.soundAlerts[kind] !== false;
 }
 
 const audioCache = new Map<string, HTMLAudioElement>();
@@ -315,7 +316,7 @@ export function notifyDesktop(title: string, body: string, onClick?: () => void,
     title = "Tiscord";
     body = "New notification";
   }
-  if (dndActive || !s.desktopNotifications || (!document.hidden && document.hasFocus())) return;
+  if (streamerMode.isActive() || dndActive || !s.desktopNotifications || (!document.hidden && document.hasFocus())) return;
   void showNotification(title, body, onClick).catch(() => {});
   const bridge = tauri();
   if (bridge) {

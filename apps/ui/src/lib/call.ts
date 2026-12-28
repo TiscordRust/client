@@ -78,11 +78,12 @@ export interface CallSnapshot {
   outgoing: OutgoingCall | null;
   active: ActiveCall | null;
   notice: string | null;
+  reconnecting: boolean;
 }
 
 class CallEngine {
   private dialing = false;
-  private snap: CallSnapshot = { incoming: null, outgoing: null, active: null, notice: null };
+  private snap: CallSnapshot = { incoming: null, outgoing: null, active: null, notice: null, reconnecting: false };
   private listeners = new Set<() => void>();
   private room: Room | null = null;
   private audioHost: HTMLDivElement;
@@ -369,6 +370,14 @@ class CallEngine {
           this.removeOutput(track);
           refresh();
         })
+        .on(RoomEvent.Reconnecting, () => {
+          if (this.room !== room) return;
+          this.set({ reconnecting: true });
+        })
+        .on(RoomEvent.Reconnected, () => {
+          if (this.room !== room) return;
+          this.set({ reconnecting: false });
+        })
         .on(RoomEvent.Disconnected, () => {
           if (this.room === room) void this.teardown();
         });
@@ -647,6 +656,7 @@ class CallEngine {
   }
 
   async end() {
+    this.set({ reconnecting: false });
     const a = this.snap.active;
     const notify = a ? this.callApi(a.nodeId, `/calls/${a.id}/end`, "POST").catch(() => {}) : undefined;
     await this.teardown();
@@ -654,6 +664,7 @@ class CallEngine {
   }
 
   private async teardown(notice?: string) {
+    this.set({ reconnecting: false });
     this.connectingId = undefined;
     stopRingtone();
     const hadActive = Boolean(this.snap.active);

@@ -211,7 +211,10 @@ class VoiceEngine {
     window.addEventListener("keyup", (e) => this.key(e, false));
     window.addEventListener("mousedown", e => this.key(e, true));
     window.addEventListener("mouseup", e => this.key(e, false));
-    window.addEventListener("blur", () => this.setPtt(false));
+    window.addEventListener("blur", () => {
+      this.setPtt(false);
+      this.setPushToMute(false);
+    });
     window.addEventListener("pagehide", () => {
       if (this.volumeTimer) this.savePrefs();
     });
@@ -617,6 +620,7 @@ class VoiceEngine {
         try { n.src?.disconnect(); n.gain?.disconnect(); } catch { /* ignore */ }
       }
     }
+    this.setPushToMute(false);
     this.remoteNodes.clear();
     this.audioHost.replaceChildren();
     if (room) await room.disconnect().catch(() => {});
@@ -934,7 +938,7 @@ class VoiceEngine {
     return syncing;
   }
   private applyAudioState(deafened: boolean) {
-    const muted = this.selfMuted || deafened;
+    const muted = this.pushMuteHeld || this.selfMuted || deafened;
     this.set({ muted, deafened });
     if (!muted) this.lastActivityAt = Date.now();
     if (this.snap.status === "connected") {
@@ -943,11 +947,23 @@ class VoiceEngine {
     this.applyAllOutputs();
     return this.syncMic();
   }
+  private pushMuteHeld = false;
   private recordingBinding = false;
   setRecordingBinding(active: boolean) {
     this.recordingBinding = active;
-    if (active) this.setPtt(false);
+    if (active) {
+      this.setPtt(false);
+      this.setPushToMute(false);
+    }
     if (getSettings().pttEnabled) void this.syncGlobalPtt();
+  }
+
+  setPushToMute(down: boolean) {
+    if (down && (this.recordingBinding || this.testRestoreDeafen !== undefined)) return;
+    if (this.pushMuteHeld === down) return;
+    this.pushMuteHeld = down;
+    // Holding the shortcut must never overwrite the saved mute/deafen preference.
+    void this.applyAudioState(this.snap.deafened);
   }
 
   setPtt(down: boolean) {
@@ -959,9 +975,22 @@ class VoiceEngine {
   }
   private key(e: KeyboardEvent | MouseEvent, down: boolean) {
     const s = getSettings();
-    if (!s.pttEnabled || this.recordingBinding || tauri()) return;
     const code = "code" in e ? e.code : mouseCode(e.button);
     if (!code) return;
+    const ptmBinding = s.hotkeys.pushToMute;
+    if (ptmBinding && !this.recordingBinding && (this.directCall || this.snap.status !== "idle")) {
+      if (!down) {
+        const keys = ptmBinding.split("+");
+        if (keys.at(-1) === code || keys.includes(code.replace(/(Left|Right)$/, "").replace("Control", "Ctrl"))) {
+          this.setPushToMute(false);
+        }
+      } else if (!("repeat" in e && e.repeat) && matchesPtt(ptmBinding, chord(e, code))) {
+        if (!(e.target instanceof HTMLElement && e.target.closest("input,textarea,select,[contenteditable=true]"))) {
+          this.setPushToMute(true);
+        }
+      }
+    }
+    if (!s.pttEnabled || this.recordingBinding || tauri()) return;
     if (!down) {
       const keys = s.pttKey.split("+");
       if (keys.at(-1) === code || keys.includes(code.replace(/(Left|Right)$/, "").replace("Control", "Ctrl"))) this.setPtt(false);
@@ -974,6 +1003,7 @@ class VoiceEngine {
   }
   private directCall = false;
   setDirectCall(active: boolean) {
+    if (!active) this.setPushToMute(false);
     this.directCall = active;
     if (!active && this.snap.pttDown) this.set({ pttDown: false });
     void this.syncGlobalPtt();
@@ -993,6 +1023,7 @@ class VoiceEngine {
   // ---- devices / processing ----
   async applySettings(previous: Settings) {
     const s = getSettings();
+    if (previous.hotkeys.pushToMute !== s.hotkeys.pushToMute) this.setPushToMute(false);
     const ptt = previous.pttKey !== s.pttKey || previous.pttEnabled !== s.pttEnabled;
     if (ptt) {
       if (this.snap.pttDown) this.set({ pttDown: false });

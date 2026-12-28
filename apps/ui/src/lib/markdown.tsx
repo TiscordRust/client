@@ -1,3 +1,4 @@
+import { streamerMode, useStreamerMode } from "./streamerMode";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { Check, Copy } from "lucide-react";
@@ -521,6 +522,7 @@ export function RichMessage({
   guildEmojis?: GuildEmoji[];
 }) {
   const editedEl = edited ? <span className="edited"> (edited)</span> : null;
+  if (useStreamerMode()) content = streamerMode.maskSensitive(content);
   const stickerMatch = content.trim().match(STICKER_ONLY_RE);
   if (stickerMatch) {
     const [, sid, sname] = stickerMatch;

@@ -1,5 +1,5 @@
 import { defaults, type Bindings } from "./keybinds";
-import { defaultPalette, type ThemeFont, type ThemePalette } from "./appearance";
+import { defaultPalette, type MessageDensity, type ThemeFont, type ThemePalette } from "./appearance";
 import { useSyncExternalStore } from "react";
 
 export type NoiseMode = "off" | "standard" | "strong" | "sonora";
@@ -26,6 +26,9 @@ export interface Settings {
   palette: ThemePalette;
   font: ThemeFont;
   avatarRadius: number;
+  fontScale: number;
+  messageDensity: MessageDensity;
+  highContrast: boolean;
   inputDeviceId: string;
   outputDeviceId: string;
   cameraDeviceId: string;
@@ -49,6 +52,7 @@ export interface Settings {
   desktopAlerts: Partial<Record<DesktopKind, boolean>>;
   hidePreviews: boolean;
   desktopNotifications: boolean;
+  streamerModeAuto: boolean;
   gameDetectionEnabled: boolean;
   shareActivityDetails: boolean;
   manualGameId: string | null;
@@ -62,6 +66,9 @@ const DEFAULTS: Settings = {
   palette: defaultPalette,
   font: "default",
   avatarRadius: 50,
+  fontScale: 14,
+  messageDensity: "cozy",
+  highContrast: false,
   inputDeviceId: "default",
   outputDeviceId: "default",
   cameraDeviceId: "default",
@@ -84,6 +91,7 @@ const DEFAULTS: Settings = {
   desktopAlerts: defaultDesktopAlerts,
   hidePreviews: false,
   desktopNotifications: typeof window !== "undefined" && "__TAURI__" in window,
+  streamerModeAuto: true,
   gameDetectionEnabled: true,
   shareActivityDetails: false,
   manualGameId: null,
@@ -101,7 +109,7 @@ function save() {
   pendingSave = undefined;
   try { localStorage.setItem(KEY, JSON.stringify({ ...current, devUpdatesConfirmed: current.updateIncludePrerelease })); } catch { /* storage unavailable */ }
 }
-window.addEventListener("pagehide", () => { if (pendingSave) save(); });
+if (typeof window !== "undefined") window.addEventListener("pagehide", () => { if (pendingSave) save(); });
 
 function safeParse(s: string | null): Partial<Settings> {
   try {
@@ -109,7 +117,14 @@ function safeParse(s: string | null): Partial<Settings> {
     const { autoGainControl, echoCancellation, devUpdatesConfirmed, ...rest } = JSON.parse(s);
     return {
       ...rest,
+      hotkeys: { ...defaults, ...rest.hotkeys },
       reduceMotion: rest.reduceMotion === true,
+      fontScale: typeof rest.fontScale === "number" && Number.isFinite(rest.fontScale)
+        ? Math.max(12, Math.min(20, Math.round(rest.fontScale)))
+        : DEFAULTS.fontScale,
+      messageDensity: rest.messageDensity === "compact" ? "compact" : "cozy",
+      highContrast: rest.highContrast === true,
+      streamerModeAuto: rest.streamerModeAuto !== false,
       // Older versions saved true by default, without an explicit opt-in.
       updateIncludePrerelease: devUpdatesConfirmed === true && rest.updateIncludePrerelease === true,
       autoGainControl: audioEffectMode(autoGainControl) ?? DEFAULTS.autoGainControl,

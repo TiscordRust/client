@@ -7,6 +7,8 @@ export const themeFonts = {
 } as const;
 
 export type ThemeFont = keyof typeof themeFonts;
+export type MessageDensity = "cozy" | "compact";
+
 export interface ThemePalette {
   base: "dark" | "light";
   accent: string;
@@ -14,9 +16,24 @@ export interface ThemePalette {
   text: string;
 }
 
+export interface ThemePreset {
+  id: string;
+  name: string;
+  palette: ThemePalette;
+}
+
 export const defaultPalette: ThemePalette = {
   base: "dark", accent: "#5865f2", background: "#1e2028", text: "#eef0f6",
 };
+
+export const themePresets: readonly ThemePreset[] = [
+  { id: "obsidian", name: "Obsidian", palette: { base: "dark", accent: "#6366f1", background: "#14161e", text: "#eef1f8" } },
+  { id: "midnight", name: "Midnight", palette: { base: "dark", accent: "#38bdf8", background: "#0f172a", text: "#e2e8f0" } },
+  { id: "nord", name: "Nord", palette: { base: "dark", accent: "#88c0d0", background: "#2e3440", text: "#eceff4" } },
+  { id: "amoled", name: "AMOLED", palette: { base: "dark", accent: "#818cf8", background: "#050608", text: "#f4f6fb" } },
+  { id: "forest", name: "Forest", palette: { base: "dark", accent: "#34d399", background: "#131c18", text: "#e6f2ec" } },
+  { id: "daylight", name: "Daylight", palette: { base: "light", accent: "#4f46e5", background: "#f8fafc", text: "#0f172a" } },
+];
 
 const isColor = (value: unknown): value is string => typeof value === "string" && /^#[\da-f]{6}$/i.test(value);
 
@@ -38,12 +55,34 @@ export function readTheme(value: string) {
   };
 }
 
-export function applyAppearance(theme: "dark" | "light" | "custom", palette: ThemePalette, font: ThemeFont, radius: number) {
+export interface AppearanceOptions {
+  fontScale?: number;
+  density?: MessageDensity;
+  highContrast?: boolean;
+}
+
+export function applyAppearance(
+  theme: "dark" | "light" | "custom",
+  palette: ThemePalette,
+  font: ThemeFont,
+  radius: number,
+  options?: AppearanceOptions,
+) {
   const root = document.documentElement;
   const custom = theme === "custom";
   root.dataset.theme = custom ? palette.base : theme;
   root.style.setProperty("--app-font", themeFonts[font] ?? themeFonts.default);
   root.style.setProperty("--avatar-radius", `${Math.max(0, Math.min(50, radius))}%`);
+  if (options?.fontScale !== undefined) {
+    const px = Math.max(12, Math.min(20, Math.round(options.fontScale)));
+    root.style.setProperty("--app-font-size", `${px}px`);
+  }
+  if (options?.density !== undefined) {
+    root.dataset.density = options.density;
+  }
+  if (options?.highContrast !== undefined) {
+    root.dataset.contrast = options.highContrast ? "high" : "normal";
+  }
   const { background, accent, text } = palette;
   const tone = palette.base === "dark" ? "black" : "white";
   const surface = (percent: number) => `color-mix(in srgb, ${background}, ${text} ${percent}%)`;

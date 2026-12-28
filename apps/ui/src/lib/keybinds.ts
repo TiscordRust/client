@@ -1,10 +1,10 @@
 import { keyLabel } from "./util";
 
-export const actions = { mute: "Mute / unmute", deafen: "Deafen / undeafen", camera: "Toggle camera", leave: "Disconnect" };
+export const actions = { mute: "Mute / unmute", deafen: "Deafen / undeafen", camera: "Toggle camera", leave: "Disconnect", pushToMute: "Push to mute" };
 export type Action = keyof typeof actions;
 export type Bindings = Record<Action, string>;
 export const defaults: Bindings = {
-  mute: "Ctrl+Shift+KeyM", deafen: "Ctrl+Shift+KeyD", camera: "Ctrl+Shift+KeyE", leave: "Ctrl+Shift+KeyH",
+  mute: "Ctrl+Shift+KeyM", deafen: "Ctrl+Shift+KeyD", camera: "Ctrl+Shift+KeyE", leave: "Ctrl+Shift+KeyH", pushToMute: "",
 };
 export const actionIds = Object.keys(actions) as Action[];
 export const modifier = (code: string) => /^(Shift|Control|Alt|Meta)(Left|Right)$/.test(code);
@@ -26,7 +26,7 @@ export function matchesPtt(binding: string, pressed: string) {
 }
 export function bindingError(target: Action | "ptt", next: string, keys: Bindings, ptt: string) {
   if (!next || /(^|\+)(Unidentified|Process|Escape|Tab)$/.test(next)) return "Choose another key.";
-  if (["Ctrl+KeyF", "Meta+KeyF", "Alt+F4", "Ctrl+Alt+Shift+KeyQ", "Alt+Shift+Meta+KeyQ"].includes(next))
+  if (["Ctrl+KeyK", "Meta+KeyK", "Ctrl+KeyF", "Meta+KeyF", "Alt+F4", "Ctrl+Alt+Shift+KeyQ", "Alt+Shift+Meta+KeyQ"].includes(next))
     return "This shortcut is reserved.";
   if (target !== "ptt" && modifier(next)) return "Choose a key with the modifier.";
   if (target !== "ptt" && matchesPtt(ptt, next)) return "This also activates Push to talk.";

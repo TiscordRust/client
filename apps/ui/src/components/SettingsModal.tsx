@@ -3,8 +3,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { activityLabel, activityTracker, formatElapsed, gameStates, useActivity } from "../lib/activity";
 import { api, type BotAccount, gameIconUrl, type Guild, uploadAvatar, uploadUserBanner, type User, userBannerUrl } from "../lib/api";
-import { readTheme, type ThemeFont } from "../lib/appearance";
+import { type MessageDensity, readTheme, type ThemeFont, themePresets } from "../lib/appearance";
 import { e2eeManager } from "../lib/crypto/e2eeManager";
+import { type Locale, localeNames, setLocale, t, useLocale } from "../lib/i18n";
 import { nodeManager, useNodes } from "../lib/nodes";
 import { disablePush, enablePush, installWebApp, isInstalled, pushEnabled, supportsPush } from "../lib/pwa";
 import { getServer, isDesktop, tauri } from "../lib/session";
@@ -15,6 +16,7 @@ import { previewAlert, requestNotificationPermission, showNotification } from ".
 import { startMicTest } from "../lib/micTest";
 import { toast } from "../lib/toast";
 import { formatWebRtcDiagnostics, getBrowserFallbackUrl, getWebRtcDiagnostics } from "../lib/webrtc";
+import { setStreamerModeEnabled, useStreamerMode } from "../lib/streamerMode";
 import { desktopUpdater, useUpdater } from "../lib/updater";
 import { HybridSetup } from "./Hybrid";
 import { KeybindSettings } from "./KeybindSettings";
@@ -136,6 +138,8 @@ export function SettingsModal({
   nodeId: string | null;
 }) {
   const s = useSettings();
+  const locale = useLocale();
+  const streamerActive = useStreamerMode();
   const act = useActivity();
   const upd = useUpdater();
   const { nodes, activeNodeId } = useNodes();
@@ -340,56 +344,56 @@ export function SettingsModal({
 
 
   return (
-    <Modal open={open} onClose={onClose} title={editProfile ? "Edit Profile & Activity" : "Settings"} size={editProfile ? "md" : "lg"}>
+    <Modal open={open} onClose={onClose} title={editProfile ? t("settings.editProfileTitle", undefined, locale) : t("settings.title", undefined, locale)} size={editProfile ? "md" : "lg"}>
       <div className={editProfile ? "profile-layout" : "set-layout"}>
         {!editProfile && <nav className="set-nav" aria-label="Settings categories">
           <button type="button" className={"set-nav-item" + (tab === "account" ? " active" : "")} onClick={() => setTab("account")}>
-            <UserIcon size={16} strokeWidth={1.8} /> Edit Profile
+            <UserIcon size={16} strokeWidth={1.8} /> {t("settings.tab.account", undefined, locale)}
           </button>
           <button type="button" className={"set-nav-item" + (tab === "devices" ? " active" : "")} onClick={() => setTab("devices")}>
-            <Laptop size={16} strokeWidth={1.8} /> Devices
+            <Laptop size={16} strokeWidth={1.8} /> {t("settings.tab.devices", undefined, locale)}
           </button>
           <button type="button" className={"set-nav-item" + (tab === "password" ? " active" : "")} onClick={() => setTab("password")}>
-            <KeyRound size={16} strokeWidth={1.8} /> Password
+            <KeyRound size={16} strokeWidth={1.8} /> {t("settings.tab.password", undefined, locale)}
           </button>
           {isDesktop && <button type="button" className={"set-nav-item" + (tab === "startup" ? " active" : "")} onClick={() => setTab("startup")}>
-            <Power size={16} strokeWidth={1.8} /> Startup
+            <Power size={16} strokeWidth={1.8} /> {t("settings.tab.startup", undefined, locale)}
           </button>}
           <button type="button" className={"set-nav-item" + (tab === "appearance" ? " active" : "")} onClick={() => setTab("appearance")}>
-            <Palette size={16} strokeWidth={1.8} /> Appearance
+            <Palette size={16} strokeWidth={1.8} /> {t("settings.tab.appearance", undefined, locale)}
           </button>
           <button type="button" className={"set-nav-item" + (tab === "notifications" ? " active" : "")} onClick={() => setTab("notifications")}>
-            <Bell size={16} strokeWidth={1.8} /> Notifications
+            <Bell size={16} strokeWidth={1.8} /> {t("settings.tab.notifications", undefined, locale)}
           </button>
           <button type="button" className={"set-nav-item" + (tab === "activity" ? " active" : "")} onClick={() => setTab("activity")}>
-            <Gamepad2 size={16} strokeWidth={1.8} /> Game Activity
+            <Gamepad2 size={16} strokeWidth={1.8} /> {t("settings.tab.activity", undefined, locale)}
           </button>
           <button type="button" className={"set-nav-item" + (tab === "voice" ? " active" : "")} onClick={() => setTab("voice")}>
-            <Mic size={16} strokeWidth={1.8} /> Voice &amp; Audio
+            <Mic size={16} strokeWidth={1.8} /> {t("settings.tab.voice", undefined, locale)}
           </button>
           <button type="button" className={"set-nav-item" + (tab === "keybinds" ? " active" : "")} onClick={() => setTab("keybinds")}>
-            <Keyboard size={16} strokeWidth={1.8} /> Keybinds
+            <Keyboard size={16} strokeWidth={1.8} /> {t("settings.tab.keybinds", undefined, locale)}
           </button>
           <button type="button" className={"set-nav-item" + (tab === "remote" ? " active" : "")} onClick={() => setTab("remote")}>
-            <Monitor size={16} strokeWidth={1.8} /> Remote Desktop
+            <Monitor size={16} strokeWidth={1.8} /> {t("settings.tab.remote", undefined, locale)}
           </button>
           <button type="button" className={"set-nav-item" + (tab === "bots" ? " active" : "")} onClick={() => setTab("bots")}>
-            <Bot size={16} strokeWidth={1.8} /> Developer Bots
+            <Bot size={16} strokeWidth={1.8} /> {t("settings.tab.bots", undefined, locale)}
           </button>
           {isDesktop && (
             <button type="button" className={"set-nav-item" + (tab === "updates" ? " active" : "")} onClick={() => setTab("updates")}>
-              <Download size={16} strokeWidth={1.8} /> Updates
+              <Download size={16} strokeWidth={1.8} /> {t("settings.tab.updates", undefined, locale)}
             </button>
           )}
           <button type="button" className={"set-nav-item" + (tab === "help" ? " active" : "")} onClick={() => setTab("help")}>
-            <HelpCircle size={16} strokeWidth={1.8} /> Help
+            <HelpCircle size={16} strokeWidth={1.8} /> {t("settings.tab.help", undefined, locale)}
           </button>
           <div className="set-nav-sep" />
           {isDesktop && <button type="button" className={"set-nav-item" + (tab === "server" ? " active" : "")} onClick={() => setTab("server")}>
-            <Server size={16} strokeWidth={1.8} /> Change server
+            <Server size={16} strokeWidth={1.8} /> {t("settings.tab.server", undefined, locale)}
           </button>}
           <button type="button" className="set-nav-item danger" onClick={onLogout}>
-            <LogOut size={16} strokeWidth={1.8} /> Log out
+            <LogOut size={16} strokeWidth={1.8} /> {t("auth.logout", undefined, locale)}
           </button>
         </nav>}
 
@@ -560,6 +564,18 @@ export function SettingsModal({
 
           {tab === "notifications" && (
             <div className="set-section">
+              <ToggleRow
+                title="Streamer Mode"
+                hint="Mutes local alerts and masks invite codes in server settings and chat text. Does not disable web push."
+                checked={streamerActive}
+                onChange={(v) => setStreamerModeEnabled(v)}
+              />
+              <ToggleRow
+                title="Auto-enable Streamer Mode while screen sharing"
+                hint="Automatically activates Streamer Mode when sharing your screen and restores prior preferences afterward."
+                checked={s.streamerModeAuto}
+                onChange={(v) => updateSettings({ streamerModeAuto: v })}
+              />
               {!isDesktop && <WebAppSettings key={`${nodeId}:${user.id}`} nodeId={nodeId} userId={user.id} />}
               <p className="set-hint">Use the bell in a server, channel, or conversation to save its notification settings to your account.</p>
               <ToggleRow
@@ -1099,7 +1115,8 @@ export function SettingsModal({
 }
 
 function AppearanceSettings() {
-  const { theme, palette, font, avatarRadius, reduceMotion } = useSettings();
+  const { theme, palette, font, avatarRadius, reduceMotion, fontScale, messageDensity, highContrast } = useSettings();
+  const locale = useLocale();
   const [share, setShare] = useState("");
   function exportTheme() {
     const activePalette = theme === "custom" ? palette : theme === "light"
@@ -1111,13 +1128,38 @@ function AppearanceSettings() {
   }
   const colorFields = [["background", "Background"], ["accent", "Accent"], ["text", "Text"]] as const;
   return <div className="set-section">
-    <SettingRow title="Theme">
-      <Segmented aria-label="Theme" items={[
-        { value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "custom", label: "Custom" },
+    <SettingRow title={t("settings.language", undefined, locale)} hint={t("settings.languageHint", undefined, locale)}>
+      <Segmented aria-label={t("settings.language", undefined, locale)} items={[
+        { value: "en", label: localeNames.en }, { value: "fa", label: localeNames.fa },
+      ]} value={locale} onValueChange={v => setLocale(v as Locale)} />
+    </SettingRow>
+    <SettingRow title={t("settings.theme", undefined, locale)}>
+      <Segmented aria-label={t("settings.theme", undefined, locale)} items={[
+        { value: "dark", label: t("settings.themeDark", undefined, locale) },
+        { value: "light", label: t("settings.themeLight", undefined, locale) },
+        { value: "custom", label: t("settings.themeCustom", undefined, locale) },
       ]} value={theme} onValueChange={v => updateSettings({ theme: v as ThemeMode })} />
     </SettingRow>
     <SettingRow title="Reduce Motion" hint="Turn off animations and smooth scrolling. Your system’s reduced motion setting also applies.">
       <Switch aria-label="Reduce Motion" checked={reduceMotion} onCheckedChange={value => updateSettings({ reduceMotion: value })} />
+    </SettingRow>
+    <SettingRow title="Quick presets" hint="Apply a curated palette with one click.">
+      <div className="theme-presets">
+        {themePresets.map((preset) => {
+          const active = theme === "custom" && palette.background === preset.palette.background && palette.accent === preset.palette.accent;
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              className={"theme-preset-btn" + (active ? " active" : "")}
+              onClick={() => updateSettings({ theme: "custom", palette: preset.palette })}
+            >
+              <span className="theme-preset-swatch" style={{ background: preset.palette.background, borderColor: preset.palette.accent }} />
+              <span>{preset.name}</span>
+            </button>
+          );
+        })}
+      </div>
     </SettingRow>
     {theme === "custom" && <SettingRow title="Custom colors">
       <div className="settings-inline">
@@ -1130,15 +1172,29 @@ function AppearanceSettings() {
         </label>)}
       </div>
     </SettingRow>}
-    <SettingRow title="Interface font">
-      <Select aria-label="Interface font" value={font} onValueChange={value => updateSettings({ font: value as ThemeFont })}
+    <SettingRow title={t("settings.interfaceFont", undefined, locale)}>
+      <Select aria-label={t("settings.interfaceFont", undefined, locale)} value={font} onValueChange={value => updateSettings({ font: value as ThemeFont })}
         items={[{ value: "default", label: "Inter" }, { value: "vazirmatn", label: "Vazirmatn" },
           { value: "system", label: "System" }, { value: "serif", label: "Serif" }, { value: "mono", label: "Monospace" }]} />
     </SettingRow>
-    <SettingRow title="Avatar roundness" value={`${avatarRadius}%`}>
+    <SettingRow title={t("settings.fontScale", undefined, locale)} value={`${fontScale}px`}>
+      <Slider min={12} max={20} aria-label={t("settings.fontScale", undefined, locale)} value={fontScale} onValueChange={value => updateSettings({ fontScale: value })} />
+    </SettingRow>
+    <SettingRow title={t("settings.density", undefined, locale)} hint="Compact reduces vertical spacing between messages.">
+      <Segmented aria-label={t("settings.density", undefined, locale)} items={[
+        { value: "cozy", label: "Cozy" }, { value: "compact", label: "Compact" },
+      ]} value={messageDensity} onValueChange={v => updateSettings({ messageDensity: v as MessageDensity })} />
+    </SettingRow>
+    <ToggleRow
+      title={t("settings.highContrast", undefined, locale)}
+      hint="Increases border and secondary text contrast for better legibility."
+      checked={highContrast}
+      onChange={value => updateSettings({ highContrast: value })}
+    />
+    <SettingRow title={t("settings.avatarRoundness", undefined, locale)} value={`${avatarRadius}%`}>
       <div className="settings-inline">
         <Avatar name="Tiscord" size={40} />
-        <Slider min={0} max={50} aria-label="Avatar roundness" value={avatarRadius} onValueChange={value => updateSettings({ avatarRadius: value })} />
+        <Slider min={0} max={50} aria-label={t("settings.avatarRoundness", undefined, locale)} value={avatarRadius} onValueChange={value => updateSettings({ avatarRadius: value })} />
       </div>
     </SettingRow>
     <SettingRow title="Share or import a theme" hint="Copy your theme code, or paste a Tiscord theme code to apply it.">
