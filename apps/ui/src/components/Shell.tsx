@@ -141,6 +141,7 @@ import {
 import { LiveBadge } from "./LiveBadge";
 import { CameraControlsPopover, StreamControlsPopover } from "./MediaPopovers";
 import { NetworkStatus } from "./NetworkStatus";
+import { QuickSwitcher, type QuickSwitchItem } from "./QuickSwitcher";
 import { type VoiceModPayload, VoiceView } from "./VoiceView";
 import { Button, ConfirmDialog, DropdownMenu, Input, type MenuItem, Modal, Segmented, Select, Spinner, Switch } from "./ui";
 
@@ -238,6 +239,17 @@ export function Shell({
     if (window.matchMedia("(max-width: 960px)").matches) setShowMembers(false);
   }, [textId, guildId]);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [quickSwitcherOpen, setQuickSwitcherOpen] = useState(false);
+  useEffect(() => {
+    const onQuickSwitchKey = (e: KeyboardEvent) => {
+      if (!e.repeat && !e.isComposing && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === "KeyK" || e.key.toLowerCase() === "k")) {
+        e.preventDefault();
+        setQuickSwitcherOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onQuickSwitchKey);
+    return () => window.removeEventListener("keydown", onQuickSwitchKey);
+  }, []);
   const [pinsOpen, setPinsOpen] = useState(false);
   const [activeThread, setActiveThread] = useState<ThreadInfo | null>(null);
   const [mobileNav, setMobileNav] = useState(false);
@@ -4479,6 +4491,48 @@ export function Shell({
         onSubmit={(ch, pw) => openVoice(ch, pw, pwChannel?.watch)}
       />
       <PokeSendModal target={pokeTarget} onClose={() => setPokeTarget(null)} />
+      {quickSwitcherOpen && <QuickSwitcher
+        open={quickSwitcherOpen}
+        onClose={() => setQuickSwitcherOpen(false)}
+        items={[
+          ...channels
+            .filter((c) => c.kind === "text" || c.kind === "voice")
+            .map((c): QuickSwitchItem => ({
+              id: c.id,
+              kind: c.kind === "voice" ? "voice" : "text",
+              label: c.name,
+              sublabel: guild?.name ?? "Channel",
+              unread: unreadChannels[c.id] ?? 0,
+              onSelect: () => {
+                if (c.kind === "voice") openVoice(c);
+                else openText(c);
+              },
+            })),
+          ...guilds.map((g): QuickSwitchItem => ({
+            id: g.id,
+            kind: "guild",
+            label: g.name,
+            sublabel: "Server",
+            onSelect: () => selectGuild(g.id, g._nodeId),
+          })),
+          ...friends.friends.map((f): QuickSwitchItem => ({
+            id: f.id,
+            kind: "dm",
+            label: f.username,
+            sublabel: "Direct Message",
+            unread: unreadDms[f.id] ?? 0,
+            onSelect: () => openDm(f),
+          })),
+          ...dmGroups.map((grp): QuickSwitchItem => ({
+            id: grp.id,
+            kind: "group",
+            label: grp.name || grp.members.map((m) => m.username).join(", "),
+            sublabel: `Group DM · ${grp.members.length} members`,
+            unread: unreadGroups[grp.id] ?? 0,
+            onSelect: () => openGroup(grp),
+          })),
+        ]}
+      />}
       <PokeLayer
         onPokeBack={(uid, uname, gid) => setPokeTarget({ id: uid, username: uname, guildId: gid })}
         onOpenDm={(uid, uname, av) => openDm({ id: uid, username: uname, avatar_updated_at: av })}

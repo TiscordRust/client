@@ -33,9 +33,21 @@ export default function App() {
   useEffect(() => {
     applyLocaleToDocument(getLocale());
     function apply(previous?: ReturnType<typeof getSettings>) {
-      const { theme, palette, font, avatarRadius } = getSettings();
-      if (previous?.theme === theme && previous.palette === palette && previous.font === font && previous.avatarRadius === avatarRadius) return;
-      applyAppearance(theme, palette, font, avatarRadius);
+      const { theme, palette, font, avatarRadius, fontScale, messageDensity, highContrast } = getSettings();
+      if (
+        previous?.theme === theme &&
+        previous.palette === palette &&
+        previous.font === font &&
+        previous.avatarRadius === avatarRadius &&
+        previous.fontScale === fontScale &&
+        previous.messageDensity === messageDensity &&
+        previous.highContrast === highContrast
+      ) return;
+      applyAppearance(theme, palette, font, avatarRadius, {
+        fontScale,
+        density: messageDensity,
+        highContrast,
+      });
     }
     apply();
     const unsubscribe = subscribeSettings(apply);
