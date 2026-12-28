@@ -5395,3 +5395,33 @@ html, body {
 [dir="rtl"] .srv-nav-item {
   text-align: start;
 }
+/* Streamer Mode & Call Reconnect banners */
+.streamer-banner {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 65;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #7c3aed 26%, var(--bg-elev));
+  border: 1px solid color-mix(in srgb, #a78bfa 55%, var(--border));
+  color: var(--txt);
+  font-size: 12.5px;
+  font-weight: 550;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+}
+.call-reconnect-banner {
+  margin: 0 16px 8px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, #f59e0b 18%, var(--bg-elev));
+  border: 1px solid color-mix(in srgb, #f59e0b 50%, var(--border));
+  color: #fcd34d;
+  font-size: 12.5px;
+  font-weight: 550;
+  text-align: center;
+}

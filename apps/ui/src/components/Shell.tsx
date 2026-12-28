@@ -98,7 +98,8 @@ import { parseNotificationLink, pushEnabled, type NotificationLink } from "../li
 import { hasPerm, PERM, PERM_ALL } from "../lib/permissions";
 import { remote } from "../lib/remote";
 import { actionIds, chord, describe, type Action } from "../lib/keybinds";
-import { getSettings, updateSettings, useHotkeys } from "../lib/settings";
+import { getSettings, updateSettings, useHotkeys, subscribeSettings } from "../lib/settings";
+import { streamerMode, setStreamerModeEnabled, useStreamerMode } from "../lib/streamerMode";
 import { isDesktop, tauri } from "../lib/session";
 import { notifyDesktop, playMessageSound, setDndMode, syncUnreadTitleAndBadge } from "../lib/sound";
 import { toast } from "../lib/toast";
@@ -401,6 +402,22 @@ export function Shell({
         (previewKind === "camera" && !v.cameraOn && !v.cameraBusy)) setPreviewKind(null);
   }, [section, guildView, previewKind, v.status, v.sharing, v.cameraOn, v.cameraBusy, v.shareBusy]);
   const callSnap = useCall();
+  const streamerActive = useStreamerMode();
+  const autoStreamerRef = useRef(false);
+  const autoEnabled = useSyncExternalStore(subscribeSettings, () => getSettings().streamerModeAuto);
+  const autoSharing = autoEnabled && Boolean(v.sharing || callSnap.active?.sharing);
+  useEffect(() => {
+    if (!autoSharing || streamerMode.isActive()) return;
+    autoStreamerRef.current = true;
+    setStreamerModeEnabled(true);
+    return () => {
+      if (autoStreamerRef.current) setStreamerModeEnabled(false);
+      autoStreamerRef.current = false;
+    };
+  }, [autoSharing]);
+  useEffect(() => {
+    if (!streamerActive) autoStreamerRef.current = false;
+  }, [streamerActive]);
   const hotkeys = useHotkeys();
   const shortcutHint = (action: Action) => hotkeys[action] ? " (" + describe(hotkeys[action]) + ")" : "";
   // OS-registered actions arrive via global-action even in the foreground.
@@ -412,7 +429,7 @@ export function Shell({
     if (!bridge) return;
     let cancelled = false;
     void bridge.core
-      .invoke<{ registered: string[]; failed: string[] }>("global_hotkeys_sync", { bindings: hotkeys })
+      .invoke<{ registered: string[]; failed: string[] }>("global_hotkeys_sync", { bindings: { ...hotkeys, pushToMute: undefined } })
       .then(({ registered, failed }) => {
         if (cancelled) return;
         registeredActions.current = new Set(registered);
@@ -1910,7 +1927,7 @@ export function Shell({
           api<Guild>(`/guilds/${guild.id}/invite`, "POST")
             .then((g) => {
               setGuilds((prev) => prev.map((x) => (x.id === g.id ? { ...x, ...g } : x)));
-              toast(`New invite code: ${g.invite_code}`);
+              toast(streamerMode.isActive() ? "Invite code updated" : `New invite code: ${g.invite_code}`);
             })
             .catch((e) => toast((e as Error).message, "error"));
         },
@@ -2957,6 +2974,14 @@ export function Shell({
       }
     }}>
       {/* 1. Server Rail */}
+      {streamerActive && (
+        <div className="streamer-banner" role="status">
+          <span>Streamer Mode is enabled — local alerts muted</span>
+          <Button size="sm" variant="secondary" onClick={() => { autoStreamerRef.current = false; setStreamerModeEnabled(false); }}>
+            Disable
+          </Button>
+        </div>
+      )}
       <nav className="rail" aria-label="Navigation">
         <div className={"rail-item" + (section === "home" ? " active" : "")}>
           <button

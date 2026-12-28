@@ -16,6 +16,7 @@ import { previewAlert, requestNotificationPermission, showNotification } from ".
 import { startMicTest } from "../lib/micTest";
 import { toast } from "../lib/toast";
 import { formatWebRtcDiagnostics, getBrowserFallbackUrl, getWebRtcDiagnostics } from "../lib/webrtc";
+import { setStreamerModeEnabled, useStreamerMode } from "../lib/streamerMode";
 import { desktopUpdater, useUpdater } from "../lib/updater";
 import { HybridSetup } from "./Hybrid";
 import { KeybindSettings } from "./KeybindSettings";
@@ -138,6 +139,7 @@ export function SettingsModal({
 }) {
   const s = useSettings();
   const locale = useLocale();
+  const streamerActive = useStreamerMode();
   const act = useActivity();
   const upd = useUpdater();
   const { nodes, activeNodeId } = useNodes();
@@ -562,6 +564,18 @@ export function SettingsModal({
 
           {tab === "notifications" && (
             <div className="set-section">
+              <ToggleRow
+                title="Streamer Mode"
+                hint="Mutes local alerts and masks invite codes in server settings and chat text. Does not disable web push."
+                checked={streamerActive}
+                onChange={(v) => setStreamerModeEnabled(v)}
+              />
+              <ToggleRow
+                title="Auto-enable Streamer Mode while screen sharing"
+                hint="Automatically activates Streamer Mode when sharing your screen and restores prior preferences afterward."
+                checked={s.streamerModeAuto}
+                onChange={(v) => updateSettings({ streamerModeAuto: v })}
+              />
               {!isDesktop && <WebAppSettings key={`${nodeId}:${user.id}`} nodeId={nodeId} userId={user.id} />}
               <p className="set-hint">Use the bell in a server, channel, or conversation to save its notification settings to your account.</p>
               <ToggleRow

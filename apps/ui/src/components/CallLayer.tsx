@@ -153,7 +153,7 @@ export function CallLayer() {
           />
           <div className="call-mini-meta">
             <b>{c.active.peerName}</b>
-            <small>{elapsed}</small>
+            <small>{c.reconnecting ? "Reconnecting…" : elapsed}</small>
           </div>
           <button
             type="button"
@@ -216,6 +216,12 @@ export function CallLayer() {
                 <Minimize2 size={16} strokeWidth={1.8} />
               </button>
             </div>
+
+            {c.reconnecting && (
+              <div className="call-reconnect-banner" role="status" aria-live="polite">
+                Reconnecting to call…
+              </div>
+            )}
 
             <div className="call-stage">
               {previewKind && localTrack ? (
