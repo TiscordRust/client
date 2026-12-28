@@ -21,6 +21,7 @@ import {
   Mic,
   MicOff,
   Monitor,
+  Pause,
   MonitorUp,
   MoreHorizontal,
   AudioLines,
@@ -50,7 +51,7 @@ import {
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { useSort } from "../lib/sort";
-import { useActivity } from "../lib/activity";
+import { activityLabel, useActivity } from "../lib/activity";
 import {
   ackChannel,
   ackDm,
@@ -146,6 +147,7 @@ import {
   StreamPickerModal,
   WhisperModal,
 } from "./VoiceExtras";
+import { useStreamThumbnailPublisher } from "../lib/livePreview";
 import { LiveBadge } from "./LiveBadge";
 import { CameraControlsPopover, StreamControlsPopover } from "./MediaPopovers";
 import { NetworkStatus } from "./NetworkStatus";
@@ -272,7 +274,7 @@ export function Shell({
 
   const [inviteTarget, setInviteTarget] = useState<{ channel?: Channel } | null>(null);
   const [inviteInput, setInviteInput] = useState("");
-  const [destination, setDestination] = useState<{ guildId: string; channelId: string; asText?: boolean; message?: string } | null>(null);
+  const [destination, setDestination] = useState<{ guildId: string; channelId: string; asText?: boolean; message?: string; watch?: string } | null>(null);
   const [notification, setNotification] = useState<NotificationLink | null>(() => parseNotificationLink(new URL(location.href)));
   const [notificationMessage, setNotificationMessage] = useState<MessageDestination | null>(null);
   const [loadedGuild, setLoadedGuild] = useState<string | null>(null);
@@ -390,6 +392,8 @@ export function Shell({
   useMusicDuckingSync();
 
   const v = useVoice();
+  useStreamThumbnailPublisher(v, voice.sharePaused);
+  useEffect(() => { setStreamPickerOpen(false); setStreamMenuAnchor(null); }, [v.channel?.id, v.nodeId, v.sharing]);
   useEffect(() => {
     if (v.status !== "connected" || !v.canSpeak || v.audioOnly) setStreamPickerOpen(false);
   }, [v.status, v.canSpeak, v.audioOnly]);
@@ -1337,6 +1341,9 @@ export function Shell({
     [guildId],
   );
 
+  const liveMembers = useMemo(() => new Map(
+    presence.filter(p => p.sharing && p.guild_id === guildId).map(p => [p.user_id, p]),
+  ), [presence, guildId]);
   const byChannel = useMemo(() => {
     const m = new Map<string, VoiceMember[]>();
     for (const p of presence) m.set(p.channel_id, [...(m.get(p.channel_id) ?? []), p]);
@@ -1387,6 +1394,20 @@ export function Shell({
       return next;
     });
     void ackChannel(c.id).catch(() => {});
+  }
+
+  function liveBadge(c: Channel, p: VoiceMember) {
+    const nodeId = guild?._nodeId ?? activeNodeId;
+    const here = v.channel?.id === c.id && v.nodeId === nodeId && v.status !== "idle";
+    const peer = here ? v.peers.find(x => x.identity === p.user_id) : undefined;
+    if (!(peer?.sharing ?? p.sharing)) return null;
+    return <LiveBadge name={p.username} watching={peer?.watching} join={here ? undefined : c.name}
+      target={{ nodeId, channelId: c.id, userId: p.user_id, encrypted: guild?.is_encrypted || (here && v.e2eeActive) }}
+      onWatch={p.user_id === user.id ? undefined : enabled => {
+        if (!here) return openVoice(c, undefined, p.user_id);
+        voice.watch(enabled ? p.user_id : null);
+        if (enabled) { setSection("guild"); setGuildView("voice"); setMobileNav(false); }
+      }} />;
   }
 
   function openVoice(c: Channel, password?: string, watch?: string, backendId?: string) {
@@ -1453,14 +1474,15 @@ export function Shell({
     } else if (c.kind === "text" || destination.asText) {
       openText(c);
       if (destination.message) requestMessageJump(c.id, destination.message);
-    } else if (v.channel?.id === c.id) {
+    } else if (v.channel?.id === c.id && v.nodeId === (guild._nodeId ?? activeNodeId)) {
+      if (destination.watch) voice.watch(destination.watch);
       setGuildView("voice");
     } else {
       setConfirm({
         title: `Join ${c.name}?`,
         description: `Connect to voice in ${guild.name}${v.channel ? " and leave your current voice channel" : ""}?`,
         confirmLabel: "Join Voice",
-        run: async () => openVoice(c),
+        run: async () => openVoice(c, undefined, destination.watch),
       });
     }
   }, [destination, loadedGuild, guildId, channels, guild]);
@@ -1791,7 +1813,12 @@ export function Shell({
     for (const blocked of friends.blocked) people.delete(blocked.id);
     return people;
   }, [homeTab, activeGroup?.members, dmPeer, friends.friends, friends.blocked, guild?._nodeId, activeNodeId, loadedGuild, guildId, members, user]);
-  const linkDirectory = useMemo(() => ({ guilds, channels, profiles }), [guilds, channels, profiles]);
+  const memberDirectory = useMemo(() => new Map(members.map(m => [m.id, m])), [members]);
+  const linkDirectory = useMemo(() => ({
+    guilds, channels, profiles,
+    directory: activeNodeId && loadedGuild && loadedGuild === guildId
+      ? { guild: loadedGuild, node: activeNodeId, byChannel, members: memberDirectory } : undefined,
+  }), [guilds, channels, profiles, activeNodeId, loadedGuild, guildId, byChannel, memberDirectory]);
   const inGuildChat = section === "guild" && loadedGuild === guildId && !!guildId;
   const audienceMembers = useMemo(
     () => inGuildChat && guild && !guild.hide_members && canListMembers
@@ -2209,6 +2236,8 @@ export function Shell({
     const mutualClose = Boolean(fr && fr.close && fr.close_back);
     const topRole = m.roles?.[0];
     const localMuted = m.id !== user.id && voice.isUserMuted(m.id);
+    const live = liveMembers.get(m.id);
+    const room = live && voiceChannels.find(c => c.id === live.channel_id);
 
     return (
       <div
@@ -2290,17 +2319,17 @@ export function Shell({
         />
         <div className="mem-stack">
           <div className="mem-info">
-            <b style={topRole ? { color: topRole.color } : undefined}>
-              {topRole?.icon && <span className="role-ico-inline">{topRole.icon}</span>}
+            <b title={m.nickname || m.username} style={topRole ? { color: topRole.color } : undefined}>
               {m.nickname || m.username}
             </b>
             {m.hidden && <span className="bot-tag" title="Hidden from the public member list">Hidden</span>}
+            {live && room && liveBadge(room, live)}
             {m.is_bot && <span className="bot-tag">BOT</span>}
             {m.role !== "member" && (
               <span className={"role-pill " + m.role}>{m.role === "owner" ? "Owner" : "Admin"}</span>
             )}
             {topRole && (
-              <span className="role-pill custom" style={{ borderColor: topRole.color, color: topRole.color }}>
+              <span className="role-pill custom" title={topRole.name} style={{ borderColor: topRole.color, color: topRole.color }}>
                 {topRole.icon ? `${topRole.icon} ` : ""}{topRole.name}
               </span>
             )}
@@ -2310,8 +2339,8 @@ export function Shell({
           </div>
           {m.online && m.activity ? (
             <small className="game-line">
-              <img className="game-mini-ico" src={gameIconUrl(m.activity.game_id)} alt="" />
-              <span>Playing <b>{m.activity.name}</b></span>
+              <img className="game-mini-ico" src={gameIconUrl(m.activity.game_id)} alt={m.activity.detail ? m.activity.name : ""} />
+              <span title={activityLabel(m.activity)}>{m.activity.detail ?? activityLabel(m.activity, true)}</span>
             </small>
           ) : m.status_text ? (
             <small className="mem-status" dir="auto">{m.status_text}</small>
@@ -2889,12 +2918,7 @@ export function Shell({
               </span>
               <span className="vmember-flags">
                 {(peer?.cameraOn ?? p.camera_on) && <span className="v-flag" title="Camera on"><Video size={14} aria-label="Camera on" /></span>}
-                {(peer?.sharing ?? p.sharing) && <LiveBadge name={p.username} watching={peer?.watching} join={here ? undefined : c.name}
-                  onWatch={isSelf ? undefined : enabled => {
-                    if (!here) return openVoice(c, undefined, p.user_id);
-                    voice.watch(enabled ? p.user_id : null);
-                    if (enabled) { setSection("guild"); setGuildView("voice"); setMobileNav(false); }
-                  }} />}
+                {liveBadge(c, p)}
                 {p.priority && <Star size={11} className="v-badge-prio" fill="currentColor" />}
                 {srvMuted ? (
                   <span className="v-flag danger" title="Server Muted"><MicOff size={12} strokeWidth={2} /></span>
@@ -3409,7 +3433,7 @@ export function Shell({
                       />
                       <div className="dm-meta">
                         <span className="nav-label">{f.username}</span>
-                        {f.activity && <small className="dm-sub">Playing {f.activity.name}</small>}
+                        {f.activity && <small className="dm-sub" title={activityLabel(f.activity)}>{activityLabel(f.activity, true)}</small>}
                       </div>
                       {f.close && f.close_back && <Star size={12} className="star-mini" fill="currentColor" />}
                       {unread > 0 && <span className="badge">{unread > 99 ? "99+" : unread}</span>}
@@ -3668,7 +3692,7 @@ export function Shell({
                 size="sm"
                 loading={v.shareBusy || streamPickerOpen}
                 variant={v.sharing ? "primary" : "ghost"}
-                icon={<Monitor size={15} strokeWidth={1.8} />}
+                icon={voice.sharePaused ? <Pause size={15} /> : <Monitor size={15} strokeWidth={1.8} />}
                 title={v.sharing ? "Stream settings" : "Share screen (choose quality & audio)"}
                 aria-label={v.sharing ? "Stream settings" : "Share screen"}
                 aria-expanded={v.sharing ? !!streamMenuAnchor : undefined}
@@ -3682,6 +3706,8 @@ export function Shell({
                 <StreamControlsPopover
                   anchor={streamMenuAnchor}
                   options={voice.getShareOptions()}
+                  paused={voice.sharePaused} switching={voice.changingSource}
+                  onPause={paused => voice.setSharePaused(paused)}
                   viewerCount={v.peers.find((p) => p.isLocal)?.viewers.length ?? 0}
                   onClose={() => setStreamMenuAnchor(null)}
                   onChange={(patch) => voice.updateShareOptions(patch)}
@@ -3783,11 +3809,13 @@ export function Shell({
             <div className="user-meta">
               <b>{user.username}</b>
               {conn !== "open" ? (
-                <small><Spinner size={11} /> Reconnecting</small>
+                <small title={conn === "connecting" ? "Reconnecting to server events" : "Disconnected"}>
+                  {conn === "connecting" ? "Reconnecting…" : "Offline"}
+                </small>
               ) : act.current ? (
                 <small className="game-line">
                   <img className="game-mini-ico" src={gameIconUrl(act.current.game_id)} alt="" />
-                  <span>Playing {act.current.name}</span>
+                  <span title={activityLabel(act.current)}>{act.current.detail ?? activityLabel(act.current, true)}</span>
                 </small>
               ) : (
                 <small dir="auto">
@@ -3967,7 +3995,7 @@ export function Shell({
                       </button>
                       <span className="head-meta" dir="auto">
                         {activeDmFriend?.activity
-                          ? `Playing ${activeDmFriend.activity.name}`
+                          ? activityLabel(activeDmFriend.activity)
                           : activeDmFriend?.status_text || (activeDmFriend?.online ? "Online" : "Offline")}
                       </span>
                     </>
@@ -4040,9 +4068,10 @@ export function Shell({
             </header>
             <FriendsPanel
               data={friends}
-              onJoinVoice={room => {
+              nodeId={activeNodeId}
+              onJoinVoice={(room, watch) => {
                 selectGuild(room.guild_id);
-                setDestination({ guildId: room.guild_id, channelId: room.channel_id });
+                setDestination({ guildId: room.guild_id, channelId: room.channel_id, watch });
               }}
               reload={loadFriends}
               onOpenDm={openDm}
@@ -4468,6 +4497,7 @@ export function Shell({
         )}
       </Suspense>
       <StreamPickerModal
+        changing={v.sharing}
         open={streamPickerOpen && v.status === "connected" && v.canSpeak}
         allowNative={voice.canShareDesktop()}
         onClose={() => setStreamPickerOpen(false)}

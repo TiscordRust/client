@@ -29,6 +29,7 @@ export interface RemoteSnapshot {
 }
 
 interface HostCapture {
+  native?: NativeScreen;
   video: MediaStreamTrack;
   displayId?: string;
   displaySurface?: string;
@@ -44,6 +45,7 @@ class RemoteEngine {
   private pendingAccepted = new Map<string, { mode: "view" | "control"; nodeId: string }>();
   private listeners = new Set<() => void>();
   private room: Room | null = null;
+  private inputSequence = 0;
   private hostCapture: HostCapture | null = null;
 
   constructor() {
@@ -81,6 +83,10 @@ class RemoteEngine {
     });
     // Panic hotkey from the desktop shell
     void tauri()?.event.listen("remote-revoked", () => void this.end());
+    void tauri()?.event.listen("remote-host-pointer", ({ payload }) => {
+      const [id, paused, point] = payload as [string, boolean, [number, number] | null];
+      if (this.snap.active?.id === id) this.hostCapture?.native?.showHostPointer(paused, point);
+    });
   }
 
   private remoteApi<T = unknown>(nodeId: string | undefined, path: string, method = "GET", body?: unknown): Promise<T> {
@@ -162,16 +168,20 @@ class RemoteEngine {
     }
   }
 
-  private async acquireDesktopScreen(): Promise<HostCapture | null> {
+  private async acquireDesktopScreen(control: boolean): Promise<HostCapture | null> {
     const bridge = tauri()?.core;
     if (!bridge) return this.acquireBrowserScreen();
     const displays = await shareDisplays();
-    if (!displays.length) return this.acquireBrowserScreen();
+    if (!displays.length) {
+      if (control) throw new Error("Remote control requires an available desktop display.");
+      return this.acquireBrowserScreen();
+    }
     const session = crypto.randomUUID();
     const selection = await bridge
-      .invoke<StreamShareOptions | null>("screen_pick", { session })
+      .invoke<StreamShareOptions | null>("screen_pick", { session, allowWindows: !control })
       .catch(() => null);
     if (!selection) return null;
+    if (control && !displays.some(d => d.id === selection.display)) return null;
     if (!selection.display) {
       return this.acquireBrowserScreen();
     }
@@ -186,12 +196,13 @@ class RemoteEngine {
       audio: Boolean(selection.audio),
       display: selection.display,
       captureSession: session,
-    });
+    }, undefined, control);
     if (!cap) return null;
     return {
+      native,
       video: cap.video,
       displayId: selection.display,
-      displaySurface: "monitor",
+      displaySurface: selection.display.startsWith("window:") ? "window" : "monitor",
       width: cap.width,
       height: cap.height,
       fps: selection.fps,
@@ -224,7 +235,7 @@ class RemoteEngine {
             else granted = true;
           }
           if (accept) {
-            capture = await this.acquireDesktopScreen();
+            capture = await this.acquireDesktopScreen(mode === "control");
             if (!capture) accept = false;
           }
         } else {
@@ -279,21 +290,20 @@ class RemoteEngine {
       this.room = room;
       const active: Active = { id, role, mode: t.mode, peerName, peerId, nodeId };
       this.set({ outgoing: null, active });
+      let ready = false;
       if (role === "host" && t.mode === "control") {
+        let lastPointer = 0;
         room.on(RoomEvent.DataReceived, (payload, participant, _k, topic) => {
           // Only the session peer's input on the input topic ever reaches the OS, bound to sessionId.
-          if (
-            topic !== "input" ||
-            this.snap.active?.id !== id ||
-            (this.snap.active?.peerId && participant?.identity !== this.snap.active.peerId)
-          ) {
-            return;
-          }
+          if (!ready || this.room !== room || topic !== "input" || participant?.identity !== peerId) return;
           try {
-            void tauri()?.core.invoke("remote_input", {
-              sessionId: id,
-              event: JSON.parse(new TextDecoder().decode(payload)),
-            });
+            const event = JSON.parse(new TextDecoder().decode(payload));
+            // Lossy moves can arrive after a newer reliable click or release.
+            if (Number.isSafeInteger(event.seq) && event.type !== "key") {
+              if (event.type === "mouse_move" && event.seq <= lastPointer) return;
+              lastPointer = Math.max(lastPointer, event.seq);
+            }
+            void tauri()?.core.invoke("remote_input", { sessionId: id, event, position: event.position }).catch(() => {});
           } catch { /* ignore */ }
         });
       }
@@ -376,14 +386,13 @@ class RemoteEngine {
           throw new Error("Could not publish shared screen.");
         }
         if (t.mode === "control") {
-          void tauri()?.core.invoke("remote_set_display", {
-            displayId: localCapture.displayId ?? null,
-            width: localCapture.width ?? null,
-            height: localCapture.height ?? null,
-          });
-          if (localCapture.displaySurface && localCapture.displaySurface !== "monitor") {
-            this.set({ notice: "Tip: share an entire monitor for accurate remote mouse clicks." });
+          if (!localCapture.displayId || localCapture.displaySurface !== "monitor" || !tauri()?.core) {
+            throw new Error("Remote control requires an entire monitor.");
           }
+          await tauri()!.core.invoke("remote_set_display", {
+            sessionId: id, display: localCapture.displayId, width: localCapture.width, height: localCapture.height,
+          });
+          ready = this.room === room;
         }
       }
     } catch (e) {
@@ -397,7 +406,8 @@ class RemoteEngine {
   sendInput(ev: Record<string, unknown>, lossy: boolean) {
     const a = this.snap.active;
     if (!this.room || a?.role !== "controller" || a.mode !== "control") return;
-    void this.room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify(ev)), { reliable: !lossy, topic: "input" }).catch(() => {});
+    const packet = { ...ev, seq: ++this.inputSequence };
+    void this.room.localParticipant.publishData(new TextEncoder().encode(JSON.stringify(packet)), { reliable: !lossy, topic: "input" }).catch(() => {});
   }
 
   async end(notice?: string) {
@@ -422,71 +432,106 @@ class RemoteEngine {
 export const remote = new RemoteEngine();
 export const useRemote = () => useSyncExternalStore(remote.subscribe, remote.getSnapshot);
 
-/** Controller: forward local mouse/keyboard on the shared video to the host over the data channel. */
+/** Map only the visible object-fit: contain image. Drags may end outside it. */
+export function videoPoint(video: HTMLVideoElement, e: MouseEvent, clamp = false): [number, number] | null {
+  const { videoWidth, videoHeight } = video;
+  const r = video.getBoundingClientRect();
+  if (!videoWidth || !videoHeight || !r.width || !r.height) return null;
+  const scale = Math.min(r.width / videoWidth, r.height / videoHeight);
+  const w = videoWidth * scale, h = videoHeight * scale;
+  const x = (e.clientX - r.left - (r.width - w) / 2) / w;
+  const y = (e.clientY - r.top - (r.height - h) / 2) / h;
+  if (!clamp && (x < 0 || x > 1 || y < 0 || y > 1)) return null;
+  return [Math.min(1, Math.max(0, x)), Math.min(1, Math.max(0, y))];
+}
+
 export function captureInput(video: HTMLVideoElement): () => void {
   video.tabIndex = 0;
   video.focus();
   const send = (ev: Record<string, unknown>, lossy = false) => remote.sendInput(ev, lossy);
-  const norm = (e: MouseEvent) => {
-    const r = video.getBoundingClientRect();
-    const ar = video.videoWidth / video.videoHeight || r.width / r.height;
-    let w = r.width, h = r.height;
-    if (w / h > ar) w = h * ar; else h = w / ar;
-    const ox = r.left + (r.width - w) / 2, oy = r.top + (r.height - h) / 2;
-    return { x: Math.min(1, Math.max(0, (e.clientX - ox) / w)), y: Math.min(1, Math.max(0, (e.clientY - oy) / h)) };
-  };
-  const btn = (b: number) => (["left", "middle", "right"] as const)[b] ?? "left";
-  const pressedButtons = new Set<string>();
-  const releaseButtons = () => {
-    for (const b of pressedButtons) send({ type: "mouse_button", button: b, down: false });
-    pressedButtons.clear();
-  };
-  let last = 0;
+  const buttons = ["left", "middle", "right"];
+  const keys = new Map<string, string>();
+  let drag: { id: number; button: string } | undefined;
+  let frame = 0;
+  let pending: [number, number] | null = null;
+  function cancelMove() {
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+    pending = null;
+  }
+  function release(position?: [number, number] | null) {
+    cancelMove();
+    if (!drag) return;
+    const { id, button } = drag;
+    drag = undefined;
+    send({ type: "mouse_button", button, down: false, position });
+    if (video.hasPointerCapture(id)) video.releasePointerCapture(id);
+  }
+  function reset() {
+    release();
+    for (const [code, key] of keys) send({ type: "key", key, code, down: false });
+    keys.clear();
+    video.classList.remove("pointing");
+  }
   const h = {
-    mousemove: (e: MouseEvent) => { const n = performance.now(); if (n - last < 16) return; last = n; send({ type: "mouse_move", ...norm(e) }, true); },
-    mousedown: (e: MouseEvent) => {
+    pointermove: (e: PointerEvent) => {
+      if (!e.isPrimary || (drag && drag.id !== e.pointerId)) return;
+      pending = videoPoint(video, e, !!drag);
+      video.classList.toggle("pointing", !!pending);
+      if (frame || !pending) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (pending) send({ type: "mouse_move", x: pending[0], y: pending[1] }, true);
+        pending = null;
+      });
+    },
+    pointerdown: (e: PointerEvent) => {
+      const position = videoPoint(video, e);
+      const button = buttons[e.button];
+      if (!e.isPrimary || drag || !position || !button) return;
+      cancelMove();
+      e.preventDefault();
       video.focus();
-      const b = btn(e.button);
-      pressedButtons.add(b);
-      send({ type: "mouse_move", ...norm(e) });
-      send({ type: "mouse_button", button: b, down: true });
-      e.preventDefault();
+      video.setPointerCapture(e.pointerId);
+      drag = { id: e.pointerId, button };
+      send({ type: "mouse_button", button, down: true, position });
     },
-    mouseup: (e: MouseEvent) => {
-      const b = btn(e.button);
-      pressedButtons.delete(b);
-      send({ type: "mouse_button", button: b, down: false });
-      e.preventDefault();
+    pointerup: (e: PointerEvent) => {
+      if (drag?.id === e.pointerId) release(videoPoint(video, e, true));
     },
+    pointercancel: reset,
+    lostpointercapture: (e: PointerEvent) => { if (drag?.id === e.pointerId) release(); },
+    pointerleave: () => { if (!drag) { cancelMove(); video.classList.remove("pointing"); } },
+    blur: reset,
     contextmenu: (e: Event) => e.preventDefault(),
     wheel: (e: WheelEvent) => {
-      send({ type: "scroll", dx: Math.trunc(Math.sign(e.deltaX) || 0), dy: Math.trunc(-Math.sign(e.deltaY) || 0) });
+      const position = videoPoint(video, e);
+      if (!position) return;
+      cancelMove();
+      send({ type: "scroll", dx: Math.sign(e.deltaX) || 0, dy: -Math.sign(e.deltaY) || 0, position });
       e.preventDefault();
     },
     keydown: (e: KeyboardEvent) => {
-      if (e.repeat && (e.key === "Control" || e.key === "Shift" || e.key === "Alt" || e.key === "Meta")) {
-        e.preventDefault();
-        return;
-      }
+      e.preventDefault();
+      if (e.repeat && ["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
+      keys.set(e.code, e.key);
       send({ type: "key", key: e.key, code: e.code, down: true });
+    },
+    keyup: (e: KeyboardEvent) => {
+      const key = keys.get(e.code);
+      if (!key) return;
+      keys.delete(e.code);
+      send({ type: "key", key, code: e.code, down: false });
       e.preventDefault();
     },
-    keyup: (e: KeyboardEvent) => { send({ type: "key", key: e.key, code: e.code, down: false }); e.preventDefault(); },
   };
-  const onWindowMouseUp = (e: MouseEvent) => {
-    const b = btn(e.button);
-    if (pressedButtons.delete(b)) {
-      send({ type: "mouse_button", button: b, down: false });
-    }
-  };
-  const opts = { passive: false } as const;
-  for (const [k, f] of Object.entries(h)) video.addEventListener(k, f as EventListener, opts);
-  window.addEventListener("mouseup", onWindowMouseUp);
-  window.addEventListener("blur", releaseButtons);
+  window.addEventListener("pointerup", h.pointerup);
+  window.addEventListener("blur", reset);
+  for (const [k, f] of Object.entries(h)) video.addEventListener(k, f as EventListener, { passive: false });
   return () => {
-    releaseButtons();
+    reset();
+    window.removeEventListener("pointerup", h.pointerup);
+    window.removeEventListener("blur", reset);
     for (const [k, f] of Object.entries(h)) video.removeEventListener(k, f as EventListener);
-    window.removeEventListener("mouseup", onWindowMouseUp);
-    window.removeEventListener("blur", releaseButtons);
   };
 }

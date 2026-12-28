@@ -7,6 +7,9 @@ use enigo::{Axis, Button as EButton, Direction, Enigo, Key, Keyboard, Mouse, Set
 use crate::{Button, DisplayRect, InputEvent, RemoteError};
 
 pub trait InputBackend {
+    fn host_pointer(&mut self) -> Option<(i32, i32)> {
+        None
+    }
     fn apply(&mut self, ev: &InputEvent) -> Result<(), RemoteError>;
     /// Release every key/button this backend pressed (called when control ends).
     fn release_all(&mut self);
@@ -19,6 +22,8 @@ pub struct EnigoBackend {
     keys_down: HashSet<String>,
     buttons_down: HashSet<u8>,
     display: Option<DisplayRect>,
+    #[cfg(windows)]
+    pointer: HostPointer,
 }
 
 impl EnigoBackend {
@@ -30,8 +35,42 @@ impl EnigoBackend {
             keys_down: HashSet::new(),
             buttons_down: HashSet::new(),
             display: None,
+            #[cfg(windows)]
+            pointer: HostPointer::default(),
         })
     }
+}
+
+#[derive(Default)]
+#[cfg(any(windows, test))]
+struct HostPointer {
+    last: Option<(i32, i32)>,
+    moved: Option<std::time::Instant>,
+}
+
+#[cfg(any(windows, test))]
+impl HostPointer {
+    fn busy(&mut self, pos: (i32, i32), held: bool, now: std::time::Instant) -> bool {
+        if self.last.replace(pos).is_some_and(|last| last != pos) || held {
+            self.moved = Some(now);
+        }
+        self.moved
+            .is_some_and(|at| now.duration_since(at).as_millis() < 750)
+    }
+}
+
+#[test]
+fn host_motion_temporarily_preempts_remote_input() {
+    use std::time::{Duration, Instant};
+    let mut pointer = HostPointer::default();
+    let now = Instant::now();
+    assert!(!pointer.busy((1, 1), false, now));
+    pointer.last = Some((4, 2)); // injected move
+    assert!(!pointer.busy((4, 2), false, now));
+    assert!(pointer.busy((5, 2), false, now));
+    assert!(pointer.busy((5, 2), false, now + Duration::from_millis(500)));
+    assert!(!pointer.busy((5, 2), false, now + Duration::from_secs(1)));
+    assert!(pointer.busy((5, 2), true, now + Duration::from_secs(2)));
 }
 
 fn be<E: std::fmt::Display>(e: E) -> RemoteError {
@@ -171,8 +210,33 @@ fn move_mouse_virtual_desktop(px: i32, py: i32) -> Result<(), RemoteError> {
 }
 
 impl InputBackend for EnigoBackend {
+    #[cfg(windows)]
+    fn host_pointer(&mut self) -> Option<(i32, i32)> {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+            GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON,
+        };
+        let held = [VK_LBUTTON, VK_MBUTTON, VK_RBUTTON]
+            .iter()
+            .enumerate()
+            .any(|(i, vk)| {
+                !self.buttons_down.contains(&(i as u8))
+                    && unsafe { GetAsyncKeyState(*vk as i32) } < 0
+            });
+        let Ok(pos) = self.enigo.location() else {
+            // Pause on an inaccessible desktop without reporting a position.
+            return Some((i32::MIN, i32::MIN));
+        };
+        self.pointer
+            .busy(pos, held, std::time::Instant::now())
+            .then_some(pos)
+    }
+
     fn set_display(&mut self, rect: Option<DisplayRect>) {
         self.display = rect.filter(|r| r.width > 0 && r.height > 0);
+        #[cfg(windows)]
+        {
+            self.pointer = HostPointer::default();
+        }
     }
 
     fn apply(&mut self, ev: &InputEvent) -> Result<(), RemoteError> {
@@ -185,11 +249,18 @@ impl InputBackend for EnigoBackend {
                         (0, 0, w, h)
                     }
                 };
-                let px = ox + (x * (w - 1).max(0) as f64).round() as i32;
-                let py = oy + (y * (h - 1).max(0) as f64).round() as i32;
+                let (px, py) = DisplayRect {
+                    x: ox,
+                    y: oy,
+                    width: w,
+                    height: h,
+                }
+                .pixel(*x, *y);
                 #[cfg(target_os = "windows")]
                 {
-                    move_mouse_virtual_desktop(px, py)
+                    move_mouse_virtual_desktop(px, py)?;
+                    self.pointer.last = Some((px, py));
+                    Ok(())
                 }
                 #[cfg(not(target_os = "windows"))]
                 {
@@ -204,8 +275,8 @@ impl InputBackend for EnigoBackend {
                 };
                 if *down {
                     self.buttons_down.insert(id);
-                } else {
-                    self.buttons_down.remove(&id);
+                } else if !self.buttons_down.remove(&id) {
+                    return Ok(());
                 }
                 self.enigo
                     .button(
@@ -258,8 +329,8 @@ impl InputBackend for EnigoBackend {
                         return Ok(());
                     }
                     self.keys_down.insert(key.clone());
-                } else {
-                    self.keys_down.remove(key);
+                } else if !self.keys_down.remove(key) {
+                    return Ok(());
                 }
                 self.enigo
                     .key(

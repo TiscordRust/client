@@ -71,6 +71,25 @@ pub struct DisplayRect {
     pub height: i32,
 }
 
+impl DisplayRect {
+    /// Do not disclose cursor coordinates from any unshared screen.
+    pub fn relative(self, (x, y): (i32, i32)) -> Option<[f64; 2]> {
+        let x = x.checked_sub(self.x)?;
+        let y = y.checked_sub(self.y)?;
+        if !(0..self.width).contains(&x) || !(0..self.height).contains(&y) {
+            return None;
+        }
+        Some([x as f64 / self.width as f64, y as f64 / self.height as f64])
+    }
+
+    fn pixel(self, x: f64, y: f64) -> (i32, i32) {
+        let axis = |origin: i32, size: i32, unit: f64| {
+            origin.saturating_add(((unit * size as f64).floor() as i32).clamp(0, (size - 1).max(0)))
+        };
+        (axis(self.x, self.width, x), axis(self.y, self.height, y))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Grant {
     pub session_id: String,
@@ -130,6 +149,14 @@ impl<B: InputBackend> RemoteGate<B> {
         }
         let ev = validate(ev)?;
         self.backend.lock().unwrap().apply(&ev)
+    }
+
+    /// Also sample while idle so a local drag interrupts a remote drag.
+    pub fn poll_host(&self) -> Option<(i32, i32)> {
+        let mut backend = self.backend.lock().unwrap();
+        let pos = backend.host_pointer()?;
+        backend.release_all();
+        Some(pos)
     }
 
     /// Apply input only if an active `Control` grant matches `session_id`.
@@ -199,6 +226,21 @@ mod tests {
 
     fn gate() -> RemoteGate<Mock> {
         RemoteGate::new(Mock::default())
+    }
+
+    #[test]
+    fn scaled_secondary_display_maps_edges_and_center() {
+        let rect = DisplayRect {
+            x: -2560,
+            y: -300,
+            width: 2560,
+            height: 1440,
+        };
+        assert_eq!(rect.pixel(0.0, 0.0), (-2560, -300));
+        assert_eq!(rect.pixel(0.5, 0.5), (-1280, 420));
+        assert_eq!(rect.pixel(1.0, 1.0), (-1, 1139));
+        assert_eq!(rect.relative((-1280, 420)), Some([0.5, 0.5]));
+        assert_eq!(rect.relative((0, 300)), None);
     }
 
     #[test]

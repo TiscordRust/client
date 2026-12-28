@@ -1,16 +1,21 @@
+import type { LiveTarget } from "../lib/livePreview";
+import { LivePreviewBadge } from "./LivePreviewBadge";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Monitor } from "lucide-react";
 import { Button, Modal } from "./ui";
 
-export function LiveBadge({ name, watching, onWatch, join }: {
+export function LiveBadge({ name, watching, onWatch, join, target }: {
   name: string;
   watching?: boolean;
   onWatch?: (enabled: boolean) => void;
   join?: string;
+  target?: LiveTarget;
 }) {
   const [open, setOpen] = useState(false);
   if (!onWatch) return <span className="live-badge">LIVE</span>;
+  if (target) return <LivePreviewBadge key={JSON.stringify(target)} target={target}
+    name={name} onWatch={onWatch} watching={watching} join={join} />;
   return <span onClick={e => e.stopPropagation()}>
     <button className="live-badge" type="button" aria-label={`Live stream by ${name}`} onClick={() => setOpen(true)}>LIVE</button>
     {open && createPortal(<Modal open size="sm" title="Live screen share" onClose={() => setOpen(false)}>

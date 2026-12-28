@@ -15,6 +15,7 @@ export default defineConfig({
     target: "es2022",
     chunkSizeWarningLimit: 1000,
     rolldownOptions: {
+      input: { main: "index.html", share: "share.html" },
       output: {
         codeSplitting: {
           groups: [

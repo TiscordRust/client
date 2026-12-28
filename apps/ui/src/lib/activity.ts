@@ -10,13 +10,33 @@ export interface ActivitySnapshot {
   catalog: GameInfo[];
   detected: GameInfo | null;
   current: GameActivity | null;
+  override?: string;
 }
+
+export const gameStates = ["In lobby", "Matchmaking", "In a match", "Practicing", "Spectating", "In the menu", "Singleplayer", "Multiplayer"];
+
+export function activityLabel(activity: GameActivity, compact = false) {
+  const { game_id, name, detail } = activity;
+  if (compact && game_id === "vscode") return detail ? `VS Code · ${detail}` : "VS Code";
+  if (game_id === "vscode") return detail ? `Editing ${detail} in ${name}` : `Using ${name}`;
+  return detail ? `${name} · ${detail}` : `Playing ${name}`;
+}
+
+interface ActivityScan {
+  processes: string[];
+  foreground?: string | null;
+  detail?: string | null;
+}
+
+type Update = { game_id: string | null; detail?: string };
 
 class ActivityTracker {
   private snap: ActivitySnapshot = { catalog: [], detected: null, current: null };
   private listeners = new Set<() => void>();
   private exeMap = new Map<string, GameInfo>();
-  private lastSentGameId: string | null | undefined = undefined;
+  private lastSent?: Update;
+  private scanId = 0;
+  private detectedDetail?: string;
   private pollTimer: number | null = null;
   private running = false;
   private revision = 0;
@@ -24,13 +44,18 @@ class ActivityTracker {
   constructor() {
     subscribeSettings(previous => {
       const current = getSettings();
-      if (previous.gameDetectionEnabled !== current.gameDetectionEnabled || previous.manualGameId !== current.manualGameId) {
+      if (previous.shareActivityDetails !== current.shareActivityDetails && !current.shareActivityDetails && this.running) {
+        this.detectedDetail = undefined;
+        this.publish(this.snap.detected, this.snap.current, undefined);
+      }
+      if (previous.gameDetectionEnabled !== current.gameDetectionEnabled || previous.manualGameId !== current.manualGameId ||
+          previous.shareActivityDetails !== current.shareActivityDetails) {
         void this.syncNow();
       }
     });
     onAnyNode("open", (_d, nodeId) => {
-      if (this.running && this.lastSentGameId !== undefined) {
-        sendToNode(nodeId, "activity.update", { game_id: this.lastSentGameId });
+      if (this.running && this.lastSent) {
+        sendToNode(nodeId, "activity.update", this.lastSent);
       }
     });
   }
@@ -74,33 +99,52 @@ class ActivityTracker {
       window.clearInterval(this.pollTimer);
       this.pollTimer = null;
     }
-    this.lastSentGameId = undefined;
-    this.set({ detected: null, current: null });
+    this.lastSent = undefined;
+    this.detectedDetail = undefined;
+    this.set({ detected: null, current: null, override: undefined });
+  }
+
+  setGameState(state: string) {
+    const { current, detected } = this.snap;
+    if (!current || current.game_id === "vscode" || !getSettings().shareActivityDetails) return;
+    if (!state || gameStates.includes(state)) this.publish(detected, current, state || undefined);
+  }
+
+  private publish(detected: GameInfo | null, base: GameActivity | null, override?: string) {
+    const detail = base && getSettings().shareActivityDetails ? override ?? this.detectedDetail : undefined;
+    const current = base ? { ...base, detail } : null;
+    const game_id = current?.game_id ?? null;
+    this.set({ detected, current, override });
+    if (game_id !== this.lastSent?.game_id || detail !== this.lastSent?.detail) {
+      this.lastSent = detail ? { game_id, detail } : { game_id };
+      broadcastAllNodes("activity.update", this.lastSent);
+    }
   }
 
   async syncNow() {
     if (!this.running) return;
+    const scanId = ++this.scanId;
     const revision = this.revision;
     const s = getSettings();
     let detected: GameInfo | null = null;
+    let detail: string | undefined;
 
     if (s.gameDetectionEnabled && isDesktop && this.exeMap.size > 0) {
       try {
-        const procs = await tauri()?.core.invoke<string[]>("list_running_processes");
+        const scan = s.shareActivityDetails
+          ? await tauri()?.core.invoke<ActivityScan>("scan_activity").catch(() => undefined)
+          : undefined;
+        const procs = scan?.processes ?? await tauri()?.core.invoke<string[]>("list_running_processes");
         if (procs) {
-          // Prefer actual games over dev tools (e.g. VS Code) when both are open.
-          let devFallback: GameInfo | null = null;
-          for (const p of procs) {
-            const match = this.exeMap.get(p.toLowerCase());
-            if (!match) continue;
-            if (match.category === "Dev") {
-              devFallback = match;
-            } else {
-              detected = match;
-              break;
-            }
+          const running = procs.map(p => this.exeMap.get(p.toLowerCase())).filter((g): g is GameInfo => !!g);
+          const focus = scan?.foreground ? this.exeMap.get(scan.foreground) : undefined;
+          detected = focus ?? running.find(g => g.id === this.snap.detected?.id && g.category !== "Dev")
+            ?? running.find(g => g.category !== "Dev") ?? running[0] ?? null;
+          if (focus) detail = scan?.detail ?? undefined;
+          if (s.shareActivityDetails && detected?.id === "lol") {
+            if (procs.includes("league of legends.exe")) detail = "In a match";
+            else if (!detail && procs.includes("leagueclientux.exe")) detail = "In client";
           }
-          if (!detected && devFallback) detected = devFallback;
         }
       } catch {
         /* ignore */
@@ -108,11 +152,11 @@ class ActivityTracker {
     }
 
     const latest = getSettings();
-    if (revision !== this.revision || latest.gameDetectionEnabled !== s.gameDetectionEnabled ||
+    if (scanId !== this.scanId || revision !== this.revision || latest.gameDetectionEnabled !== s.gameDetectionEnabled ||
+        latest.shareActivityDetails !== s.shareActivityDetails ||
         latest.manualGameId !== s.manualGameId) return;
     const manual = s.manualGameId ? this.snap.catalog.find((g) => g.id === s.manualGameId) ?? null : null;
     const chosen = s.gameDetectionEnabled ? (detected ?? manual) : null;
-    const nextId = chosen?.id ?? null;
 
     const current: GameActivity | null = chosen
       ? this.snap.current?.game_id === chosen.id
@@ -120,12 +164,8 @@ class ActivityTracker {
         : { game_id: chosen.id, name: chosen.name, started_at: Math.floor(Date.now() / 1000) }
       : null;
 
-    this.set({ detected, current });
-
-    if (nextId !== this.lastSentGameId) {
-      this.lastSentGameId = nextId;
-      broadcastAllNodes("activity.update", { game_id: nextId });
-    }
+    this.detectedDetail = detail;
+    this.publish(detected, current, current && current.game_id === this.snap.current?.game_id ? this.snap.override : undefined);
   }
 }
 

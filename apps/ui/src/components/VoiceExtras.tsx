@@ -5,7 +5,6 @@ import {
   Check,
   Lock,
   MessageSquare,
-  Monitor,
   Music,
   Plus,
   Radio,
@@ -23,48 +22,29 @@ import {
   type SoundboardClip,
 } from "../lib/api";
 import { on } from "../lib/events";
-import { shareDisplays } from "../lib/nativeScreen";
+import { SharePicker } from "./SharePicker";
 import { tauri } from "../lib/session";
 import { notifyDesktop, playPokeSound, playSoundboardClip } from "../lib/sound";
 import { toast } from "../lib/toast";
 import { type StreamShareOptions, useVoice, voice } from "../lib/voice";
 import { Avatar } from "./Avatar";
-import { ActionButton, Button, Input, Modal, Segmented, Switch } from "./ui";
-
-// ---------- 1. Stream Quality Picker (720p/1080p/Source, 5/15/30/60 FPS, System Audio) ----------
+import { ActionButton, Button, Input, Modal } from "./ui";
 
 const STREAM_PREF_KEY = "tiscord.stream.prefs";
-
-function loadStreamPref(): StreamShareOptions {
-  try {
-    const raw = localStorage.getItem(STREAM_PREF_KEY);
-    if (raw) {
-      const p = JSON.parse(raw) as Partial<StreamShareOptions>;
-      return {
-        resolution: p.resolution === "720p" || p.resolution === "source" || p.resolution === "4k" ? p.resolution : "1080p",
-        fps: p.fps === 5 || p.fps === 15 || p.fps === 60 ? p.fps : 30,
-        audio: p.audio !== false,
-        suppressLocalAudioPlayback: true,
-      };
-    }
-  } catch {
-    /* ignore */
-  }
-  return { resolution: "1080p", fps: 30, audio: true, suppressLocalAudioPlayback: true };
-}
 
 export function StreamPickerModal({
   open,
   onClose,
   onStart,
   allowNative = true,
+  changing = false,
 }: {
   open: boolean;
   onClose: () => void;
   onStart: (opts: StreamShareOptions) => void;
   allowNative?: boolean;
+  changing?: boolean;
 }) {
-  const [opts, setOpts] = useState<StreamShareOptions>(loadStreamPref);
   const [standard, setStandard] = useState(false);
   const callbacks = useRef({ onStart, onClose });
   callbacks.current = { onStart, onClose };
@@ -72,17 +52,15 @@ export function StreamPickerModal({
   useEffect(() => {
     setStandard(false);
     if (!open) return;
-    setOpts(loadStreamPref());
     const bridge = tauri()?.core;
     if (!allowNative || !bridge) { setStandard(true); return; }
     let active = true;
     let pending = false;
     const session = crypto.randomUUID();
-    void shareDisplays().then(async list => {
+    void Promise.resolve().then(async () => {
       if (!active) return;
-      if (!list.length) { setStandard(true); return; }
       pending = true;
-      const selection = await bridge.invoke<StreamShareOptions | null>("screen_pick", { session });
+      const selection = await bridge.invoke<StreamShareOptions | null>("screen_pick", { session, changing, allowWindows: true });
       pending = false;
       if (!active) return;
       callbacks.current.onClose();
@@ -90,79 +68,16 @@ export function StreamPickerModal({
       const { resolution, fps, audio, display } = selection;
       try { localStorage.setItem(STREAM_PREF_KEY, JSON.stringify({resolution, fps, audio})); } catch { /* optional */ }
       callbacks.current.onStart({ resolution, fps, audio, suppressLocalAudioPlayback: true,
-        ...(display ? {display, captureSession:session} : {}) });
+        ...(display ? {display, captureSession:session} : { displaySurface: "window" as const }) });
     }).catch(() => { if (active) setStandard(true); });
     return () => {
       active = false;
       if (pending) void bridge.invoke("screen_cancel_pick", { session }).catch(() => {});
     };
-  }, [open, allowNative]);
+  }, [open, allowNative, changing]);
 
   if (!open || !standard) return null;
-  function go() {
-    try {
-      localStorage.setItem(STREAM_PREF_KEY, JSON.stringify(opts));
-    } catch {
-      /* ignore */
-    }
-    onClose();
-    onStart(opts);
-  }
-
-  return (
-    <Modal open={open} onClose={onClose} title="Screen Share Quality" size="sm">
-      <div className="modal-stack">
-        <div className="set-hint">Viewers receive screen video and shared audio when they choose Watch.</div>
-        <div className="field">
-          <label>Resolution</label>
-          <Segmented
-            block
-            aria-label="Stream resolution"
-            value={opts.resolution}
-            onValueChange={(v) => setOpts((o) => ({ ...o, resolution: v as StreamShareOptions["resolution"] }))}
-            items={[
-              { value: "720p", label: "720p HD" },
-              { value: "1080p", label: "1080p FHD" },
-              { value: "source", label: "1440p" },
-              { value: "4k", label: "4K" },
-            ]}
-          />
-        </div>
-        <div className="field">
-          <label>Frame Rate</label>
-          <Segmented
-            block
-            aria-label="Stream frame rate"
-            value={String(opts.fps)}
-            onValueChange={(v) => setOpts((o) => ({ ...o, fps: Number(v) as StreamShareOptions["fps"] }))}
-            items={[
-              { value: "5", label: "5 FPS" },
-              { value: "15", label: "15 FPS" },
-              { value: "30", label: "30 FPS" },
-              { value: "60", label: "60 FPS" },
-            ]}
-          />
-        </div>
-        <div className="set-toggle">
-          <div>
-            <div className="set-title">Share System / App Audio</div>
-            <div className="set-hint">Enable audio in the system picker as well, if supported.</div>
-          </div>
-          <Switch
-            aria-label="Share system audio"
-            checked={opts.audio}
-            onCheckedChange={(audio) => setOpts((o) => ({ ...o, audio }))}
-          />
-        </div>
-        <div className="ui-dialog-actions">
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" icon={<Monitor size={15} strokeWidth={1.8} />} onClick={go}>
-            Start Stream
-          </Button>
-        </div>
-      </div>
-    </Modal>
-  );
+  return <SharePicker changing={changing} onClose={onClose} onStart={opts => { onClose(); onStart(opts); }} />;
 }
 
 // ---------- 2. Soundboard Modal / Pad Grid ----------

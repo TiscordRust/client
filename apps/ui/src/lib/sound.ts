@@ -88,8 +88,17 @@ export function playMessageSound(kind: AlertKind = "dm") {
   playAsset("message");
 }
 
-export function previewAlert(kind: "dm" | "join" | "leave" | "mute" | "deafen" | "stream") {
+export function previewAlert(kind: "dm" | "join" | "leave" | "mute" | "deafen" | "stream" | ActionSound) {
   switch (kind) {
+    case "accept":
+    case "decline":
+    case "cancel":
+    case "missed":
+    case "end":
+    case "pause":
+    case "resume":
+      actionTone(kind);
+      break;
     case "join":
       playAsset("call_join");
       break;
@@ -181,6 +190,27 @@ function rawTone(freq: number, startOffset: number, duration: number, gainPeak =
   gain.connect(c.destination);
   osc.start(now);
   osc.stop(now + duration + 0.02);
+}
+
+type ActionSound = "accept" | "decline" | "cancel" | "missed" | "end" | "pause" | "resume";
+const actionTones: Record<ActionSound, number[]> = {
+  accept: [520, 820], decline: [450, 260], cancel: [360], missed: [640, 430, 430],
+  end: [390, 285, 200], pause: [530, 390], resume: [390, 530],
+};
+
+export function playActionSound(action: ActionSound) {
+  const stream = action === "pause" || action === "resume";
+  if (!audible(stream ? "stream" : "call")) return;
+  actionTone(action);
+}
+
+function actionTone(action: ActionSound) {
+  const gain = Math.min(1, getSettings().alertVolume / 100) * 0.1;
+  if (!gain) return;
+  const step = action === "missed" ? 0.15 : 0.085;
+  actionTones[action].forEach((frequency, index) => {
+    rawTone(frequency, index * step, action === "cancel" ? 0.24 : 0.18, gain);
+  });
 }
 
 export function playSoundboardClip(soundId: string, builtin: boolean) {

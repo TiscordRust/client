@@ -1,7 +1,7 @@
 import { Bell, Bot, Camera, Copy, Download, ExternalLink, Gamepad2, Heart, HelpCircle, Image as ImageIcon, Keyboard, KeyRound, Laptop, LogOut, Mic, Power, Monitor, Palette, Plus, RefreshCw, Server, ShieldCheck, Star, Trash2, User as UserIcon, Volume2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { formatElapsed, useActivity } from "../lib/activity";
+import { activityLabel, activityTracker, formatElapsed, gameStates, useActivity } from "../lib/activity";
 import { api, type BotAccount, gameIconUrl, type Guild, uploadAvatar, uploadUserBanner, type User, userBannerUrl } from "../lib/api";
 import { type MessageDensity, readTheme, type ThemeFont, themePresets } from "../lib/appearance";
 import { e2eeManager } from "../lib/crypto/e2eeManager";
@@ -587,10 +587,12 @@ export function SettingsModal({
               {s.soundsEnabled && <SettingRow title="Alert volume" value={s.alertVolume + "%"}>
                 <Slider aria-label="Alert volume" min={0} max={100} value={s.alertVolume} onValueChange={alertVolume => updateSettings({ alertVolume })} />
                 <div className="alert-previews">
-                  {(["dm", "join", "leave", "mute", "deafen", "stream"] as const).map(kind =>
+                  {(["dm", "join", "leave", "mute", "deafen", "stream", "accept", "decline", "cancel", "missed", "end", "pause", "resume"] as const).map(kind =>
                     <Button key={kind} size="sm" variant="secondary" disabled={!s.alertVolume}
                       icon={<Volume2 size={14} />} onClick={() => previewAlert(kind)}>
-                      {{dm: "Message", join: "Join", leave: "Leave", mute: "Mute", deafen: "Deafen", stream: "Stream"}[kind]}
+                      {{dm: "Message", join: "Join", leave: "Leave", mute: "Mute", deafen: "Deafen", stream: "Stream",
+                        accept: "Accept", decline: "Decline", cancel: "Cancel call", missed: "Missed call",
+                        end: "Hang up", pause: "Pause stream", resume: "Resume stream"}[kind]}
                     </Button>)}
                 </div>
               </SettingRow>}
@@ -655,13 +657,27 @@ export function SettingsModal({
                 checked={s.gameDetectionEnabled}
                 onChange={(v) => updateSettings({ gameDetectionEnabled: v })}
               />
+              <ToggleRow
+                title="Share activity details"
+                hint="Show game status or the language open in VS Code. Windows checks supported foreground windows locally. File names and window titles stay on this device."
+                checked={s.gameDetectionEnabled && s.shareActivityDetails}
+                disabled={!s.gameDetectionEnabled}
+                onChange={(v) => updateSettings({ shareActivityDetails: v })}
+              />
+              {s.shareActivityDetails && act.current && act.current.game_id !== "vscode" && (
+                <SettingRow title="Game status" hint="If detection is unavailable, choose a status for this session. It resets when the game changes.">
+                  <Select aria-label="Game status" value={act.override ?? ""}
+                    items={[{ value: "", label: "Automatic" }, ...gameStates.map(value => ({ value, label: value }))]}
+                    onValueChange={state => activityTracker.setGameState(state)} />
+                </SettingRow>
+              )}
 
               <div className="act-preview-box">
                 {act.current ? (
                   <div className="mp-act-row">
                     <img className="mp-game-ico" src={gameIconUrl(act.current.game_id)} alt="" />
                     <div className="mp-act-meta">
-                      <b>Playing {act.current.name}</b>
+                      <b>{activityLabel(act.current)}</b>
                       <small>{act.detected ? "Detected automatically" : "Selected manually"} · {formatElapsed(act.current.started_at)} elapsed</small>
                     </div>
                   </div>

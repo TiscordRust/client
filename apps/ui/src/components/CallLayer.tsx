@@ -6,6 +6,7 @@ import {
   MicOff,
   Minimize2,
   Monitor,
+  Pause,
   Phone,
   PhoneIncoming,
   PhoneOff,
@@ -36,7 +37,7 @@ export function CallLayer() {
   const [picker, setPicker] = useState(false);
   const [camMenuAnchor, setCamMenuAnchor] = useState<HTMLElement | null>(null);
   const [streamMenuAnchor, setStreamMenuAnchor] = useState<HTMLElement | null>(null);
-  useEffect(() => { setPicker(false); setCamMenuAnchor(null); setStreamMenuAnchor(null); }, [c.active?.id]);
+  useEffect(() => { setPicker(false); setCamMenuAnchor(null); setStreamMenuAnchor(null); }, [c.active?.id, c.active?.sharing]);
   useEffect(() => { if (!c.active?.cameraOn) setCamMenuAnchor(null); }, [c.active?.cameraOn]);
   useEffect(() => { if (!c.active?.sharing) setStreamMenuAnchor(null); }, [c.active?.sharing]);
   const [, setTick] = useState(0);
@@ -133,6 +134,8 @@ export function CallLayer() {
         <StreamControlsPopover
           anchor={streamMenuAnchor}
           options={callEngine.getShareOptions()}
+          paused={callEngine.sharePaused} switching={callEngine.changingSource}
+          onPause={paused => callEngine.setSharePaused(paused)}
           viewerCount={c.active.myViewers.length}
           onClose={() => setStreamMenuAnchor(null)}
           onChange={(patch) => callEngine.updateShareOptions(patch)}
@@ -186,7 +189,7 @@ export function CallLayer() {
       {/* Active Call — Full Overlay */}
       {c.active && !c.active.minimized && (
         <div className="call-overlay" role="dialog" aria-label={`Call with ${c.active.peerName}`}>
-          <StreamPickerModal open={picker} onClose={() => setPicker(false)} onStart={opts => void callEngine.toggleShare(opts)} />
+          <StreamPickerModal open={picker} changing={c.active.sharing} onClose={() => setPicker(false)} onStart={opts => void callEngine.toggleShare(opts)} />
           <div className={"call-card" + (expanded ? " expanded" : "")}>
             <div className="call-top">
               <div className="call-top-title">
@@ -195,6 +198,7 @@ export function CallLayer() {
                 <b>{c.active.peerName}</b>
                 {c.active.remoteVideo && <Video size={14} aria-label="Camera on" />}
                 {c.active.remoteSharing && <LiveBadge name={c.active.peerName} watching={c.active.watching} onWatch={enabled => callEngine.watch(enabled)} />}
+                {callEngine.sharePaused && <span className="media-pop-badge">Stream paused</span>}
                 {c.active.sharing && c.active.myViewers.length > 0 && (
                   <span className="stream-viewers-chip" title={`Watching: ${c.active.myViewers.join(", ")}`}>
                     {c.active.myViewers.length} watching
@@ -288,7 +292,7 @@ export function CallLayer() {
                 disabled={c.active.connecting}
                 loading={c.active.shareBusy || picker}
                 variant={c.active.sharing ? "primary" : "secondary"}
-                icon={<Monitor size={17} strokeWidth={1.8} />}
+                icon={callEngine.sharePaused ? <Pause size={17} /> : <Monitor size={17} strokeWidth={1.8} />}
                 aria-label={c.active.sharing ? "Stream settings" : "Share screen"}
                 title={c.active.sharing ? "Stream settings" : "Share screen"}
                 aria-expanded={c.active.sharing ? !!streamMenuAnchor : undefined}

@@ -54,6 +54,7 @@ export interface Settings {
   desktopNotifications: boolean;
   streamerModeAuto: boolean;
   gameDetectionEnabled: boolean;
+  shareActivityDetails: boolean;
   manualGameId: string | null;
   autoCheckUpdates: boolean;
   updateIncludePrerelease: boolean;
@@ -92,6 +93,7 @@ const DEFAULTS: Settings = {
   desktopNotifications: typeof window !== "undefined" && "__TAURI__" in window,
   streamerModeAuto: true,
   gameDetectionEnabled: true,
+  shareActivityDetails: false,
   manualGameId: null,
   autoCheckUpdates: true,
   updateIncludePrerelease: false,
