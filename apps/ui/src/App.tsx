@@ -16,7 +16,7 @@ import { remote } from "./lib/remote";
 import { getSettings, subscribeSettings } from "./lib/settings";
 import { bindMotionPreference } from "./lib/motion";
 import { applyAppearance } from "./lib/appearance";
-import { applyLocaleToDocument, getLocale, t } from "./lib/i18n";
+import { applyLocaleToDocument, getLocale, t, useLocale } from "./lib/i18n";
 import { disablePush, enablePush, pushEnabled } from "./lib/pwa";
 import { voice } from "./lib/voice";
 import { isDesktop, needsServer, tauri } from "./lib/session";
@@ -27,6 +27,7 @@ export default function App() {
   const [phase, setPhase] = useState<Phase>(needsServer() ? "connect" : "boot");
   const [user, setUser] = useState<User | null>(null);
   const { nodes, activeNodeId } = useNodes();
+  const locale = useLocale();
 
   useLayoutEffect(bindMotionPreference, []);
 
@@ -217,7 +218,7 @@ export default function App() {
   const selected = nodes.find(n => n.id === activeNodeId);
   return (
     <div className="app-root">
-      <a href="#main-content" className="skip-link">{t("app.skipToContent")}</a>
+      <a href="#main-content" className="skip-link">{t("app.skipToContent", undefined, locale)}</a>
       {(phase === "app" || phase === "offline") && selected?.serverNodeId && selected.token &&
         selected.user && selected.capabilities.includes("hybrid-discovery-v1") &&
         <HybridSwitch key={JSON.stringify([selected.id, selected.user.id, selected.serverNodeId, selected.url])}
