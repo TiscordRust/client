@@ -290,16 +290,51 @@ export function MiniProfile({
             userId={profile.id}
             avatarUpdatedAt={profile.avatarUpdatedAt}
             guildAvatarKey={profile.guildAvatarKey ?? null}
-            size={64}
+            size={68}
             online={profile.online}
             presenceStatus={profile.presenceStatus}
           />
         </div>
-        <ActionButton type="button" className="ico-btn" style={{ marginInlineStart: "auto" }}
-          aria-label={uiText("Copy Profile Link")} data-tooltip={uiText("Copy Profile Link")}
-          onClick={() => copyInternalLink(profileLink(profile.id))}>
-          <Link2 size={18} />
-        </ActionButton>
+        <div className="mp-head-actions">
+          {!profile.isSelf && profile.isFriend && (
+            <ActionButton
+              type="button"
+              className={
+                "mp-head-btn" +
+                (profile.isMutualClose
+                  ? " is-mutual"
+                  : profile.isClose
+                    ? " is-close"
+                    : profile.hasCloseRequest
+                      ? " is-request"
+                      : "")
+              }
+              aria-pressed={Boolean(profile.isClose)}
+              aria-label={uiText("Toggle Close Friend")}
+              data-tooltip={
+                profile.isMutualClose
+                  ? uiText("Remove Close Friend")
+                  : profile.isClose
+                    ? uiText("Cancel Close Friend Request")
+                    : profile.hasCloseRequest
+                      ? uiText("Accept Close Friend Request")
+                      : uiText("Send Close Friend Request")
+              }
+              onClick={onToggleClose}
+            >
+              <Star size={15} strokeWidth={2} fill={profile.isClose ? "currentColor" : "none"} />
+            </ActionButton>
+          )}
+          <ActionButton
+            type="button"
+            className="mp-head-btn"
+            aria-label={uiText("Copy Profile Link")}
+            data-tooltip={uiText("Copy Profile Link")}
+            onClick={() => copyInternalLink(profileLink(profile.id))}
+          >
+            <Link2 size={15} strokeWidth={2} />
+          </ActionButton>
+        </div>
       </div>
 
       <div className="mp-body">
@@ -358,18 +393,13 @@ export function MiniProfile({
               </div>
             )}
           </div>
-          <div className="mp-badges">
-            {profile.role && profile.role !== "member" && (
+          {profile.role && profile.role !== "member" && (
+            <div className="mp-badges">
               <span className={"role-pill " + profile.role}>
                 {profile.role === "owner" ? uiText("Owner") : uiText("Admin")}
               </span>
-            )}
-            {profile.isMutualClose && (
-              <span className="pill pill-accent" data-tooltip={uiText("Mutual Close Friend")}>
-                <Star size={11} fill="currentColor" />
-              </span>
-            )}
-          </div>
+            </div>
+          )}
         </div>
 
         {editingStatus ? (
@@ -447,7 +477,7 @@ export function MiniProfile({
                     <span
                       key={r.id}
                       className={"mp-role-tag" + (removable ? " editable" : "")}
-                      style={{ borderColor: r.color, color: r.color }}
+                      style={{ color: r.color }}
                     >
                       {removable ? (
                         <ActionButton
@@ -578,6 +608,7 @@ export function MiniProfile({
                     size="sm"
                     variant={profile.serverMuted ? "danger" : "secondary"}
                     icon={<MicOff size={13} strokeWidth={1.8} />}
+                    data-tooltip={profile.serverMuted ? uiText("Un-Server Mute") : uiText("Server Mute")}
                     onClick={onToggleServerMute}
                   >
                     {profile.serverMuted ? uiText("Un-Server Mute") : uiText("Server Mute")}
@@ -588,6 +619,7 @@ export function MiniProfile({
                     size="sm"
                     variant={profile.serverDeafened ? "danger" : "secondary"}
                     icon={<HeadphoneOff size={13} strokeWidth={1.8} />}
+                    data-tooltip={profile.serverDeafened ? uiText("Un-Deafen") : uiText("Server Deafen")}
                     onClick={onToggleServerDeafen}
                   >
                     {profile.serverDeafened ? uiText("Un-Deafen") : uiText("Server Deafen")}
@@ -615,19 +647,11 @@ export function MiniProfile({
                   {onPoke && (
                     <Button size="sm" variant="secondary" icon={<BellRing size={14} strokeWidth={1.8} />} data-tooltip={uiText("Poke user")} aria-label={uiText("Poke user")} onClick={() => { onClose(); onPoke(); }} />
                   )}
+                  {profile.isMutualClose && (
+                    <Button size="sm" variant="secondary" icon={<MonitorUp size={14} strokeWidth={1.8} />} data-tooltip={uiText("Ask to Remote Desktop")} aria-label={uiText("Ask to Remote Desktop")} onClick={() => { onClose(); onRemote(); }} />
+                  )}
                 </>
               )}
-              {profile.isMutualClose && profile.online && (
-                <Button size="sm" variant="secondary" icon={<MonitorUp size={14} strokeWidth={1.8} />} data-tooltip={uiText("Ask to Remote Desktop")} aria-label={uiText("Ask to Remote Desktop")} onClick={() => { onClose(); onRemote(); }} />
-              )}
-              <Button
-                size="sm"
-                variant={profile.isClose ? "primary" : "ghost"}
-                icon={<Star size={14} strokeWidth={1.8} fill={profile.isClose ? "currentColor" : "none"} />}
-                data-tooltip={profile.isMutualClose ? uiText("Remove Close Friend") : profile.isClose ? uiText("Cancel Close Friend Request") : profile.hasCloseRequest ? uiText("Accept Close Friend Request") : uiText("Send Close Friend Request")}
-                aria-label={uiText("Toggle Close Friend")}
-                onClick={() => { onToggleClose(); onClose(); }}
-              />
             </>
           ) : (
             <>
