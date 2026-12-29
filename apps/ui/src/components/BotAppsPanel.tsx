@@ -8,19 +8,24 @@ import { t as uiText } from "../lib/i18n";
 // - My Bots & Installed Server Bots Hub (wired directly to /api/bots & /api/guilds/:id/apps)
 
 import {
+  Activity,
   ArrowDown,
   ArrowUp,
   Bot,
   Check,
+  CheckCircle2,
   Copy,
   Disc3,
   Headphones,
   KeyRound,
+  Link2,
   ListMusic,
+  Lock,
   Music,
   Pause,
   Play,
   Plus,
+  Radio,
   RefreshCw,
   Repeat,
   Repeat1,
@@ -220,7 +225,7 @@ export function MusicMiniDock({
   }
 
   return (
-    <div className="music-mini-dock" role="region" aria-label={uiText("Now playing")}>
+    <div className={"music-mini-dock" + (isPlaying ? " is-playing" : "")} role="region" aria-label={uiText("Now playing")}>
       <button type="button" className="m-mini-open" onClick={onOpenPlayer}>
         <div className="m-mini-art">
           <TrackArt src={track.thumbnail_url} fallback={<Disc3 size={18} className={isPlaying ? "spin-slow" : ""} />} />
@@ -695,36 +700,52 @@ export function BotAppsPanel({
   }
 
   const selectableRoles = roles.filter((r) => !r.is_default);
+  const navTabs: { value: BotAppsTab; label: string; icon: React.ReactNode; count?: number }[] = [
+    { value: "player", label: uiText("Music Player"), icon: <Music size={14} /> },
+    { value: "artists", label: uiText("Artists{0}", { 0: "" }).trim(), icon: <Radio size={14} />, count: selectedArtists.length || undefined },
+    { value: "playlists", label: uiText("Playlists{0}", { 0: "" }).trim(), icon: <ListMusic size={14} />, count: st?.playlists.length || undefined },
+    { value: "dj", label: uiText("DJ & Roles"), icon: <Shield size={14} /> },
+    { value: "bots", label: uiText("Bots & Apps"), icon: <Bot size={14} /> },
+  ];
 
   return (
     <Modal open={open} onClose={onClose} title={uiText("Bot Apps · {0}", { 0: guildName })} size="lg">
       <div className="botapps-shell">
         <div className="botapps-nav">
-          <Segmented
-            aria-label={uiText("Bot Apps navigation")}
-            value={tab}
-            onValueChange={(v) => setTab(v as BotAppsTab)}
-            items={[
-              { value: "player", label: uiText("Music Player") },
-              { value: "artists", label: uiText("Artists{0}", { 0: selectedArtists.length ? ` (${selectedArtists.length})` : "" }) },
-              { value: "playlists", label: uiText("Playlists{0}", { 0: st?.playlists.length ? ` (${st.playlists.length})` : "" }) },
-              { value: "dj", label: uiText("DJ & Roles") },
-              { value: "bots", label: uiText("Bots & Apps") },
-            ]}
-          />
+          <div className="m-tabs" role="tablist" aria-label={uiText("Bot Apps navigation")}>
+            {navTabs.map((item) => {
+              const active = tab === item.value;
+              return (
+                <button
+                  key={item.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className={"m-tab" + (active ? " active" : "")}
+                  onClick={() => setTab(item.value)}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                  {item.count !== undefined && <span className="m-tab-count">{item.count}</span>}
+                </button>
+              );
+            })}
+          </div>
           <span className={roleBadge.cls} data-tooltip={uiText("Your effective Music Bot role in this server")}>
-              <Shield size={12} />
+            <Shield size={12} />
             {roleBadge.text}
           </span>
         </div>
 
         {tab !== "bots" && m.error && !st ? (
-          <div className="m-empty-box">
-            <Music size={24} />
+          <div className="m-empty-box m-card">
+            <div className="m-empty-ico"><Music size={24} /></div>
             <b>{uiText("Music player unavailable")}</b>
             <p>{uiText(m.error)}</p>
-            <Button size="sm" variant="primary" onClick={() => musicClient.refresh()}>{uiText("Retry")}</Button>
-            <Button size="sm" variant="secondary" onClick={() => setTab("bots")}>{uiText("Open Bots & Apps")}</Button>
+            <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
+              <Button size="sm" variant="primary" onClick={() => musicClient.refresh()}>{uiText("Retry")}</Button>
+              <Button size="sm" variant="secondary" onClick={() => setTab("bots")}>{uiText("Open Bots & Apps")}</Button>
+            </div>
           </div>
         ) : tab === "player" ? (
           <div className="m-panel">
@@ -738,193 +759,210 @@ export function BotAppsPanel({
               </div>
             )}
 
-            {/* Now Playing Hero Card */}
-            <div className="m-hero">
-              <div className="m-hero-art">
-                <TrackArt src={current?.thumbnail_url} fallback={<Disc3 size={34} className={isPlaying ? "spin-slow" : ""} />} />
-              </div>
-              <div className="m-hero-body">
-                <div className="m-hero-top">
+            {/* Now Playing Hero Deck */}
+            <div className={"m-hero" + (isPlaying ? " is-playing" : "") + (current ? " has-track" : "")}>
+              <div className="m-hero-main">
+                <div className="m-hero-art">
+                  <TrackArt src={current?.thumbnail_url} fallback={<Disc3 size={38} className={isPlaying ? "spin-slow" : ""} />} />
+                </div>
+                <div className="m-hero-info">
+                  <div className="m-hero-eyebrow">
+                    <span className={"m-live-state" + (isPlaying ? " live" : current ? " paused" : "")}>
+                      {isPlaying ? (
+                        <span className="m-eq" aria-hidden="true"><i /><i /><i /></span>
+                      ) : (
+                        <i className="m-state-dot" />
+                      )}
+                      {isPlaying ? uiText("Now playing") : current ? uiText("Paused") : uiText("Idle")}
+                    </span>
+                    {current && (
+                      <div className="m-hero-badges">
+                        <span className={sourceBadgeClass(current.source)}>{sourceLabel(current.source)}</span>
+                        {currentError && <span className="m-status error">{uiText("Unavailable")}</span>}
+                        {current.status === "resolving" && <span className="m-status resolving" role="status" aria-label={uiText("Loading track")}><Spinner size={11} /></span>}
+                        {current.is_auto !== 0 && <span className="m-src auto">{uiText("Auto")}</span>}
+                      </div>
+                    )}
+                  </div>
+
                   <div className="m-hero-titles">
-                    <b dir="auto">{current ? current.title : uiText("Nothing playing right now")}</b>
+                    <b dir="auto" data-tooltip={current ? current.title : undefined}>
+                      {current ? current.title : uiText("Nothing playing right now")}
+                    </b>
                     <small dir="auto">
                       {current
                         ? uiText("{0} · Requested by {1}", { 0: current.artist || uiText("Unknown artist"), 1: current.requested_by_name })
                         : uiText("Search below or paste a YouTube Music, SoundCloud, or Spotify link / playlist")}
                     </small>
                   </div>
-                  {current && (
-                    <div className="m-hero-badges">
-                      <span className={sourceBadgeClass(current.source)}>{sourceLabel(current.source)}</span>
-                      {currentError && <span className="m-status error">{uiText("Unavailable")}</span>}
-                      {current.status === "resolving" && <span className="m-status resolving" role="status" aria-label={uiText("Loading track")}><Spinner size={12} /></span>}
-                      {current.is_auto !== 0 && <span className="m-src auto">{uiText("Auto")}</span>}
+
+                  {currentError && current?.error_message && (
+                    <div className="m-err-strip">{current.error_message}</div>
+                  )}
+
+                  {isDj && controllerActive && controller && (
+                    <div className={"m-dj-lock" + (isControlling ? " mine" : " other")}>
+                      <Lock size={12} />
+                      <span>
+                        {isControlling
+                          ? uiText("You have DJ control")
+                          : uiText("Controlled by {0}", { 0: controller.username })}
+                      </span>
+                      {isControlling ? (
+                        <Button size="sm" variant="ghost" onClick={() => control("release_control")}>
+                          {uiText("Release Control")}
+                        </Button>
+                      ) : isAdmin ? (
+                        <Button size="sm" variant="secondary" onClick={() => control("take_control")}>
+                          {uiText("Take Control")}
+                        </Button>
+                      ) : null}
                     </div>
                   )}
                 </div>
+              </div>
 
-                {currentError && current?.error_message && (
-                  <small className="m-err-note" style={{ fontSize: 12 }}>{current.error_message}</small>
-                )}
+              {/* Progress & Seek */}
+              <div className="m-progress-row" dir="ltr">
+                <span>{currentError ? "0:00" : formatDuration(displayPosMs)}</span>
+                <input
+                  type="range"
+                  className="ui-slider m-seek"
+                  min={0}
+                  max={durMs > 0 ? durMs : 1}
+                  value={!currentError && durMs > 0 ? Math.min(displayPosMs, durMs) : 0}
+                  disabled={!current || currentError || !canDjControl || durMs <= 0}
+                  aria-label={uiText("Seek track")}
+                  style={{ "--pct": `${pct}%` } as React.CSSProperties}
+                  onChange={(e) => setSeekDraftMs(Number(e.target.value))}
+                  onPointerUp={commitSeek}
+                  onTouchEnd={commitSeek}
+                  onKeyUp={(e) => {
+                    if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(e.key)) {
+                      commitSeek();
+                    }
+                  }}
+                  onBlur={commitSeek}
+                />
+                <span>{!currentError && durMs > 0 ? formatDuration(durMs) : "–:––"}</span>
+              </div>
 
-                {isDj && controllerActive && controller && (
-                  <div className="m-banner" style={{ margin: "6px 0", padding: "6px 10px" }}>
-                    <span>
-                      {isControlling
-                        ? uiText("You have DJ control")
-                        : uiText("Controlled by {0}", { 0: controller.username })}
-                    </span>
-                    {isControlling ? (
-                      <Button size="sm" variant="ghost" onClick={() => control("release_control")}>
-                        {uiText("Release Control")}
-                      </Button>
-                    ) : isAdmin ? (
-                      <Button size="sm" variant="secondary" onClick={() => control("take_control")}>
-                        {uiText("Take Control")}
-                      </Button>
-                    ) : null}
-                  </div>
-                )}
-
-                {/* Progress & Seek */}
-                <div className="m-progress-row" dir="ltr">
-                  <span>{currentError ? "0:00" : formatDuration(displayPosMs)}</span>
-                  <input
-                    type="range"
-                    className="ui-slider m-seek"
-                    min={0}
-                    max={durMs > 0 ? durMs : 1}
-                    value={!currentError && durMs > 0 ? Math.min(displayPosMs, durMs) : 0}
-                    disabled={!current || currentError || !canDjControl || durMs <= 0}
-                    aria-label={uiText("Seek track")}
-                    style={{ "--pct": `${pct}%` } as React.CSSProperties}
-                    onChange={(e) => setSeekDraftMs(Number(e.target.value))}
-                    onPointerUp={commitSeek}
-                    onTouchEnd={commitSeek}
-                    onKeyUp={(e) => {
-                      if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(e.key)) {
-                        commitSeek();
-                      }
-                    }}
-                    onBlur={commitSeek}
-                  />
-                  <span>{!currentError && durMs > 0 ? formatDuration(durMs) : "–:––"}</span>
+              {/* Transport Controls & Personal Audio Capsule */}
+              <div className="m-controls-row">
+                <div className="m-transport">
+                  <button
+                    type="button"
+                    className="m-ctrl-btn"
+                    data-tooltip={lockedByOther && controller ? uiText("Controlled by {0}", { 0: controller.username }) : uiText("Shuffle queue (DJ)")}
+                    aria-label={uiText("Shuffle queue")}
+                    disabled={!canDjControl || (st?.queue.length ?? 0) < 2}
+                    onClick={() => control("shuffle")}
+                  >
+                    <Shuffle size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="m-ctrl-btn"
+                    data-tooltip={lockedByOther && controller ? uiText("Controlled by {0}", { 0: controller.username }) : uiText("Previous track (DJ)")}
+                    aria-label={uiText("Previous track")}
+                    disabled={!canDjControl || !current}
+                    onClick={() => control("prev")}
+                  >
+                    <SkipBack size={16} />
+                  </button>
+                  {currentError && current ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={<RefreshCw size={14} />}
+                      disabled={lockedByOther}
+                      onClick={() => control("retry", { track_id: current.id })}
+                    >
+                      {uiText("Retry")}
+                    </Button>
+                  ) : (
+                    <ActionButton
+                      type="button"
+                      className="m-play-btn"
+                      data-tooltip={isPlaying ? uiText("Pause") : uiText("Play")}
+                      aria-label={isPlaying ? uiText("Pause") : uiText("Play")}
+                      disabled={(!isDj && Boolean(current)) || lockedByOther}
+                      onClick={() => control(isPlaying ? "pause" : "resume")}
+                    >
+                      {isPlaying ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" style={{ marginInlineStart: 2 }} />}
+                    </ActionButton>
+                  )}
+                  {isDj ? (
+                    <button
+                      type="button"
+                      className="m-ctrl-btn"
+                      data-tooltip={lockedByOther && controller ? uiText("Controlled by {0}", { 0: controller.username }) : uiText("Skip")}
+                      aria-label={uiText("Skip")}
+                      disabled={!current || lockedByOther}
+                      onClick={() => control("skip")}
+                    >
+                      <SkipForward size={16} />
+                    </button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant={myVoteCast ? "primary" : "secondary"}
+                      icon={<SkipForward size={14} />}
+                      disabled={!current}
+                      onClick={() => control("vote_skip")}
+                    >
+                      {uiText("Vote Skip (")}{st?.playback.vote_skips.length ?? 0}/{st?.playback.vote_skip_needed ?? 1})
+                    </Button>
+                  )}
+                  <button
+                    type="button"
+                    className={"m-ctrl-btn" + (st?.settings.repeat_mode && st.settings.repeat_mode !== "off" ? " active" : "")}
+                    data-tooltip={lockedByOther && controller ? uiText("Controlled by {0}", { 0: controller.username }) : uiText("Repeat: {0}", { 0: uiText(st?.settings.repeat_mode ?? "off") })}
+                    aria-label={uiText("Cycle repeat mode")}
+                    disabled={!canDjControl}
+                    onClick={cycleRepeat}
+                  >
+                    {st?.settings.repeat_mode === "track" ? <Repeat1 size={15} /> : <Repeat size={15} />}
+                  </button>
                 </div>
 
-                {/* Transport Controls */}
-                <div className="m-controls-row">
-                  <div className="m-transport">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon={<Shuffle size={14} />}
-                      data-tooltip={lockedByOther && controller ? uiText("Controlled by {0}", { 0: controller.username }) : uiText("Shuffle queue (DJ)")}
-                      aria-label={uiText("Shuffle queue")}
-                      disabled={!canDjControl || (st?.queue.length ?? 0) < 2}
-                      onClick={() => control("shuffle")}
-                    />
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon={<SkipBack size={14} />}
-                      data-tooltip={lockedByOther && controller ? uiText("Controlled by {0}", { 0: controller.username }) : uiText("Previous track (DJ)")}
-                      aria-label={uiText("Previous track")}
-                      disabled={!canDjControl || !current}
-                      onClick={() => control("prev")}
-                    />
-                    {currentError && current ? (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        icon={<RefreshCw size={14} />}
-                        disabled={lockedByOther}
-                        onClick={() => control("retry", { track_id: current.id })}
-                      >
-                        {uiText("Retry")}
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        icon={isPlaying ? <Pause size={15} /> : <Play size={15} fill="currentColor" />}
-                        aria-label={isPlaying ? uiText("Pause") : uiText("Play")}
-                        disabled={(!isDj && Boolean(current)) || lockedByOther}
-                        onClick={() => control(isPlaying ? "pause" : "resume")}
-                      >
-                        {isPlaying ? uiText("Pause") : uiText("Play")}
-                      </Button>
-                    )}
-                    {isDj ? (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        icon={<SkipForward size={14} />}
-                        disabled={!current || lockedByOther}
-                        onClick={() => control("skip")}
-                      >
-                        {uiText("Skip")}
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant={myVoteCast ? "primary" : "secondary"}
-                        icon={<SkipForward size={14} />}
-                        disabled={!current}
-                        onClick={() => control("vote_skip")}
-                      >
-                        {uiText("Vote Skip (")}{st?.playback.vote_skips.length ?? 0}/{st?.playback.vote_skip_needed ?? 1})
-                      </Button>
-                    )}
-                    <Button
-                      size="sm"
-                      variant={st?.settings.repeat_mode !== "off" ? "secondary" : "ghost"}
-                      icon={st?.settings.repeat_mode === "track" ? <Repeat1 size={14} /> : <Repeat size={14} />}
-                      data-tooltip={lockedByOther && controller ? uiText("Controlled by {0}", { 0: controller.username }) : uiText("Repeat: {0}", { 0: uiText(st?.settings.repeat_mode ?? "off") })}
-                      aria-label={uiText("Cycle repeat mode")}
-                      disabled={!canDjControl}
-                      onClick={cycleRepeat}
-                    >
-                      {st?.settings.repeat_mode === "track" ? "1" : st?.settings.repeat_mode === "queue" ? uiText("All") : ""}
-                    </Button>
-                  </div>
-
-                  {/* Personal volume + auto-ducking */}
-                  <div className="m-local-vol">
-                    <button
-                      type="button"
-                      className="m-icon-btn"
-                      data-tooltip={m.localMuted ? uiText("Unmute for me") : uiText("Mute for me")}
-                      aria-label={uiText("Toggle local music mute")}
-                      onClick={() => musicClient.toggleLocalMute()}
-                    >
-                      {m.localMuted || m.localVolume === 0 ? <VolumeX size={15} /> : <Volume2 size={15} />}
-                    </button>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={m.localMuted ? 0 : m.localVolume}
-                      aria-label={uiText("My music volume")}
-                      data-tooltip={uiText("My volume: {0}%", { 0: m.localVolume })}
-                      className="ui-slider m-vol-slider" style={{ "--pct": (m.localMuted ? 0 : m.localVolume) + "%" } as React.CSSProperties}
-                      onChange={(e) => musicClient.setLocalVolume(Number(e.target.value))}
-                    />
-                    <button
-                      type="button"
-                      className={"m-duck-chip" + (m.autoDuck ? " on" : "")}
-                      data-tooltip={uiText("Smart auto-ducking: ignores short/quiet sounds, 0.5s fade, 3s hold")}
-                      onClick={() => musicClient.toggleAutoDuck()}
-                    >
-                      {uiText("Duck")}
-                    </button>
-                    {m.autoDuck && <DuckThresholdButton thresholdDb={m.duckThresholdDb} ducking={m.ducking} />}
-                  </div>
+                {/* Personal volume + auto-ducking capsule */}
+                <div className="m-local-vol">
+                  <button
+                    type="button"
+                    className={"m-icon-btn" + (m.localMuted ? " danger" : "")}
+                    data-tooltip={m.localMuted ? uiText("Unmute for me") : uiText("Mute for me")}
+                    aria-label={uiText("Toggle local music mute")}
+                    onClick={() => musicClient.toggleLocalMute()}
+                  >
+                    {m.localMuted || m.localVolume === 0 ? <VolumeX size={15} /> : <Volume2 size={15} />}
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={m.localMuted ? 0 : m.localVolume}
+                    aria-label={uiText("My music volume")}
+                    data-tooltip={uiText("My volume: {0}%", { 0: m.localVolume })}
+                    className="ui-slider m-vol-slider" style={{ "--pct": (m.localMuted ? 0 : m.localVolume) + "%" } as React.CSSProperties}
+                    onChange={(e) => musicClient.setLocalVolume(Number(e.target.value))}
+                  />
+                  <span className="m-vol-sep" aria-hidden="true" />
+                  <button
+                    type="button"
+                    className={"m-duck-chip" + (m.autoDuck ? " on" : "")}
+                    data-tooltip={uiText("Smart auto-ducking: ignores short/quiet sounds, 0.5s fade, 3s hold")}
+                    onClick={() => musicClient.toggleAutoDuck()}
+                  >
+                    {uiText("Duck")}
+                  </button>
+                  {m.autoDuck && <DuckThresholdButton thresholdDb={m.duckThresholdDb} ducking={m.ducking} />}
                 </div>
               </div>
             </div>
 
             {/* Universal Search & Smart URL Paste */}
-            <form className="m-search-bar" onSubmit={(e) => void runSearch(e)}>
+            <form className="m-search-card" onSubmit={(e) => void runSearch(e)}>
               <div className="m-search-sources">
                 <Segmented
                   aria-label={uiText("Music search source")}
@@ -941,7 +979,7 @@ export function BotAppsPanel({
                     { value: "soundcloud", label: "SoundCloud" },
                   ]}
                 />
-                <span className="m-mode-pill">
+                <span className={"m-mode-pill" + (isLikelyUrl(query) ? " detected" : "")}>
                   {isLikelyUrl(query)
                     ? uiText("Link auto-detected")
                     : searchSource === "soundcloud"
@@ -955,6 +993,7 @@ export function BotAppsPanel({
               </div>
               <div className="m-search-row">
                 <Input
+                  icon={<Search size={15} />}
                   placeholder={uiText("Search songs or paste YouTube / YT Music / SoundCloud / Spotify link…")}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
@@ -1012,11 +1051,9 @@ export function BotAppsPanel({
                       </div>
                       <div className="m-track-meta">
                         <b dir="auto">{r.title}</b>
-                        <small dir="auto">
-                          {r.artist || sourceLabel(r.source)}
-                          {r.duration_ms > 0 ? ` · ${formatDuration(r.duration_ms)}` : ""}
-                        </small>
+                        <small dir="auto">{r.artist || sourceLabel(r.source)}</small>
                       </div>
+                      {r.duration_ms > 0 && <span className="m-track-dur" dir="ltr">{formatDuration(r.duration_ms)}</span>}
                       <span className={sourceBadgeClass(r.source)}>{sourceLabel(r.source)}</span>
                       <div className="m-track-actions">
                         {isDj && (
@@ -1083,23 +1120,31 @@ export function BotAppsPanel({
                     const canRemove = canDjControl || (!isDj && t.requested_by === selfId);
                     return (
                       <div key={t.id} className={"m-track-row" + (isCur ? " active" : "")}>
-                        <span className="m-idx">{isCur ? "▶" : idx + 1}</span>
+                        <span className="m-idx">
+                          {isCur ? (
+                            isPlaying ? <span className="m-eq" aria-hidden="true"><i /><i /><i /></span> : "▶"
+                          ) : (
+                            idx + 1
+                          )}
+                        </span>
                         <div className="m-track-thumb">
                           <TrackArt src={t.thumbnail_url} fallback={<Music size={15} />} />
                         </div>
                         <div className="m-track-meta">
                           <b dir="auto">{t.title}</b>
-                          <small dir="auto">
-                            {t.artist || "—"} · {t.requested_by_name}
-                            {t.duration_ms > 0 ? ` · ${formatDuration(t.duration_ms)}` : ""}
-                          </small>
+                          <small dir="auto">{t.artist || "—"} · {t.requested_by_name}</small>
                           {t.status === "error" && t.error_message && (
                             <small className="m-err-note" data-tooltip={t.error_message}>{t.error_message}</small>
                           )}
                         </div>
+                        {t.duration_ms > 0 && <span className="m-track-dur" dir="ltr">{formatDuration(t.duration_ms)}</span>}
                         <span className={sourceBadgeClass(t.source)}>{sourceLabel(t.source)}</span>
                         {t.status === "resolving" && <span className="m-status resolving" role="status" aria-label={uiText("Loading track")}><Spinner size={12} /></span>}
-                        {t.status === "ready" && <span className="m-status ready">{uiText("Cached")}</span>}
+                        {t.status === "ready" && (
+                          <span className="m-cached-dot" data-tooltip={uiText("Cached")} aria-label={uiText("Cached")}>
+                            <CheckCircle2 size={13} />
+                          </span>
+                        )}
                         {t.status === "error" && <span className="m-status error">{uiText("Failed")}</span>}
                         <div className="m-track-actions">
                           {t.status === "error" ? (
@@ -1156,13 +1201,19 @@ export function BotAppsPanel({
           </div>
         ) : tab === "artists" ? (
           <div className="m-panel">
-            <div className="m-card">
-              <b>{uiText("Artist Radio & Multi-Artist Shuffle")}</b>
-              <p className="set-hint">
-                {uiText("Search and verify the exact artist or singer first — pick one to play their top songs, or select multiple artists to shuffle fairly between them.")}
-              </p>
+            <div className="m-card m-accent-card">
+              <div className="m-card-head">
+                <div className="m-card-ico accent"><Radio size={17} /></div>
+                <div className="m-card-head-text">
+                  <b>{uiText("Artist Radio & Multi-Artist Shuffle")}</b>
+                  <p className="set-hint">
+                    {uiText("Search and verify the exact artist or singer first — pick one to play their top songs, or select multiple artists to shuffle fairly between them.")}
+                  </p>
+                </div>
+              </div>
               <form className="m-search-row" onSubmit={(e) => void runArtistSearch(e)}>
                 <Input
+                  icon={<Search size={15} />}
                   placeholder={uiText("Search artist or singer (e.g. Daft Punk, Hayedeh, Shadmehr)…")}
                   value={artistQuery}
                   onChange={(e) => setArtistQuery(e.target.value)}
@@ -1183,7 +1234,10 @@ export function BotAppsPanel({
             {selectedArtists.length > 0 && (
               <div className="m-card m-radio-tray">
                 <div className="m-section-head">
-                  <b>{uiText("Selected Artists (")}{selectedArtists.length}/10)</b>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <Sparkles size={15} style={{ color: "var(--acc)" }} />
+                    <b>{uiText("Selected Artists (")}{selectedArtists.length}/10)</b>
+                  </div>
                   <Button size="sm" variant="ghost" onClick={() => setSelectedArtists([])}>
                     {uiText("Clear")}
                   </Button>
@@ -1204,7 +1258,7 @@ export function BotAppsPanel({
                   ))}
                 </div>
                 <div className="m-radio-actions">
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                  <div className="m-radio-opts">
                     <Select
                       aria-label={uiText("Number of tracks")}
                       value={radioCount}
@@ -1216,7 +1270,7 @@ export function BotAppsPanel({
                         { value: "50", label: uiText("50 tracks") },
                       ]}
                     />
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5 }}>
+                    <div className="m-inline-switch">
                       <Switch
                         checked={radioShuffle}
                         onCheckedChange={setRadioShuffle}
@@ -1242,32 +1296,37 @@ export function BotAppsPanel({
 
             <div className="m-queue-box">
               <div className="m-section-head">
-                <b>{artistResults.length > 0 ? uiText("Verify Artist ({0})", { 0: artistResults.length }) : uiText("Verified Artist Results")}</b>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <UserCheck size={15} style={{ color: "var(--ok)" }} />
+                  <b>{artistResults.length > 0 ? uiText("Verify Artist ({0})", { 0: artistResults.length }) : uiText("Verified Artist Results")}</b>
+                </div>
               </div>
               {artistSearching ? (
                 <div className="m-empty-box"><Spinner /></div>
               ) : artistResults.length === 0 ? (
                 <div className="m-empty-box small">
-                  <UserCheck size={22} />
+                  <div className="m-empty-ico"><UserCheck size={20} /></div>
                   <span>{uiText("Search an artist above to verify their official profile before queuing songs.")}</span>
                 </div>
               ) : (
-                <div className="m-track-list">
+                <div className="m-artist-grid">
                   {artistResults.map((a) => {
                     const selected = selectedArtists.some((x) => x.id === a.id && x.source === a.source);
                     return (
-                      <div key={`${a.source}:${a.id}`} className={"m-track-row" + (selected ? " active" : "")}>
+                      <div key={`${a.source}:${a.id}`} className={"m-artist-card" + (selected ? " active" : "")}>
                         <div className="m-artist-avatar">
-                          <TrackArt src={a.thumbnail_url} fallback={<UserCheck size={16} />} />
+                          <TrackArt src={a.thumbnail_url} fallback={<UserCheck size={18} />} />
                         </div>
                         <div className="m-track-meta">
-                          <b dir="auto" style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                            {a.name}
-                            <UserCheck size={13} style={{ color: "var(--ok)", flexShrink: 0 }} />
+                          <b dir="auto" className="m-artist-name">
+                            <span>{a.name}</span>
+                            <UserCheck size={13} className="m-verified-ico" />
                           </b>
                           <small dir="auto">{a.subtitle || (a.source === "ytmusic" ? uiText("YouTube Music Artist") : uiText("SoundCloud Artist"))}</small>
+                          <div className="m-artist-card-foot">
+                            <span className={sourceBadgeClass(a.source)}>{sourceLabel(a.source)}</span>
+                          </div>
                         </div>
-                        <span className={sourceBadgeClass(a.source)}>{sourceLabel(a.source)}</span>
                         <Button
                           size="sm"
                           variant={selected ? "primary" : "secondary"}
@@ -1285,19 +1344,52 @@ export function BotAppsPanel({
           </div>
         ) : tab === "playlists" ? (
           <div className="m-panel">
-            <div className="m-card">
-              <b>{uiText("Save Queue or Import Playlist")}</b>
-              <p className="set-hint">
-                {uiText("Create reusable server playlists from the current queue or import directly from Spotify, YouTube Music, YouTube, or SoundCloud.")}
-              </p>
+            <div className="m-card m-accent-card">
+              <div className="m-card-head">
+                <div className="m-card-ico accent"><ListMusic size={17} /></div>
+                <div className="m-card-head-text">
+                  <b>{uiText("Save Queue or Import Playlist")}</b>
+                  <p className="set-hint">
+                    {uiText("Create reusable server playlists from the current queue or import directly from Spotify, YouTube Music, YouTube, or SoundCloud.")}
+                  </p>
+                </div>
+              </div>
               <div className="m-pl-form">
-                <Input placeholder={uiText("Playlist name (e.g. Late Night Chill)")} value={plName} onChange={(e) => setPlName(e.target.value)} dir="auto" />
-                <Input placeholder={uiText("Optional Spotify / YT / SoundCloud playlist URL")} value={plUrl} onChange={(e) => setPlUrl(e.target.value)} dir="auto" />
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <Button size="sm" variant="primary" loading={savingPl} disabled={!plName.trim() || !plUrl.trim()} onClick={() => void createPlaylist(false)}>
+                <div className="m-pl-inputs">
+                  <Input
+                    icon={<Music size={14} />}
+                    placeholder={uiText("Playlist name (e.g. Late Night Chill)")}
+                    value={plName}
+                    onChange={(e) => setPlName(e.target.value)}
+                    dir="auto"
+                  />
+                  <Input
+                    icon={<Link2 size={14} />}
+                    placeholder={uiText("Optional Spotify / YT / SoundCloud playlist URL")}
+                    value={plUrl}
+                    onChange={(e) => setPlUrl(e.target.value)}
+                    dir="auto"
+                  />
+                </div>
+                <div className="m-pl-actions">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon={<Plus size={14} />}
+                    loading={savingPl}
+                    disabled={!plName.trim() || !plUrl.trim()}
+                    onClick={() => void createPlaylist(false)}
+                  >
                     {uiText("Import from URL")}
                   </Button>
-                  <Button size="sm" variant="secondary" icon={<Save size={14} />} loading={savingPl} disabled={!plName.trim() || (st?.queue.length ?? 0) === 0} onClick={() => void createPlaylist(true)}>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon={<Save size={14} />}
+                    loading={savingPl}
+                    disabled={!plName.trim() || (st?.queue.length ?? 0) === 0}
+                    onClick={() => void createPlaylist(true)}
+                  >
                     {uiText("Save Current Queue (")}{st?.queue.length ?? 0})
                   </Button>
                 </div>
@@ -1305,10 +1397,15 @@ export function BotAppsPanel({
             </div>
 
             <div className="m-queue-box">
-              <div className="m-section-head"><b>{uiText("Server Playlists (")}{st?.playlists.length ?? 0})</b></div>
+              <div className="m-section-head">
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <Disc3 size={15} style={{ color: "var(--acc)" }} />
+                  <b>{uiText("Server Playlists (")}{st?.playlists.length ?? 0})</b>
+                </div>
+              </div>
               {!st || st.playlists.length === 0 ? (
                 <div className="m-empty-box small">
-                  <ListMusic size={22} />
+                  <div className="m-empty-ico"><ListMusic size={20} /></div>
                   <span>{uiText("No saved playlists yet. Save the queue or import a Spotify playlist link above.")}</span>
                 </div>
               ) : (
@@ -1316,15 +1413,18 @@ export function BotAppsPanel({
                   {st.playlists.map((pl) => {
                     const isAuto = st.settings.auto_playlist_id === pl.id;
                     return (
-                      <div key={pl.id} className="m-track-row">
-                        <div className="m-track-thumb">
-                          <TrackArt src={pl.cover_url} fallback={<ListMusic size={15} />} />
+                      <div key={pl.id} className={"m-track-row m-pl-row" + (isAuto ? " active" : "")}>
+                        <div className="m-track-thumb m-pl-thumb">
+                          <TrackArt src={pl.cover_url} fallback={<ListMusic size={17} />} />
                         </div>
                         <div className="m-track-meta">
-                          <b dir="auto">{pl.name} {isAuto && <span className="m-src auto">{uiText("Auto-Playlist")}</span>}</b>
+                          <b dir="auto" className="m-pl-title">
+                            <span>{pl.name}</span>
+                            {isAuto && <span className="m-src auto">{uiText("Auto-Playlist")}</span>}
+                          </b>
                           <small>{pl.item_count} {uiText("tracks")}{pl.source_url ? uiText(" · Imported") : uiText(" · Saved queue")}</small>
                         </div>
-                        <div className="m-track-actions">
+                        <div className="m-track-actions always-visible">
                           <Button size="sm" variant="primary" icon={<Play size={13} />} disabled={lockedByOther} onClick={() => queuePlaylist(pl.id)}>
                             {uiText("Queue")}
                           </Button>
@@ -1353,10 +1453,14 @@ export function BotAppsPanel({
           </div>
         ) : tab === "dj" ? (
           <div className="m-panel">
-            <div className="m-card">
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                <div>
-                  <b>{uiText("Your Music Role:")} <span className={roleBadge.cls}>{roleBadge.text}</span></b>
+            <div className="m-card m-accent-card">
+              <div className="m-card-head">
+                <div className="m-card-ico accent"><Shield size={17} /></div>
+                <div className="m-card-head-text">
+                  <div className="m-card-title-row">
+                    <b>{uiText("Your Music Role:")}</b>
+                    <span className={roleBadge.cls}>{roleBadge.text}</span>
+                  </div>
                   <p className="set-hint">
                     <b>{uiText("Listeners")}</b> {uiText("can search, queue tracks, import playlists, remove their own tracks, and vote-skip.")}{" "}
                     <b>{uiText("DJs")}</b> {uiText("can force-skip, pause, seek, reorder, play next, clear queue, shuffle, and adjust server volume.")}
@@ -1366,9 +1470,17 @@ export function BotAppsPanel({
             </div>
 
             <div className="m-card">
-              <b>{uiText("Server DJ Configuration")} {!isAdmin && <small style={{ color: "var(--mut)" }}>{uiText("(Server Admin only)")}</small>}</b>
+              <div className="m-card-head compact">
+                <div className="m-card-ico"><SlidersHorizontal size={16} /></div>
+                <div className="m-card-head-text">
+                  <div className="m-card-title-row">
+                    <b>{uiText("Server DJ Configuration")}</b>
+                    {!isAdmin && <span className="m-mode-pill">{uiText("(Server Admin only)")}</span>}
+                  </div>
+                </div>
+              </div>
               <div className="m-dj-grid">
-                <div className="field">
+                <div className="field m-setting-tile">
                   <label>{uiText("Dedicated DJ Role (JMusicBot-style)")}</label>
                   <Select
                     aria-label={uiText("DJ Role")}
@@ -1381,7 +1493,7 @@ export function BotAppsPanel({
                     ]}
                   />
                 </div>
-                <div className="field">
+                <div className="field m-setting-tile">
                   <label>{uiText("Queue Algorithm")}</label>
                   <Select
                     aria-label={uiText("Queue algorithm")}
@@ -1394,7 +1506,7 @@ export function BotAppsPanel({
                     ]}
                   />
                 </div>
-                <div className="field">
+                <div className="field m-setting-tile">
                   <label>{uiText("Server Master Volume (")}{st?.settings.volume ?? 80}%)</label>
                   <input
                     aria-label={uiText("Server master volume")}
@@ -1408,7 +1520,7 @@ export function BotAppsPanel({
                     onChange={(e) => void control("set_volume", { volume: Number(e.target.value) })}
                   />
                 </div>
-                <div className="field">
+                <div className="field m-setting-tile">
                   <label>{uiText("Vote-Skip Threshold (")}{st?.settings.vote_skip_ratio ?? 50}%)</label>
                   <input
                     aria-label={uiText("Vote-skip threshold")}
@@ -1423,7 +1535,7 @@ export function BotAppsPanel({
                     onChange={(e) => void updateSettings({ vote_skip_ratio: Number(e.target.value) })}
                   />
                 </div>
-                <div className="field">
+                <div className="m-toggle-row">
                   <label>{uiText("Auto-Playlist Shuffle (MusicBot)")}</label>
                   <Switch
                     checked={Boolean(st?.settings.auto_playlist_shuffle)}
@@ -1432,7 +1544,7 @@ export function BotAppsPanel({
                     aria-label={uiText("Shuffle fallback tracks")}
                   />
                 </div>
-                <div className="field">
+                <div className="m-toggle-row">
                   <label>{uiText("Auto-Yield on Request")}</label>
                   <Switch
                     checked={Boolean(st?.settings.auto_playlist_auto_skip)}
@@ -1446,7 +1558,12 @@ export function BotAppsPanel({
 
             {st && (
               <div className="m-card">
-                <b>{uiText("Media Engine Diagnostics")}</b>
+                <div className="m-card-head compact">
+                  <div className="m-card-ico ok"><Activity size={16} /></div>
+                  <div className="m-card-head-text">
+                    <b>{uiText("Media Engine Diagnostics")}</b>
+                  </div>
+                </div>
                 <div className="m-diag-grid">
                   <div className="m-diag-item">
                     <span>{uiText("Resolver Engine")}</span>
@@ -1483,19 +1600,26 @@ export function BotAppsPanel({
         ) : (
           <div className="m-panel">
             {/* Built-in Interactive Apps Showcase */}
-            <div className="m-card">
-              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
-                <Sparkles size={16} />
-                <b>{uiText("Interactive Bot Apps")}</b>
+            <div className="m-card m-accent-card">
+              <div className="m-card-head">
+                <div className="m-card-ico accent"><Sparkles size={17} /></div>
+                <div className="m-card-head-text">
+                  <b>{uiText("Interactive Bot Apps")}</b>
+                  <p className="set-hint">
+                    {uiText("Run tiscord-music-bot with your server URL and bot token, then link it below.")}
+                    {isEncrypted && uiText(" Chat stays encrypted. The server and bot can see music searches, queue, requester details and audio. Linking grants no chat membership or call keys.")}
+                  </p>
+                </div>
               </div>
-              <p className="set-hint">
-                {uiText("Run tiscord-music-bot with your server URL and bot token, then link it below.")}
-                {isEncrypted && uiText(" Chat stays encrypted. The server and bot can see music searches, queue, requester details and audio. Linking grants no chat membership or call keys.")}
-              </p>
               {appsData?.music_bot && (
-                <div className="m-track-row">
+                <div className="m-linked-bot">
+                  <span className="m-linked-dot" aria-hidden="true" />
                   <b>{uiText("Music player ·")} {appsData.music_bot.username}</b>
-                  {appsData.can_manage_server && <Button size="sm" variant="secondary" onClick={() => linkPlayer("")}>{uiText("Disconnect player")}</Button>}
+                  {appsData.can_manage_server && (
+                    <Button size="sm" variant="secondary" onClick={() => linkPlayer("")}>
+                      {uiText("Disconnect player")}
+                    </Button>
+                  )}
                 </div>
               )}
               <div className="m-app-grid">
@@ -1503,7 +1627,7 @@ export function BotAppsPanel({
                   <div key={app.id} className="m-app-card">
                     <div className="m-app-icon"><Music size={22} /></div>
                     <div className="m-app-body">
-                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <div className="m-card-title-row">
                         <b>{app.name}</b>
                         <span className="m-src auto">{app.category}</span>
                       </div>
@@ -1525,13 +1649,21 @@ export function BotAppsPanel({
             {/* Bots installed in this server */}
             {appsData && appsData.guild_bots.length > 0 && (
               <div className="m-card">
-                <b>{uiText("Installed Server Bots (")}{appsData.guild_bots.length})</b>
+                <div className="m-card-head compact">
+                  <div className="m-card-ico"><Bot size={16} /></div>
+                  <div className="m-card-head-text">
+                    <b>{uiText("Installed Server Bots (")}{appsData.guild_bots.length})</b>
+                  </div>
+                </div>
                 <div className="m-track-list compact">
                   {appsData.guild_bots.map((b) => (
                     <div key={b.id} className="m-track-row">
-                      <div className="m-track-thumb"><Bot size={16} /></div>
+                      <div className="m-track-thumb"><Bot size={17} /></div>
                       <div className="m-track-meta">
-                        <b>{b.username} <span className="bot-tag">{uiText("BOT")}</span></b>
+                        <b className="m-pl-title">
+                          <span>{b.username}</span>
+                          <span className="bot-tag">{uiText("BOT")}</span>
+                        </b>
                         <small>{b.bio || uiText("{0} slash commands registered", { 0: b.commands.length })}</small>
                       </div>
                     </div>
@@ -1542,8 +1674,13 @@ export function BotAppsPanel({
 
             {/* Personal Bot Accounts Manager (/api/bots) */}
             <div className="m-card">
-              <b>{uiText("Developer · My Bot Accounts")}</b>
-              <p className="set-hint">{uiText("Use a dedicated bot token for the standalone music service.")}</p>
+              <div className="m-card-head">
+                <div className="m-card-ico"><KeyRound size={16} /></div>
+                <div className="m-card-head-text">
+                  <b>{uiText("Developer · My Bot Accounts")}</b>
+                  <p className="set-hint">{uiText("Use a dedicated bot token for the standalone music service.")}</p>
+                </div>
+              </div>
 
               {revealedToken && (
                 <div className="m-token-box">
@@ -1568,7 +1705,7 @@ export function BotAppsPanel({
               )}
 
               <form className="m-bot-create" onSubmit={(e) => void createBotAccount(e)}>
-                <Input placeholder={uiText("Bot username (dj-helper)")} value={newBotName} onChange={(e) => setNewBotName(e.target.value)} />
+                <Input icon={<Bot size={14} />} placeholder={uiText("Bot username (dj-helper)")} value={newBotName} onChange={(e) => setNewBotName(e.target.value)} />
                 <Input placeholder={uiText("Short description (optional)")} value={newBotBio} onChange={(e) => setNewBotBio(e.target.value)} />
                 <Button type="submit" size="sm" variant="primary" loading={creatingBot} disabled={!newBotName.trim()} icon={<Plus size={14} />}>
                   {uiText("Create Bot")}
@@ -1576,15 +1713,15 @@ export function BotAppsPanel({
               </form>
 
               {myBots.length > 0 && (
-                <div className="m-track-list compact" style={{ marginTop: 10 }}>
+                <div className="m-track-list compact">
                   {myBots.map((bot) => (
                     <div key={bot.id} className="m-track-row">
-                      <div className="m-track-thumb"><Bot size={16} /></div>
+                      <div className="m-track-thumb"><Bot size={17} /></div>
                       <div className="m-track-meta">
                         <b>{bot.username}</b>
                         <small>{bot.bio || uiText("Bot account")}</small>
                       </div>
-                      <div className="m-track-actions">
+                      <div className="m-track-actions always-visible">
                         {appsData?.can_manage_server && isEncrypted && !appsData.music_bot && (
                           <Button size="sm" variant="secondary" onClick={() => linkPlayer(bot.id)}>{uiText("Link music only")}</Button>
                         )}
