@@ -4,6 +4,15 @@ All notable changes to Tiscord are documented in this file.
 
 ## [Unreleased]
 
+## [0.5.9] - 2026-12-29 (Stable)
+
+### Changed
+- Redesigned the MiniProfile popover layout (`324px` width, unified card padding/borders/headers, tinted role pills, aligned local mute & volume slider, and properly scaled avatar presence indicator).
+- Moved the Close Friend toggle to the MiniProfile header utility bar alongside Copy Profile Link, removing the duplicate Mutual Close Friend badge and keeping the bottom action bar focused on primary communication controls.
+
+### Fixed
+- Fixed horizontal overflow and scrollbar clipping on the MiniProfile bottom action bar and moderation buttons across desktop and RTL/Persian layouts.
+
 ## [0.5.8] - 2026-12-29 (Stable)
 
 ### Added
