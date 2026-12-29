@@ -4,6 +4,15 @@ All notable changes to Tiscord are documented in this file.
 
 ## [Unreleased]
 
+## [0.5.11] - 2026-12-29 (Stable)
+
+### Added
+- Scoped Music Bot playback, controls, and mini-dock strictly to the user's active voice channel so listeners hear only the music playing in their own voice room and different voice rooms in the same server can play independent queues simultaneously.
+- Added a clear voice-channel notice and active room pill in the Music Player and Artists tabs.
+
+### Fixed
+- Fixed sudden mid-song playback jumps by ignoring routine `music.state` broadcasts (such as background queue prefetching or panel refreshes) while the same track is playing, applying late-join seeks cleanly on `loadedmetadata`, discarding stale `refresh()` responses, waiting for tracks to finish caching before opening the stream, and fixing seek-slider drag/blur commits.
+
 ## [0.5.10] - 2026-12-29 (Stable)
 
 ### Changed
