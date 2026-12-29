@@ -1,6 +1,6 @@
 [package]
 name = "tiscord-desktop"
-version = "0.5.11"
+version = "0.5.12"
 description = "Tiscord"
 edition = "2024"
 license.workspace = true
