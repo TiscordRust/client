@@ -195,16 +195,20 @@ export function MusicMiniDock({
   onOpenPlayer: () => void;
 }) {
   const m = useMusic();
+  const v = useVoice();
   const [nowTick, setNowTick] = useState(() => Date.now());
-  const controller = m.state?.guild_id === guildId ? m.state.playback.controller ?? null : null;
+  const inThisGuildVoice = Boolean(
+    v.status === "connected" && v.channel && v.channel.guild_id === guildId && m.voiceChannelId === v.channel.id,
+  );
+  const controller = inThisGuildVoice && m.state?.guild_id === guildId ? m.state.playback.controller ?? null : null;
   useEffect(() => {
     if (!controller || m.controllerExpiresAtMs <= Date.now()) return;
     setNowTick(Date.now());
     const id = window.setInterval(() => setNowTick(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, [controller?.user_id, m.controllerExpiresAtMs]);
-  const track = m.state?.guild_id === guildId ? m.state.playback.current_track : null;
-  if (!track || !m.state) return null;
+  const track = inThisGuildVoice && m.state?.guild_id === guildId ? m.state.playback.current_track : null;
+  if (!inThisGuildVoice || !track || !m.state) return null;
 
   const isDj = m.myRole === "admin" || m.myRole === "dj";
   const lockedByOther = Boolean(
@@ -343,15 +347,25 @@ export function BotAppsPanel({
   // DJ settings draft
   const [djSaving, setDjSaving] = useState(false);
   const [seekDraftMs, setSeekDraftMs] = useState<number | null>(null);
+  const seekDraftRef = useRef<number | null>(null);
+  const seekDragCleanupRef = useRef<(() => void) | null>(null);
+  const controlSeqRef = useRef(0);
   const [nowTick, setNowTick] = useState(() => Date.now());
 
   // Bots & Apps Hub state
   const [appsData, setAppsData] = useState<GuildAppsPayload | null>(null);
+  const [otherGuildState, setOtherGuildState] = useState<MusicState | null>(null);
+  const [otherGuildError, setOtherGuildError] = useState<string | null>(null);
   const [myBots, setMyBots] = useState<BotAccount[]>([]);
   const [newBotName, setNewBotName] = useState("");
   const [newBotBio, setNewBotBio] = useState("");
   const [creatingBot, setCreatingBot] = useState(false);
   const [revealedToken, setRevealedToken] = useState<{ name: string; token: string } | null>(null);
+
+  const inThisGuildVoice = Boolean(
+    v.status === "connected" && v.channel && v.channel.guild_id === guildId,
+  );
+  const activeVoiceChannel = inThisGuildVoice ? v.channel : null;
 
   useEffect(() => {
     if (open) setTab(initialTab);
@@ -359,9 +373,28 @@ export function BotAppsPanel({
 
   useEffect(() => {
     if (!open || !guildId) return;
-    musicClient.attachGuild(guildId);
-    void musicClient.refresh();
-  }, [open, guildId]);
+    if (m.guildId === guildId) {
+      setOtherGuildState(null);
+      setOtherGuildError(null);
+      void musicClient.refresh();
+      return;
+    }
+    let cancelled = false;
+    setOtherGuildError(null);
+    void api<MusicState>(`/guilds/${guildId}/music/state`)
+      .then((res) => {
+        if (!cancelled) setOtherGuildState(res);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setOtherGuildState(null);
+          setOtherGuildError(err instanceof Error ? err.message : uiText("Could not load Music Player"));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, guildId, m.guildId, activeVoiceChannel?.id]);
 
   const loadAppsAndBots = useCallback(async () => {
     try {
@@ -382,10 +415,17 @@ export function BotAppsPanel({
     }
   }, [open, tab, loadAppsAndBots]);
 
-  const st = m.state?.guild_id === guildId ? m.state : null;
-  const isAdmin = m.myRole === "admin";
-  const isDj = m.myRole === "admin" || m.myRole === "dj";
-  const controller = st?.playback.controller ?? null;
+  const st =
+    m.state?.guild_id === guildId
+      ? m.state
+      : otherGuildState?.guild_id === guildId
+        ? otherGuildState
+        : null;
+  const effectiveError = m.guildId === guildId ? m.error : otherGuildError;
+  const effectiveRole = m.guildId === guildId ? m.myRole : (st?.my_role ?? "member");
+  const isAdmin = effectiveRole === "admin";
+  const isDj = effectiveRole === "admin" || effectiveRole === "dj";
+  const controller = inThisGuildVoice ? (st?.playback.controller ?? null) : null;
   useEffect(() => {
     if (!controller || m.controllerExpiresAtMs <= Date.now()) return;
     setNowTick(Date.now());
@@ -395,25 +435,53 @@ export function BotAppsPanel({
   const controllerActive = Boolean(controller && m.controllerExpiresAtMs > nowTick);
   const isControlling = Boolean(isDj && controllerActive && controller?.user_id === selfId);
   const lockedByOther = Boolean(isDj && controllerActive && controller && controller.user_id !== selfId);
-  const canDjControl = isDj && !lockedByOther;
-  const current = st?.playback.current_track ?? null;
+  const canDjControl = inThisGuildVoice && isDj && !lockedByOther;
+  const current = inThisGuildVoice ? (st?.playback.current_track ?? null) : null;
   const currentError = current?.status === "error";
-  const isPlaying = Boolean(st?.playback.is_playing) && !currentError;
+  const isPlaying = inThisGuildVoice && Boolean(st?.playback.is_playing) && !currentError;
   const durMs = current?.duration_ms && current.duration_ms > 0 ? current.duration_ms : m.audioDurationMs;
   useEffect(() => {
+    seekDraftRef.current = null;
     setSeekDraftMs(null);
   }, [current?.id, currentError]);
   const displayPosMs = seekDraftMs ?? m.currentPosMs;
   const pct = !currentError && durMs > 0 ? Math.min(100, (displayPosMs / durMs) * 100) : 0;
-  const myVoteCast = Boolean(st?.playback.vote_skips.includes(selfId));
-  const roleBadge = roleLabel(m.myRole);
+  const myVoteCast = Boolean(inThisGuildVoice && st?.playback.vote_skips.includes(selfId));
+  const roleBadge = roleLabel(effectiveRole);
+  const voiceGateTooltip = uiText("Join a voice channel in this server first");
 
-  function commitSeek() {
-    if (seekDraftMs === null) return;
-    const target = seekDraftMs;
+  function commitSeek(explicitTarget?: number) {
+    const target = explicitTarget ?? seekDraftRef.current;
+    seekDraftRef.current = null;
     setSeekDraftMs(null);
+    if (target === null) return;
     if (!canDjControl || !current || currentError || durMs <= 0) return;
     void control("seek", { position_ms: target });
+  }
+
+  useEffect(() => {
+    return () => {
+      seekDragCleanupRef.current?.();
+      seekDragCleanupRef.current = null;
+    };
+  }, []);
+
+  function startSeekDrag() {
+    seekDragCleanupRef.current?.();
+    const finish = () => {
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      seekDragCleanupRef.current = null;
+      if (seekDraftRef.current !== null) {
+        commitSeek(seekDraftRef.current);
+      }
+    };
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+    seekDragCleanupRef.current = () => {
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+    };
   }
 
   async function runSearch(e?: React.FormEvent) {
@@ -471,12 +539,15 @@ export function BotAppsPanel({
   }
 
   async function control(action: string, extra?: Record<string, unknown>) {
+    const seq = ++controlSeqRef.current;
     try {
       const next = await api<MusicState>(`/guilds/${guildId}/music/control`, "POST", {
         action,
         ...extra,
       });
-      musicClient.applyState(next);
+      if (seq === controlSeqRef.current) {
+        musicClient.applyState(next);
+      }
     } catch (err) {
       toast(err instanceof Error ? err.message : uiText("Action failed"), "error");
     }
@@ -516,7 +587,11 @@ export function BotAppsPanel({
     setDjSaving(true);
     try {
       const next = await api<MusicState>(`/guilds/${guildId}/music/settings`, "PATCH", patch);
-      musicClient.applyState(next);
+      if (m.guildId === guildId) {
+        musicClient.applyState(next);
+      } else {
+        setOtherGuildState(next);
+      }
       toast(uiText("Music settings updated"), "info");
     } catch (err) {
       toast(err instanceof Error ? err.message : uiText("Could not save settings"), "error");
@@ -737,11 +812,11 @@ export function BotAppsPanel({
           </span>
         </div>
 
-        {tab !== "bots" && m.error && !st ? (
+        {tab !== "bots" && effectiveError && !st ? (
           <div className="m-empty-box m-card">
             <div className="m-empty-ico"><Music size={24} /></div>
             <b>{uiText("Music player unavailable")}</b>
-            <p>{uiText(m.error)}</p>
+            <p>{uiText(effectiveError)}</p>
             <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
               <Button size="sm" variant="primary" onClick={() => musicClient.refresh()}>{uiText("Retry")}</Button>
               <Button size="sm" variant="secondary" onClick={() => setTab("bots")}>{uiText("Open Bots & Apps")}</Button>
@@ -749,7 +824,17 @@ export function BotAppsPanel({
           </div>
         ) : tab === "player" ? (
           <div className="m-panel">
-            {m.autoplayBlocked && isPlaying && (
+            {!inThisGuildVoice && (
+              <div className="m-voice-gate" role="status">
+                <Headphones size={18} />
+                <div>
+                  <b>{uiText("Join a voice channel to listen or play music")}</b>
+                  <p>{uiText("Music plays per voice channel. Join any voice room in this server to listen with the DJ or play a separate queue for your room.")}</p>
+                </div>
+              </div>
+            )}
+
+            {inThisGuildVoice && m.autoplayBlocked && isPlaying && (
               <div className="m-autoplay-banner">
                 <Headphones size={16} />
                 <span>{uiText("Your browser paused automatic playback.")}</span>
@@ -775,14 +860,22 @@ export function BotAppsPanel({
                       )}
                       {isPlaying ? uiText("Now playing") : current ? uiText("Paused") : uiText("Idle")}
                     </span>
-                    {current && (
-                      <div className="m-hero-badges">
-                        <span className={sourceBadgeClass(current.source)}>{sourceLabel(current.source)}</span>
-                        {currentError && <span className="m-status error">{uiText("Unavailable")}</span>}
-                        {current.status === "resolving" && <span className="m-status resolving" role="status" aria-label={uiText("Loading track")}><Spinner size={11} /></span>}
-                        {current.is_auto !== 0 && <span className="m-src auto">{uiText("Auto")}</span>}
-                      </div>
-                    )}
+                    <div className="m-hero-badges">
+                      {activeVoiceChannel && (
+                        <span className="m-room-pill" data-tooltip={uiText("Active voice room for this music player")}>
+                          <Volume2 size={11} />
+                          <span dir="auto">{activeVoiceChannel.name}</span>
+                        </span>
+                      )}
+                      {current && (
+                        <>
+                          <span className={sourceBadgeClass(current.source)}>{sourceLabel(current.source)}</span>
+                          {currentError && <span className="m-status error">{uiText("Unavailable")}</span>}
+                          {current.status === "resolving" && <span className="m-status resolving" role="status" aria-label={uiText("Loading track")}><Spinner size={11} /></span>}
+                          {current.is_auto !== 0 && <span className="m-src auto">{uiText("Auto")}</span>}
+                        </>
+                      )}
+                    </div>
                   </div>
 
                   <div className="m-hero-titles">
@@ -834,15 +927,22 @@ export function BotAppsPanel({
                   disabled={!current || currentError || !canDjControl || durMs <= 0}
                   aria-label={uiText("Seek track")}
                   style={{ "--pct": `${pct}%` } as React.CSSProperties}
-                  onChange={(e) => setSeekDraftMs(Number(e.target.value))}
-                  onPointerUp={commitSeek}
-                  onTouchEnd={commitSeek}
+                  onPointerDown={startSeekDrag}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    seekDraftRef.current = val;
+                    setSeekDraftMs(val);
+                  }}
+                  onTouchEnd={() => commitSeek()}
                   onKeyUp={(e) => {
                     if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(e.key)) {
                       commitSeek();
                     }
                   }}
-                  onBlur={commitSeek}
+                  onBlur={() => {
+                    seekDraftRef.current = null;
+                    setSeekDraftMs(null);
+                  }}
                 />
                 <span>{!currentError && durMs > 0 ? formatDuration(durMs) : "–:––"}</span>
               </div>
@@ -884,9 +984,9 @@ export function BotAppsPanel({
                     <ActionButton
                       type="button"
                       className="m-play-btn"
-                      data-tooltip={isPlaying ? uiText("Pause") : uiText("Play")}
+                      data-tooltip={!inThisGuildVoice ? voiceGateTooltip : isPlaying ? uiText("Pause") : uiText("Play")}
                       aria-label={isPlaying ? uiText("Pause") : uiText("Play")}
-                      disabled={(!isDj && Boolean(current)) || lockedByOther}
+                      disabled={!inThisGuildVoice || (!isDj && Boolean(current)) || lockedByOther}
                       onClick={() => control(isPlaying ? "pause" : "resume")}
                     >
                       {isPlaying ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" style={{ marginInlineStart: 2 }} />}
@@ -896,9 +996,9 @@ export function BotAppsPanel({
                     <button
                       type="button"
                       className="m-ctrl-btn"
-                      data-tooltip={lockedByOther && controller ? uiText("Controlled by {0}", { 0: controller.username }) : uiText("Skip")}
+                      data-tooltip={!inThisGuildVoice ? voiceGateTooltip : lockedByOther && controller ? uiText("Controlled by {0}", { 0: controller.username }) : uiText("Skip")}
                       aria-label={uiText("Skip")}
-                      disabled={!current || lockedByOther}
+                      disabled={!inThisGuildVoice || !current || lockedByOther}
                       onClick={() => control("skip")}
                     >
                       <SkipForward size={16} />
@@ -908,7 +1008,7 @@ export function BotAppsPanel({
                       size="sm"
                       variant={myVoteCast ? "primary" : "secondary"}
                       icon={<SkipForward size={14} />}
-                      disabled={!current}
+                      disabled={!inThisGuildVoice || !current}
                       onClick={() => control("vote_skip")}
                     >
                       {uiText("Vote Skip (")}{st?.playback.vote_skips.length ?? 0}/{st?.playback.vote_skip_needed ?? 1})
@@ -1013,7 +1113,7 @@ export function BotAppsPanel({
                   variant="primary"
                   icon={<Plus size={14} />}
                   loading={adding}
-                  disabled={!query.trim() || lockedByOther}
+                  disabled={!query.trim() || !inThisGuildVoice || lockedByOther}
                   onClick={() => void enqueueInput({ query: query.trim() })}
                 >
                   {isLikelyUrl(query) ? uiText("Add Link") : uiText("Quick Play")}
@@ -1032,7 +1132,7 @@ export function BotAppsPanel({
                         size="sm"
                         variant="primary"
                         loading={adding}
-                        disabled={lockedByOther}
+                        disabled={!inThisGuildVoice || lockedByOther}
                         onClick={() => void enqueueInput({ query: query.trim() })}
                       >
                         {uiText("Queue All (")}{results.length})
@@ -1060,7 +1160,7 @@ export function BotAppsPanel({
                           <Button
                             size="sm"
                             variant="ghost"
-                            disabled={adding || lockedByOther}
+                            disabled={adding || !inThisGuildVoice || lockedByOther}
                             onClick={() => enqueueInput({ track: r, play_next: true })}
                           >
                             {uiText("Next")}
@@ -1070,7 +1170,7 @@ export function BotAppsPanel({
                           size="sm"
                           variant="secondary"
                           icon={<Plus size={13} />}
-                          disabled={adding || lockedByOther}
+                          disabled={adding || !inThisGuildVoice || lockedByOther}
                           onClick={() => enqueueInput({ track: r })}
                         >
                           {uiText("Add")}
@@ -1201,6 +1301,15 @@ export function BotAppsPanel({
           </div>
         ) : tab === "artists" ? (
           <div className="m-panel">
+            {!inThisGuildVoice && (
+              <div className="m-voice-gate" role="status">
+                <Headphones size={18} />
+                <div>
+                  <b>{uiText("Join a voice channel to listen or play music")}</b>
+                  <p>{uiText("Music plays per voice channel. Join any voice room in this server to listen with the DJ or play a separate queue for your room.")}</p>
+                </div>
+              </div>
+            )}
             <div className="m-card m-accent-card">
               <div className="m-card-head">
                 <div className="m-card-ico accent"><Radio size={17} /></div>
@@ -1283,7 +1392,7 @@ export function BotAppsPanel({
                     variant="primary"
                     icon={<Shuffle size={14} />}
                     loading={radioStarting}
-                    disabled={lockedByOther}
+                    disabled={!inThisGuildVoice || lockedByOther}
                     onClick={() => void launchArtistRadio()}
                   >
                     {selectedArtists.length === 1
@@ -1387,7 +1496,7 @@ export function BotAppsPanel({
                     variant="secondary"
                     icon={<Save size={14} />}
                     loading={savingPl}
-                    disabled={!plName.trim() || (st?.queue.length ?? 0) === 0}
+                    disabled={!inThisGuildVoice || !plName.trim() || (st?.queue.length ?? 0) === 0}
                     onClick={() => void createPlaylist(true)}
                   >
                     {uiText("Save Current Queue (")}{st?.queue.length ?? 0})
@@ -1425,7 +1534,7 @@ export function BotAppsPanel({
                           <small>{pl.item_count} {uiText("tracks")}{pl.source_url ? uiText(" · Imported") : uiText(" · Saved queue")}</small>
                         </div>
                         <div className="m-track-actions always-visible">
-                          <Button size="sm" variant="primary" icon={<Play size={13} />} disabled={lockedByOther} onClick={() => queuePlaylist(pl.id)}>
+                          <Button size="sm" variant="primary" icon={<Play size={13} />} disabled={!inThisGuildVoice || lockedByOther} onClick={() => queuePlaylist(pl.id)}>
                             {uiText("Queue")}
                           </Button>
                           {isAdmin && (
@@ -1514,7 +1623,7 @@ export function BotAppsPanel({
                     className="ui-slider"
                     min={0}
                     max={200}
-                    disabled={!isDj}
+                    disabled={!isDj || !inThisGuildVoice}
                     value={st?.settings.volume ?? 80}
                     style={{ "--pct": `${((st?.settings.volume ?? 80) / 200) * 100}%` } as React.CSSProperties}
                     onChange={(e) => void control("set_volume", { volume: Number(e.target.value) })}

@@ -114,6 +114,7 @@ export interface MusicController {
 }
 
 export interface MusicPlayback {
+  channel_id?: string | null;
   is_playing: boolean;
   position_ms: number;
   started_at_ms?: number | null;
@@ -127,6 +128,7 @@ export interface MusicPlayback {
 
 export interface MusicState {
   guild_id: string;
+  channel_id?: string | null;
   server_time_ms: number;
   my_role?: MusicRole | null;
   settings: MusicSettings;
@@ -193,6 +195,7 @@ const DUCK_FADE_STEP_MS = 20;
 
 export interface MusicClientSnapshot {
   guildId: string | null;
+  voiceChannelId: string | null;
   state: MusicState | null;
   myRole: MusicRole;
   localVolume: number; // 0..100
@@ -300,12 +303,19 @@ class MusicClient {
   private listeners = new Set<() => void>();
   private audio: HTMLAudioElement | null = null;
   private generation = 0;
+  private stateVersion = 0;
   private unsubWs: (() => void) | null = null;
   private tickTimer: number | null = null;
   private duckAttackTimer: number | null = null;
   private duckReleaseTimer: number | null = null;
   private volumeFadeTimer: number | null = null;
+  private queuedFallbackTimer: number | null = null;
+  private allowQueuedStreamForId: string | null = null;
   private activeTrackId: string | null = null;
+  private activeStartedAtMs: number | null | undefined = undefined;
+  private activeWasPlaying = false;
+  private needsInitialSeek = false;
+  private isExplicitSeek = false;
   private stateAnchorPosMs = 0;
   private stateAnchorLocalMs = 0;
 
@@ -313,6 +323,7 @@ class MusicClient {
     const prefs = loadLocalPrefs();
     this.snap = {
       guildId: null,
+      voiceChannelId: null,
       state: null,
       myRole: "member",
       localVolume: prefs.localVolume,
@@ -356,6 +367,15 @@ class MusicClient {
         const tid = this.activeTrackId;
         if (!gid || !tid) return;
         if (this.snap.state?.playback.current_track_id !== tid) return;
+        // Ignore premature EOF caused by a dropped HTTP stream mid-track.
+        if (
+          this.audio &&
+          Number.isFinite(this.audio.duration) &&
+          this.audio.duration > 10 &&
+          this.audio.currentTime < this.audio.duration - 3
+        ) {
+          return;
+        }
         void api<MusicState>(`/guilds/${gid}/music/control`, "POST", {
           action: "ended",
           track_id: tid,
@@ -369,6 +389,9 @@ class MusicClient {
           if (Math.abs(ms - this.snap.audioDurationMs) > 500) {
             this.snap = { ...this.snap, audioDurationMs: ms };
             this.emit();
+          }
+          if (this.needsInitialSeek && this.snap.state?.playback.is_playing && this.snap.listening) {
+            this.applyPendingSeek(this.audio);
           }
         }
       };
@@ -500,12 +523,40 @@ class MusicClient {
     this.emit();
   }
 
+  private clearQueuedFallbackTimer() {
+    if (this.queuedFallbackTimer !== null) {
+      window.clearTimeout(this.queuedFallbackTimer);
+      this.queuedFallbackTimer = null;
+    }
+  }
+
+  private applyPendingSeek(audio: HTMLAudioElement) {
+    if (!this.needsInitialSeek) return;
+    if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+    const expectedSec =
+      Math.max(0, this.stateAnchorPosMs + (Date.now() - this.stateAnchorLocalMs)) / 1000;
+    const clamped = Math.min(expectedSec, Math.max(0, audio.duration - 0.5));
+    const thresholdSec = this.isExplicitSeek ? 0.5 : 2.5;
+    if (Math.abs(audio.currentTime - clamped) > thresholdSec) {
+      try {
+        audio.currentTime = clamped;
+      } catch {
+        // Metadata/seekable ranges not ready yet; retry on loadedmetadata/durationchange.
+        return;
+      }
+    }
+    this.needsInitialSeek = false;
+    this.isExplicitSeek = false;
+  }
+
   setListening(enabled: boolean) {
     this.snap = { ...this.snap, listening: enabled, autoplayBlocked: false };
     saveLocalPrefs(this.snap);
     if (!enabled) {
       this.audio?.pause();
     } else {
+      this.needsInitialSeek = true;
+      this.isExplicitSeek = true;
       this.syncAudioElement();
     }
     this.applyVolume();
@@ -515,13 +566,21 @@ class MusicClient {
   retryAutoplay() {
     this.snap = { ...this.snap, autoplayBlocked: false, listening: true };
     saveLocalPrefs(this.snap);
+    this.needsInitialSeek = true;
+    this.isExplicitSeek = true;
     this.syncAudioElement(true);
     this.emit();
   }
 
   private clearPlayback() {
     this.clearVolumeFadeTimer();
+    this.clearQueuedFallbackTimer();
+    this.allowQueuedStreamForId = null;
     this.activeTrackId = null;
+    this.activeStartedAtMs = undefined;
+    this.activeWasPlaying = false;
+    this.needsInitialSeek = false;
+    this.isExplicitSeek = false;
     if (this.audio) {
       this.audio.pause();
       this.audio.removeAttribute("src");
@@ -529,9 +588,11 @@ class MusicClient {
     }
   }
 
-  attachGuild(guildId: string | null) {
-    if (this.snap.guildId === guildId) return;
+  attachGuild(guildId: string | null, voiceChannelId: string | null = null) {
+    const nextVoiceId = guildId ? (voiceChannelId ?? null) : null;
+    if (this.snap.guildId === guildId && this.snap.voiceChannelId === nextVoiceId) return;
     this.generation++;
+    this.stateVersion++;
     if (this.unsubWs) {
       this.unsubWs();
       this.unsubWs = null;
@@ -546,6 +607,7 @@ class MusicClient {
     this.snap = {
       ...this.snap,
       guildId,
+      voiceChannelId: nextVoiceId,
       state: null,
       myRole: "member",
       autoplayBlocked: false,
@@ -567,6 +629,7 @@ class MusicClient {
     const offLink = on("music.link_changed", (data: { guild_id: string }) => {
       if (data?.guild_id !== guildId || this.snap.guildId !== guildId) return;
       this.generation++;
+      this.stateVersion++;
       this.clearPlayback();
       this.stateAnchorPosMs = 0;
       this.stateAnchorLocalMs = Date.now();
@@ -588,8 +651,18 @@ class MusicClient {
     this.tickTimer = window.setInterval(() => {
       const st = this.snap.state;
       const track = st?.playback.current_track;
-      // Never advance timer for missing, errored, or still-loading tracks.
-      if (!st || !track || !st.playback.is_playing || track.status === "error" || track.status === "resolving") return;
+      // Never advance timer unless connected to a voice channel with an active ready track.
+      if (
+        !this.snap.voiceChannelId ||
+        !st ||
+        !track ||
+        !st.playback.is_playing ||
+        track.status === "error" ||
+        track.status === "resolving" ||
+        track.status === "queued"
+      ) {
+        return;
+      }
       const estimated = Math.max(0, this.stateAnchorPosMs + (Date.now() - this.stateAnchorLocalMs));
       const dur = track.duration_ms > 0 ? track.duration_ms : this.snap.audioDurationMs;
       const clamped = dur > 0 ? Math.min(dur, estimated) : estimated;
@@ -604,6 +677,7 @@ class MusicClient {
 
   async refresh() {
     const generation = this.generation;
+    const startVersion = this.stateVersion;
     const gid = this.snap.guildId;
     if (!gid) return;
     this.snap = { ...this.snap, loading: true, error: null };
@@ -611,6 +685,14 @@ class MusicClient {
     try {
       const st = await api<MusicState>(`/guilds/${gid}/music/state`);
       if (this.generation !== generation) return;
+      // Discard stale refresh responses if a newer WS/control state already landed.
+      if (this.stateVersion !== startVersion) {
+        if (this.snap.loading) {
+          this.snap = { ...this.snap, loading: false };
+          this.emit();
+        }
+        return;
+      }
       this.applyState(st);
       this.snap = { ...this.snap, loading: false };
       this.emit();
@@ -627,26 +709,116 @@ class MusicClient {
 
   applyState(next: MusicState) {
     if (next.guild_id !== this.snap.guildId) return;
+    const stateChannelId =
+      next.channel_id ?? next.playback.channel_id ?? next.settings.channel_id ?? null;
+    if (this.snap.voiceChannelId !== null) {
+      // Strictly isolate playback to the user's current voice channel; ignore states for other rooms.
+      if (stateChannelId !== null && stateChannelId !== this.snap.voiceChannelId) return;
+      // While connected to voice, ignore guild-only (channel_id: null) snapshots once room state is loaded
+      // or if they carry no playback; refresh() right before voice.join completes may return channel_id: null.
+      if (stateChannelId === null) {
+        this.snap = {
+          ...this.snap,
+          myRole: next.my_role ?? this.snap.myRole,
+          loading: false,
+          error: null,
+        };
+        this.emit();
+        return;
+      }
+    } else {
+      // Not connected to a voice channel: never play audio or display another room's live playback.
+      this.stateVersion++;
+      this.clearPlayback();
+      this.stateAnchorPosMs = 0;
+      this.stateAnchorLocalMs = Date.now();
+      const sanitized: MusicState = {
+        ...next,
+        channel_id: null,
+        settings: { ...next.settings, channel_id: null },
+        playback: {
+          ...next.playback,
+          channel_id: null,
+          is_playing: false,
+          position_ms: 0,
+          started_at_ms: null,
+          current_track_id: null,
+          current_track: null,
+          vote_skips: [],
+          listeners: 0,
+          controller: null,
+        },
+        queue: [],
+      };
+      this.snap = {
+        ...this.snap,
+        state: sanitized,
+        myRole: next.my_role ?? this.snap.myRole,
+        currentPosMs: 0,
+        audioDurationMs: 0,
+        controllerExpiresAtMs: 0,
+        loading: false,
+        error: null,
+      };
+      this.emit();
+      return;
+    }
+
+    this.stateVersion++;
     const nowLocal = Date.now();
     const myRole = next.my_role ?? this.snap.myRole;
     const prevTid = this.snap.state?.playback.current_track_id ?? null;
+    const nextTid = next.playback.current_track_id ?? null;
     const nextTrack = next.playback.current_track ?? null;
     const isErr = nextTrack?.status === "error";
-    const trackChanged = prevTid !== (next.playback.current_track_id ?? null);
+    const isLoadingTrack = nextTrack?.status === "resolving" || nextTrack?.status === "queued";
+    const trackChanged = prevTid !== nextTid;
     const nextPosMs = isErr ? 0 : Math.max(0, next.playback.position_ms ?? 0);
+    const nextPlaying = Boolean(next.playback.is_playing) && !isErr;
+    const nextStartedAt = next.playback.started_at_ms ?? null;
+
     // Anchor playback relative to local receipt time using the bot's own relative position_ms
     // so clock skew between Core, Music Bot, and Client never jumps audio forward or backward.
     this.stateAnchorPosMs = nextPosMs;
     this.stateAnchorLocalMs = nowLocal;
+
+    const resumedFromPause = !trackChanged && !this.activeWasPlaying && nextPlaying;
+    const startedAtChanged =
+      !trackChanged &&
+      nextPlaying &&
+      this.activeWasPlaying &&
+      nextStartedAt !== null &&
+      this.activeStartedAtMs !== undefined &&
+      this.activeStartedAtMs !== null &&
+      nextStartedAt !== this.activeStartedAtMs;
+
+    if (trackChanged) {
+      this.clearQueuedFallbackTimer();
+      this.allowQueuedStreamForId = null;
+      this.needsInitialSeek = nextPlaying;
+      this.isExplicitSeek = false;
+    } else if (resumedFromPause || startedAtChanged) {
+      // Explicit seek, repeat-track restart, retry, or resume from pause.
+      this.needsInitialSeek = true;
+      this.isExplicitSeek = true;
+    }
+    this.activeWasPlaying = nextPlaying;
+    this.activeStartedAtMs = nextPlaying ? nextStartedAt : null;
+
     const controllerRemaining = next.playback.controller?.remaining_ms ?? 0;
     const controllerExpiresAtMs = controllerRemaining > 0 ? nowLocal + controllerRemaining : 0;
+
+    // Never jump the displayed/playing position on routine state broadcasts (e.g. queue prefetch,
+    // panel refresh, volume/repeat updates) while the same track is actively playing.
     const keepAudioPos =
       !trackChanged &&
       !isErr &&
-      next.playback.is_playing &&
+      !isLoadingTrack &&
+      !this.needsInitialSeek &&
+      nextPlaying &&
       this.audio &&
-      !this.audio.paused &&
-      Math.abs(this.audio.currentTime * 1000 - nextPosMs) <= 2500;
+      !this.audio.paused;
+
     this.snap = {
       ...this.snap,
       state: next,
@@ -654,6 +826,7 @@ class MusicClient {
       currentPosMs: keepAudioPos ? Math.round(this.audio!.currentTime * 1000) : nextPosMs,
       audioDurationMs: trackChanged ? 0 : this.snap.audioDurationMs,
       controllerExpiresAtMs,
+      loading: false,
       error: null,
     };
     this.syncAudioElement();
@@ -666,7 +839,15 @@ class MusicClient {
     const audio = this.ensureAudio();
     if (!audio) return;
 
-    if (!track || !st?.playback.is_playing || !this.snap.listening || track.status === "error" || !track.stream_url) {
+    if (
+      !this.snap.voiceChannelId ||
+      !track ||
+      !st?.playback.is_playing ||
+      !this.snap.listening ||
+      track.status === "error" ||
+      !track.stream_url
+    ) {
+      this.clearQueuedFallbackTimer();
       if (!audio.paused) audio.pause();
       if (!track || track.status === "error" || !track.stream_url) {
         if (this.activeTrackId !== null || audio.hasAttribute("src")) {
@@ -678,28 +859,49 @@ class MusicClient {
       return;
     }
 
+    // Wait for the bot to finish caching the track before opening the HTTP audio stream so
+    // download latency does not race with prefetch or skew the initial playback clock.
+    const waitingForDownload =
+      track.status === "resolving" ||
+      (track.status === "queued" && this.allowQueuedStreamForId !== track.id);
+    if (waitingForDownload) {
+      if (!audio.paused) audio.pause();
+      if (this.activeTrackId !== null || audio.hasAttribute("src")) {
+        this.activeTrackId = null;
+        audio.removeAttribute("src");
+        audio.load();
+      }
+      if (track.status === "queued" && this.queuedFallbackTimer === null) {
+        const tid = track.id;
+        this.queuedFallbackTimer = window.setTimeout(() => {
+          this.queuedFallbackTimer = null;
+          const cur = this.snap.state?.playback.current_track;
+          if (cur?.id === tid && cur.status === "queued") {
+            this.allowQueuedStreamForId = tid;
+            this.syncAudioElement();
+          }
+        }, 2500);
+      } else if (track.status === "resolving") {
+        this.clearQueuedFallbackTimer();
+      }
+      return;
+    }
+    this.clearQueuedFallbackTimer();
+
     const absUrl = track.stream_url.startsWith("http")
       ? track.stream_url
       : getServer() + track.stream_url;
     if (this.activeTrackId !== track.id) {
       this.activeTrackId = track.id;
+      this.needsInitialSeek = true;
+      this.isExplicitSeek = false;
       audio.src = absUrl;
       audio.load();
     }
 
     this.applyVolume();
-    const expectedSec =
-      Math.max(0, this.stateAnchorPosMs + (Date.now() - this.stateAnchorLocalMs)) / 1000;
-
-    if (Number.isFinite(audio.duration) && audio.duration > 0) {
-      const clamped = Math.min(expectedSec, Math.max(0, audio.duration - 0.5));
-      if (Math.abs(audio.currentTime - clamped) > 2.5) {
-        try {
-          audio.currentTime = clamped;
-        } catch {
-          /* ignore seek before metadata */
-        }
-      }
+    if (this.needsInitialSeek) {
+      this.applyPendingSeek(audio);
     }
 
     if (audio.paused || forcePlay) {

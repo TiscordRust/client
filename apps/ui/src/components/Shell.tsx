@@ -475,9 +475,12 @@ export function Shell({
   const conn = useSyncExternalStore(onStatus, connectionStatus);
 
   const guild = guilds.find((g) => g.id === guildId) ?? null;
+  const activeVoiceChannel = v.status === "connected" ? v.channel : null;
+  const musicGuildId = activeVoiceChannel?.guild_id ?? guild?.id ?? null;
+  const musicVoiceChannelId = activeVoiceChannel?.id ?? null;
   useEffect(() => {
-    musicClient.attachGuild(guild?.id ?? null);
-  }, [guild?.id, guild?.is_encrypted]);
+    musicClient.attachGuild(musicGuildId, musicVoiceChannelId);
+  }, [musicGuildId, musicVoiceChannelId, guild?.is_encrypted]);
   useEffect(() => {
     regionRequest.current++;
     setJoiningChannel(null);

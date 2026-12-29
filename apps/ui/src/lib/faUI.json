@@ -2845,5 +2845,10 @@
   "webhook.deleted": "حذف وب‌هوک",
   "Done": "تأیید",
   "Server master volume": "صدای اصلی سرور",
-  "Vote-skip threshold": "حد نصاب رأی برای رد کردن آهنگ"
+  "Vote-skip threshold": "حد نصاب رأی برای رد کردن آهنگ",
+  "Join a voice channel to listen or play music": "برای شنیدن یا پخش موسیقی وارد یک کانال صوتی شوید",
+  "Music plays per voice channel. Join any voice room in this server to listen with the DJ or play a separate queue for your room.": "پخش موسیقی به ازای هر کانال صوتی مستقل است. برای هم‌گوش شدن با دی‌جی یا پخش موسیقی جداگانه در روم خود، وارد یکی از کانال‌های صوتی این سرور شوید.",
+  "Join a voice channel in this server first": "ابتدا وارد یک کانال صوتی در این سرور شوید",
+  "Active voice room for this music player": "کانال صوتی فعال برای این پخش‌کننده موسیقی",
+  "Join a voice channel in this server to play or control music": "برای پخش یا کنترل موسیقی باید داخل یک کانال صوتی در این سرور باشید"
 }
