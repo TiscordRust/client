@@ -3,7 +3,7 @@
 //! GitHub Release that contains a signed `latest.json` manifest, then letting Tauri verify
 //! the Ed25519 signature and install the update natively.
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::Mutex;
 use url::Url;
@@ -113,8 +113,8 @@ pub async fn updater_install(
 
     let mut downloaded: u64 = 0;
     let app_progress = app.clone();
-    update
-        .download_and_install(
+    let bytes = update
+        .download(
             move |chunk_len, content_length| {
                 downloaded = downloaded.saturating_add(chunk_len as u64);
                 let _ = app_progress.emit(
@@ -129,6 +129,25 @@ pub async fn updater_install(
         )
         .await
         .map_err(|e| e.to_string())?;
+
+    // Preserve whether the window was visible before the update so autostart's `--autostart`
+    // flag (forwarded by the updater / restart) does not re-minimize an open window to tray.
+    let config_dir = app.path().app_config_dir().ok();
+    if let Some(w) = app.get_webview_window("main") {
+        crate::window_state::persist_window(&app, &w, true);
+        if let Some(dir) = config_dir.as_deref() {
+            let visible = w.is_visible().unwrap_or(false);
+            let minimized = w.is_minimized().unwrap_or(false);
+            let _ = crate::window_state::save_post_update_visibility(dir, visible, minimized);
+        }
+    }
+
+    if let Err(e) = update.install(&bytes) {
+        if let Some(dir) = config_dir.as_deref() {
+            crate::window_state::clear_post_update_visibility(dir);
+        }
+        return Err(e.to_string());
+    }
 
     // On Windows NSIS passive install the installer exits the app automatically;
     // on macOS/Linux (and as a fallback) restart explicitly into the new binary.

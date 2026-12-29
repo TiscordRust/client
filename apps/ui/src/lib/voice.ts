@@ -2,6 +2,7 @@ import { t as localize } from "./i18n";
 // Voice engine: LiveKit room + mic chain + mute/deafen/PTT + server moderation
 // + 200% Web Audio boost + Priority Speaker ducking + Whisper Lists + Soundboard + AFK + Stream Quality Picker.
 import {
+  DisconnectReason,
   type Participant,
   type RemoteTrack,
   Room,
@@ -11,7 +12,7 @@ import {
 } from "livekit-client";
 import { useSyncExternalStore } from "react";
 
-import { api, nodeApi, type Channel, type VoiceToken } from "./api";
+import { ApiError, api, nodeApi, type Channel, type VoiceToken } from "./api";
 import { e2eeManager } from "./crypto/e2eeManager";
 import { createLiveKitE2eeWorker, PqVoiceKeyProvider } from "./crypto/voiceE2ee";
 import { onAnyNode, sendToNode } from "./events";
@@ -63,10 +64,21 @@ export interface IncomingWhisper {
   guildId: string;
 }
 
+export interface VoiceReconnectOffer {
+  channel: Channel;
+  nodeId: string | null;
+  encrypted: boolean;
+  backendId?: string;
+  guildName?: string;
+  reason: "closed" | "dropped" | "update";
+  savedAt: number;
+  hasPassword?: boolean;
+}
+
 export interface VoiceSnapshot {
   audioOnly: boolean;
   region?: string;
-  status: "idle" | "connecting" | "connected";
+  status: "idle" | "connecting" | "reconnecting" | "connected";
   channel: Channel | null;
   nodeId: string | null;
   e2eeActive: boolean;
@@ -88,6 +100,8 @@ export interface VoiceSnapshot {
   whisperLabel: string | null;
   incomingWhisper: IncomingWhisper | null;
   lastSound: SoundboardBanner | null;
+  reconnectOffer: VoiceReconnectOffer | null;
+  reconnectAttempt: number;
   error: string | null;
   notice: string | null;
 }
@@ -117,9 +131,86 @@ const IDLE: VoiceSnapshot = {
   whisperLabel: null,
   incomingWhisper: null,
   lastSound: null,
+  reconnectOffer: null,
+  reconnectAttempt: 0,
   error: null,
   notice: null,
 };
+
+export const VOICE_SESSION_KEY = "tiscord.voice.session.v1";
+export const UPDATE_AUTO_RECONNECT_MAX_AGE_MS = 3 * 60 * 1000;
+export const LIVE_AUTO_RECONNECT_WINDOW_MS = 2 * 60 * 1000;
+export const RECONNECT_OFFER_MAX_AGE_MS = 10 * 60 * 1000;
+const SESSION_HEARTBEAT_MS = 15 * 1000;
+
+interface ActiveJoinContext {
+  channel: Channel;
+  password?: string;
+  nodeId: string | null;
+  encrypted: boolean;
+  backendId?: string;
+  guildName?: string;
+}
+
+interface StoredVoiceSession {
+  channel: Channel;
+  nodeId: string | null;
+  encrypted: boolean;
+  backendId?: string;
+  guildName?: string;
+  hasPassword?: boolean;
+  reason: "active" | "update" | "dropped";
+  savedAt: number;
+}
+
+function loadStoredVoiceSession(): StoredVoiceSession | null {
+  try {
+    const raw = localStorage.getItem(VOICE_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredVoiceSession>;
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      !parsed.channel ||
+      typeof parsed.channel.id !== "string" ||
+      typeof parsed.channel.guild_id !== "string" ||
+      typeof parsed.channel.name !== "string" ||
+      typeof parsed.savedAt !== "number" ||
+      !Number.isFinite(parsed.savedAt)
+    ) {
+      return null;
+    }
+    const reason =
+      parsed.reason === "update" || parsed.reason === "dropped" ? parsed.reason : "active";
+    return {
+      channel: parsed.channel,
+      nodeId: typeof parsed.nodeId === "string" ? parsed.nodeId : null,
+      encrypted: Boolean(parsed.encrypted),
+      backendId: typeof parsed.backendId === "string" ? parsed.backendId : undefined,
+      guildName: typeof parsed.guildName === "string" ? parsed.guildName : undefined,
+      hasPassword: Boolean(parsed.hasPassword),
+      reason,
+      savedAt: parsed.savedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function isPermanentVoiceError(e: unknown): boolean {
+  if (e instanceof ApiError && (e.status === 401 || e.status === 403 || e.status === 404)) {
+    return true;
+  }
+  const msg = e instanceof Error ? e.message : String(e ?? "");
+  return (
+    msg.includes("Device awaiting admission") ||
+    msg.includes("awaiting E2EE key admission") ||
+    msg.includes("Encrypted voice policy changed") ||
+    msg.includes("Device access revoked") ||
+    msg.includes("Missing encrypted voice session") ||
+    msg.includes("Encrypted media is unavailable")
+  );
+}
 
 interface SavedVoicePrefs {
   volumes: Record<string, number>;
@@ -190,6 +281,19 @@ class VoiceEngine {
   private lastActivityAt = Date.now();
   private afkTimer: number | null = null;
 
+  // Reconnect & session recovery state
+  private activeJoin: ActiveJoinContext | null = null;
+  private sessionHeartbeatTimer: number | null = null;
+  private reconnectTimer: number | null = null;
+  private reconnectOfferExpiryTimer: number | null = null;
+  private reconnectStartedAt = 0;
+  private reconnectingNow = false;
+  private updatePrepared = false;
+  private restoreChecked = false;
+  private liveAutoReconnectWindowMs = LIVE_AUTO_RECONNECT_WINDOW_MS;
+  private updateAutoReconnectMaxAgeMs = UPDATE_AUTO_RECONNECT_MAX_AGE_MS;
+  private reconnectOfferMaxAgeMs = RECONNECT_OFFER_MAX_AGE_MS;
+
   constructor() {
     preloadMicProcessing(getSettings());
     const prefs = loadPrefs();
@@ -216,9 +320,16 @@ class VoiceEngine {
       this.setPtt(false);
       this.setPushToMute(false);
     });
-    window.addEventListener("pagehide", () => {
+    const flushSessionOnUnload = () => {
       if (this.volumeTimer) this.savePrefs();
-    });
+      if (this.updatePrepared) return;
+      if ((this.snap.status === "connected" || this.snap.status === "reconnecting") && this.activeJoin) {
+        this.persistSession(this.snap.status === "reconnecting" ? "dropped" : "active", Date.now());
+      }
+    };
+    window.addEventListener("pagehide", flushSessionOnUnload);
+    window.addEventListener("beforeunload", flushSessionOnUnload);
+    window.addEventListener("online", () => this.nudgeReconnect());
     const markActive = () => { this.lastActivityAt = Date.now(); };
     for (const event of ["pointermove", "pointerdown", "keydown", "wheel"]) {
       window.addEventListener(event, markActive, { passive: true });
@@ -227,7 +338,8 @@ class VoiceEngine {
     void tauri()?.event.listen("tray-toggle-mute", () => void this.toggleMute());
     void tauri()?.event.listen("tray-toggle-deafen", () => void this.toggleDeafen());
 
-    // Re-announce voice presence after any WebSocket reconnect on the voice node.
+    // Re-announce voice presence after any WebSocket reconnect on the voice node,
+    // and immediately nudge any pending live voice reconnect.
     onAnyNode("open", (_d, nodeId: string) => {
       if (this.snap.status === "connected" && this.snap.channel && this.snap.nodeId === nodeId) {
         sendToNode(nodeId, "voice.join", {
@@ -237,6 +349,8 @@ class VoiceEngine {
           self_muted: this.snap.muted,
           self_deafened: this.snap.deafened,
         });
+      } else if (this.snap.status === "reconnecting" && this.snap.nodeId === nodeId) {
+        this.nudgeReconnect();
       }
     });
 
@@ -412,8 +526,203 @@ class VoiceEngine {
     return this.closing;
   }
 
+  // ---- session persistence & reconnect lifecycle ----
+  private persistSession(reason: "active" | "update" | "dropped", savedAt = Date.now(), ctx = this.activeJoin) {
+    if (!ctx) return;
+    try {
+      const payload: StoredVoiceSession = {
+        channel: ctx.channel,
+        nodeId: ctx.nodeId,
+        encrypted: ctx.encrypted,
+        backendId: ctx.backendId,
+        guildName: ctx.guildName,
+        hasPassword: Boolean(ctx.password),
+        reason,
+        savedAt,
+      };
+      localStorage.setItem(VOICE_SESSION_KEY, JSON.stringify(payload));
+    } catch {
+      /* ignore storage errors */
+    }
+  }
+
+  private clearPersistedSession() {
+    try {
+      localStorage.removeItem(VOICE_SESSION_KEY);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  private startSessionHeartbeat() {
+    this.stopSessionHeartbeat();
+    this.sessionHeartbeatTimer = window.setInterval(() => {
+      if (this.updatePrepared) return;
+      if (this.snap.status === "connected" && this.activeJoin) {
+        this.persistSession("active", Date.now());
+      }
+    }, SESSION_HEARTBEAT_MS);
+  }
+
+  private stopSessionHeartbeat() {
+    if (this.sessionHeartbeatTimer !== null) {
+      window.clearInterval(this.sessionHeartbeatTimer);
+      this.sessionHeartbeatTimer = null;
+    }
+  }
+
+  private clearReconnectTimer() {
+    if (this.reconnectTimer !== null) {
+      window.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  private clearOfferExpiryTimer() {
+    if (this.reconnectOfferExpiryTimer !== null) {
+      window.clearTimeout(this.reconnectOfferExpiryTimer);
+      this.reconnectOfferExpiryTimer = null;
+    }
+  }
+
+  private scheduleOfferExpiry(savedAt: number, now = Date.now()) {
+    this.clearOfferExpiryTimer();
+    const remaining = this.reconnectOfferMaxAgeMs - Math.max(0, now - savedAt);
+    if (remaining <= 0) {
+      this.dismissReconnect();
+      return;
+    }
+    this.reconnectOfferExpiryTimer = window.setTimeout(() => {
+      this.reconnectOfferExpiryTimer = null;
+      if (this.snap.reconnectOffer?.savedAt === savedAt) {
+        this.clearPersistedSession();
+        this.set({ reconnectOffer: null });
+      }
+    }, remaining);
+  }
+
+  /** Marks the current active voice session so the next launch after an update auto-reconnects. */
+  prepareForUpdate() {
+    if ((this.snap.status === "connected" || this.snap.status === "reconnecting") && this.activeJoin) {
+      this.updatePrepared = true;
+      this.persistSession("update", Date.now());
+    }
+  }
+
+  /** Restores normal session tracking if an update failed before restarting the app. */
+  cancelUpdatePrep() {
+    this.updatePrepared = false;
+    if (this.snap.status === "connected" && this.activeJoin) {
+      this.persistSession("active", Date.now());
+    } else if (this.snap.status === "reconnecting" && this.activeJoin) {
+      this.persistSession("dropped", this.reconnectStartedAt || Date.now());
+    }
+  }
+
+  /** Dismisses any pending manual Reconnect banner and forgets the saved voice session. */
+  dismissReconnect() {
+    this.clearOfferExpiryTimer();
+    this.clearPersistedSession();
+    if (this.snap.reconnectOffer) {
+      this.set({ reconnectOffer: null });
+    }
+  }
+
+  /** Restores a recent unintended close/drop as a Reconnect offer, or auto-reconnects after an update. */
+  restoreSavedSession(options?: { now?: number; force?: boolean; isNodeAvailable?: (nodeId: string | null) => boolean; isNodeOnline?: (nodeId: string | null) => boolean }) {
+    if (this.restoreChecked && !options?.force) return;
+    this.restoreChecked = true;
+    if (this.snap.status !== "idle" || this.directCall) return;
+
+    const stored = loadStoredVoiceSession();
+    if (!stored) return;
+
+    const now = options?.now ?? Date.now();
+    const age = now - stored.savedAt;
+    if (age < -60_000 || age > this.reconnectOfferMaxAgeMs) {
+      this.clearPersistedSession();
+      return;
+    }
+
+    const nodeAvailable = options?.isNodeAvailable ?? ((nid: string | null) => {
+      if (!nid) return true;
+      const nodes = nodeManager.getSnapshot().nodes;
+      if (nodes.length === 0) return true;
+      const node = nodeManager.getNode(nid);
+      return Boolean(node && node.token);
+    });
+    if (!nodeAvailable(stored.nodeId)) {
+      this.clearPersistedSession();
+      return;
+    }
+
+    if (stored.reason === "update" && age <= this.updateAutoReconnectMaxAgeMs && !stored.hasPassword) {
+      // Clear the update reason immediately so a repeated crash never loops auto-reconnecting.
+      this.persistSession("active", stored.savedAt, {
+        channel: stored.channel,
+        nodeId: stored.nodeId,
+        encrypted: stored.encrypted,
+        backendId: stored.backendId,
+        guildName: stored.guildName,
+      });
+      const nodeOnline = options?.isNodeOnline ?? ((nid: string | null) => {
+        if (!nid) return true;
+        const nodes = nodeManager.getSnapshot().nodes;
+        if (nodes.length === 0) return true;
+        return nodeManager.getNode(nid)?.status === "online";
+      });
+      if (nodeOnline(stored.nodeId)) {
+        void this.join(stored.channel, undefined, stored.nodeId ?? undefined, stored.encrypted, stored.backendId, stored.guildName);
+      } else {
+        this.activeJoin = {
+          channel: stored.channel,
+          nodeId: stored.nodeId,
+          encrypted: stored.encrypted,
+          backendId: stored.backendId,
+          guildName: stored.guildName,
+        };
+        void this.beginLiveReconnect(undefined, stored.savedAt);
+      }
+      return;
+    }
+
+    const offer: VoiceReconnectOffer = {
+      channel: stored.channel,
+      nodeId: stored.nodeId,
+      encrypted: stored.encrypted,
+      backendId: stored.backendId,
+      guildName: stored.guildName,
+      reason: stored.reason === "active" ? "closed" : stored.reason,
+      savedAt: stored.savedAt,
+      hasPassword: stored.hasPassword,
+    };
+    this.set({ reconnectOffer: offer });
+    this.scheduleOfferExpiry(stored.savedAt, now);
+  }
+
+  /** Immediately retries if currently reconnecting, or rejoins a pending Reconnect offer. */
+  reconnectNow() {
+    if (this.snap.status === "reconnecting") {
+      this.nudgeReconnect();
+      return;
+    }
+    const offer = this.snap.reconnectOffer;
+    if (!offer) return;
+    this.clearOfferExpiryTimer();
+    this.set({ reconnectOffer: null });
+    void this.join(offer.channel, undefined, offer.nodeId ?? undefined, offer.encrypted, offer.backendId, offer.guildName);
+  }
+
+  private nudgeReconnect() {
+    if (this.snap.status !== "reconnecting" || this.room || this.reconnectingNow || !this.activeJoin) return;
+    if (this.reconnectTimer === null) return;
+    const request = this.connectionId;
+    this.clearReconnectTimer();
+    void this.runLiveReconnectAttempt(request);
+  }
+
   // ---- connection ----
-  async join(channel: Channel, password?: string, explicitNodeId?: string, encrypted = false, backendId?: string) {
+  async join(channel: Channel, password?: string, explicitNodeId?: string, encrypted = false, backendId?: string, guildName?: string) {
     if (this.directCall) {
       this.set({ notice: "End your call before joining a voice channel." });
       return;
@@ -423,12 +732,30 @@ class VoiceEngine {
       notifyWebRtcUnavailable(targetNodeId);
       return;
     }
-    if (!this.closing && this.snap.channel?.id === channel.id && this.snap.nodeId === targetNodeId && this.snap.status !== "idle") return;
+    if (!this.closing && this.snap.channel?.id === channel.id && this.snap.nodeId === targetNodeId && this.snap.status !== "idle") {
+      if (this.snap.status === "reconnecting") this.nudgeReconnect();
+      return;
+    }
     preloadMicProcessing(getSettings());
     encrypted ||= !!targetNodeId && e2eeManager.requiresEncryption(targetNodeId, channel.guild_id);
+    const resolvedGuildName =
+      guildName ??
+      (targetNodeId ? nodeManager.getNode(targetNodeId)?.cachedGuilds.find(g => g.id === channel.guild_id)?.name : undefined);
+    const ctx: ActiveJoinContext = {
+      channel,
+      password,
+      nodeId: targetNodeId,
+      encrypted,
+      backendId,
+      guildName: resolvedGuildName,
+    };
     const request = ++this.connectionId;
+    this.clearReconnectTimer();
+    this.clearOfferExpiryTimer();
+    this.reconnectingNow = false;
     await this.disconnectOnce();
     if (request !== this.connectionId || this.directCall) return;
+    this.activeJoin = ctx;
     this.set({
       ...IDLE,
       status: "connecting",
@@ -437,21 +764,38 @@ class VoiceEngine {
       muted: this.snap.muted,
       deafened: this.snap.deafened,
       notice: this.snap.notice,
+      reconnectOffer: null,
+      reconnectAttempt: 0,
     });
+    const outcome = await this.connectToChannel(ctx, request, false);
+    if (outcome.kind === "error" && request === this.connectionId) {
+      this.activeJoin = null;
+      this.clearPersistedSession();
+      await this.disconnectOnce();
+      if (request === this.connectionId) this.set({ error: outcome.message });
+    }
+  }
+
+  private async connectToChannel(
+    ctx: ActiveJoinContext,
+    request: number,
+    isReconnect: boolean,
+  ): Promise<{ kind: "connected" } | { kind: "cancelled" } | { kind: "error"; message: string; permanent: boolean }> {
+    const { channel, password, nodeId: targetNodeId, encrypted, backendId } = ctx;
     try {
       let deviceId: string | undefined;
       if (encrypted && targetNodeId) {
         if (await e2eeManager.requestGuildAdmission(targetNodeId, channel.guild_id) !== "admitted") throw new Error("Device awaiting admission");
         deviceId = (await e2eeManager.ensureIdentity(targetNodeId)).deviceId;
       }
-      if (request !== this.connectionId) return;
+      if (request !== this.connectionId) return { kind: "cancelled" };
       const t = await this.voiceApi<VoiceToken>(
         targetNodeId,
         `/channels/${channel.id}/voice-token`,
         "POST",
         { password, device_id: deviceId, media_registry: 1, backend_id: backendId },
       );
-      if (request !== this.connectionId) return;
+      if (request !== this.connectionId) return { kind: "cancelled" };
       const s = getSettings();
 
       // LiveKit encrypts all room tracks. Older servers use separate screen keys.
@@ -472,7 +816,7 @@ class VoiceEngine {
           channel.guild_id,
           selfId ? [selfId] : [],
         );
-        if (request !== this.connectionId) return;
+        if (request !== this.connectionId) return { kind: "cancelled" };
         if (!derived || !selfId || !derived.keys.has(selfId)) {
           throw new Error("Your device is awaiting E2EE key admission before joining encrypted voice");
         }
@@ -544,35 +888,41 @@ class VoiceEngine {
       if (encrypted) {
         if (!keyProvider || !worker || !derived) throw new Error("Encrypted media setup incomplete");
         await keyProvider.applyParticipantKeys(derived.epoch, derived.keys);
-        if (request !== this.connectionId) return;
+        if (request !== this.connectionId) return { kind: "cancelled" };
         await room.setE2EEEnabled(true);
-        if (request !== this.connectionId) return;
+        if (request !== this.connectionId) return { kind: "cancelled" };
         if (!room.localParticipant.isE2EEEnabled) throw new Error("Could not enable encrypted media");
         if (this.room !== room || this.e2eeWorker !== worker) throw new Error("Encrypted voice cancelled");
       }
       this.set({ canSpeak: t.can_speak !== false, serverMuted: !!t.server_muted, serverDeafened: !!t.server_deafened });
       await room.connect(t.url, t.token, { autoSubscribe: false });
-      if (request !== this.connectionId || this.room !== room) return;
+      if (request !== this.connectionId || this.room !== room) return { kind: "cancelled" };
       this.streams.connected();
       if (encrypted) {
         for (let attempt = 0; !room.isE2EEEnabled && attempt < 50; attempt++) {
           await new Promise(resolve => window.setTimeout(resolve, 100));
-          if (request !== this.connectionId) return;
+          if (request !== this.connectionId) return { kind: "cancelled" };
         }
         if (!room.isE2EEEnabled || this.room !== room) throw new Error("Encrypted media worker unavailable");
       }
 
       this.set({
         status: "connected",
+        channel,
+        nodeId: targetNodeId,
         region: t.region,
         audioOnly: !!t.audio_only,
         e2eeActive,
         e2eeEpoch,
         e2eeCode,
+        reconnectOffer: null,
+        reconnectAttempt: 0,
       });
       this.lastActivityAt = Date.now();
       this.restartAfkTimer();
-      playVoiceJoinSound();
+      this.persistSession(this.updatePrepared ? "update" : "active", Date.now());
+      this.startSessionHeartbeat();
+      playVoiceJoinSound(isReconnect);
       sendToNode(targetNodeId, "voice.join", {
         channel_id: channel.id,
         self_muted: this.snap.muted,
@@ -582,19 +932,15 @@ class VoiceEngine {
       this.refresh();
       this.applyAllOutputs();
       await this.syncMic();
+      return { kind: "connected" };
     } catch (e) {
-      if (request !== this.connectionId) return;
-      await this.disconnectOnce();
-      if (request === this.connectionId) this.set({ error: e instanceof Error ? e.message : "Could not join voice" });
+      if (request !== this.connectionId) return { kind: "cancelled" };
+      const message = e instanceof Error ? e.message : "Could not join voice";
+      return { kind: "error", message, permanent: isPermanentVoiceError(e) };
     }
   }
 
-  leave() {
-    this.connectionId++;
-    return this.disconnectOnce();
-  }
-
-  private async disconnect() {
+  private async cleanupRoomResources(targetRoom?: Room | null) {
     this.activeCamera?.detachEnded?.();
     this.activeCamera?.pipeline?.stop();
     this.activeCamera = null;
@@ -607,10 +953,8 @@ class VoiceEngine {
       this.afkTimer = null;
     }
     if (this.whisperSendRoom || this.snap.whispering) await this.stopWhisper(false);
-    const wasConnected = this.snap.status === "connected";
-    if (this.snap.channel) sendToNode(this.snap.nodeId, "voice.leave");
-    const room = this.room;
-    this.room = null;
+    const room = targetRoom !== undefined ? (this.room === targetRoom ? this.room : targetRoom) : this.room;
+    if (this.room === room) this.room = null;
     this.speaking.clear();
     this.streams = undefined;
     this.e2eeEpochUnsub?.();
@@ -627,6 +971,156 @@ class VoiceEngine {
     this.remoteNodes.clear();
     this.audioHost.replaceChildren();
     if (room) await room.disconnect().catch(() => {});
+  }
+
+  private async beginLiveReconnect(deadRoom?: Room, startedAt = Date.now()) {
+    const ctx = this.activeJoin;
+    if (!ctx || this.directCall) {
+      await this.leave();
+      return;
+    }
+    const request = ++this.connectionId;
+    this.clearReconnectTimer();
+    this.clearOfferExpiryTimer();
+    this.stopSessionHeartbeat();
+    this.reconnectingNow = false;
+    this.reconnectStartedAt = startedAt;
+    await this.cleanupRoomResources(deadRoom);
+    if (request !== this.connectionId || this.directCall || !this.activeJoin) return;
+
+    this.set({
+      status: "reconnecting",
+      channel: ctx.channel,
+      nodeId: ctx.nodeId,
+      peers: [],
+      sharing: false,
+      cameraOn: false,
+      cameraViewers: [],
+      cameraBusy: false,
+      shareBusy: false,
+      whispering: false,
+      whisperLabel: null,
+      reconnectOffer: null,
+      reconnectAttempt: 1,
+    });
+    this.persistSession("dropped", startedAt);
+    this.scheduleLiveReconnect(request, 1);
+  }
+
+  private scheduleLiveReconnect(request: number, attempt: number) {
+    this.clearReconnectTimer();
+    if (request !== this.connectionId || this.directCall || !this.activeJoin) return;
+    const elapsed = Date.now() - this.reconnectStartedAt;
+    const remaining = this.liveAutoReconnectWindowMs - elapsed;
+    if (remaining <= 0) {
+      this.finishReconnectAsOffer(request);
+      return;
+    }
+    const delays = [1200, 2500, 4000, 6000, 8000, 10000];
+    const delay = Math.min(remaining, delays[Math.min(attempt - 1, delays.length - 1)]);
+    this.reconnectTimer = window.setTimeout(() => {
+      this.reconnectTimer = null;
+      void this.runLiveReconnectAttempt(request);
+    }, delay);
+  }
+
+  private async runLiveReconnectAttempt(request: number) {
+    if (request !== this.connectionId || this.directCall || !this.activeJoin) return;
+    if (Date.now() - this.reconnectStartedAt >= this.liveAutoReconnectWindowMs) {
+      this.finishReconnectAsOffer(request);
+      return;
+    }
+    const attempt = Math.max(1, this.snap.reconnectAttempt);
+    this.reconnectingNow = true;
+    const outcome = await this.connectToChannel(this.activeJoin, request, true);
+    this.reconnectingNow = false;
+    if (request !== this.connectionId) return;
+
+    if (outcome.kind === "connected" || outcome.kind === "cancelled") {
+      return;
+    }
+    await this.cleanupRoomResources();
+    if (request !== this.connectionId) return;
+
+    if (outcome.permanent) {
+      this.activeJoin = null;
+      this.clearPersistedSession();
+      this.set({
+        ...IDLE,
+        muted: this.snap.muted,
+        deafened: this.snap.deafened,
+        incomingWhisper: this.snap.incomingWhisper,
+        error: outcome.message,
+      });
+      playVoiceLeaveSound();
+      void this.syncGlobalPtt();
+      return;
+    }
+
+    if (Date.now() - this.reconnectStartedAt >= this.liveAutoReconnectWindowMs) {
+      this.finishReconnectAsOffer(request);
+      return;
+    }
+    const nextAttempt = attempt + 1;
+    this.set({ status: "reconnecting", reconnectAttempt: nextAttempt });
+    this.scheduleLiveReconnect(request, nextAttempt);
+  }
+
+  private finishReconnectAsOffer(request: number) {
+    if (request !== this.connectionId) return;
+    this.clearReconnectTimer();
+    this.reconnectingNow = false;
+    const ctx = this.activeJoin;
+    this.activeJoin = null;
+    if (!ctx) {
+      this.set({ ...IDLE, muted: this.snap.muted, deafened: this.snap.deafened });
+      return;
+    }
+    const savedAt = this.reconnectStartedAt || Date.now();
+    const offer: VoiceReconnectOffer = {
+      channel: ctx.channel,
+      nodeId: ctx.nodeId,
+      encrypted: ctx.encrypted,
+      backendId: ctx.backendId,
+      guildName: ctx.guildName,
+      reason: "dropped",
+      savedAt,
+      hasPassword: Boolean(ctx.password),
+    };
+    this.persistSession("dropped", savedAt, ctx);
+    this.set({
+      ...IDLE,
+      muted: this.snap.muted,
+      deafened: this.snap.deafened,
+      incomingWhisper: this.snap.incomingWhisper,
+      reconnectOffer: offer,
+      notice: localize("Voice connection lost. Click Reconnect to rejoin."),
+    });
+    this.scheduleOfferExpiry(savedAt);
+    playVoiceLeaveSound();
+    void this.syncGlobalPtt();
+  }
+
+  leave() {
+    this.connectionId++;
+    this.updatePrepared = false;
+    this.activeJoin = null;
+    this.reconnectingNow = false;
+    this.clearReconnectTimer();
+    this.clearOfferExpiryTimer();
+    this.stopSessionHeartbeat();
+    this.clearPersistedSession();
+    if (this.snap.reconnectOffer || this.snap.reconnectAttempt) {
+      this.set({ reconnectOffer: null, reconnectAttempt: 0 });
+    }
+    return this.disconnectOnce();
+  }
+
+  private async disconnect() {
+    this.stopSessionHeartbeat();
+    const wasActive = this.snap.status === "connected" || this.snap.status === "reconnecting";
+    if (this.snap.channel) sendToNode(this.snap.nodeId, "voice.leave");
+    await this.cleanupRoomResources();
     this.set({
       ...IDLE,
       muted: this.snap.muted,
@@ -635,7 +1129,7 @@ class VoiceEngine {
       error: this.snap.error,
       notice: this.snap.notice,
     });
-    if (wasConnected) playVoiceLeaveSound();
+    if (wasActive) playVoiceLeaveSound();
     void this.syncGlobalPtt();
   }
 
@@ -837,9 +1331,51 @@ class VoiceEngine {
         }
         refresh();
       })
-      .on(RoomEvent.Disconnected, () => {
-        if (this.room === room) {
-          this.set({ notice: "Voice connection lost. Select the channel again to reconnect." });
+      .on(RoomEvent.Reconnecting, () => {
+        if (this.room !== room) return;
+        this.set({ status: "reconnecting", reconnectAttempt: Math.max(1, this.snap.reconnectAttempt) });
+      })
+      .on(RoomEvent.Reconnected, () => {
+        if (this.room !== room) return;
+        this.set({ status: "connected", reconnectAttempt: 0, reconnectOffer: null });
+        if (this.snap.channel) {
+          sendToNode(this.snap.nodeId, "voice.join", {
+            channel_id: this.snap.channel.id,
+            camera_on: this.snap.cameraOn,
+            sharing: this.snap.sharing,
+            self_muted: this.snap.muted,
+            self_deafened: this.snap.deafened,
+          });
+        }
+        this.refresh();
+        this.applyAllOutputs();
+        void this.syncMic();
+      })
+      .on(RoomEvent.Disconnected, (reason?: DisconnectReason) => {
+        if (this.room !== room) return;
+        if (reason === DisconnectReason.CLIENT_INITIATED) {
+          void this.leave();
+          return;
+        }
+        if (reason === DisconnectReason.PARTICIPANT_REMOVED) {
+          this.set({ notice: localize("You were disconnected from the voice channel by a moderator") });
+          void this.leave();
+          return;
+        }
+        if (reason === DisconnectReason.ROOM_DELETED) {
+          this.set({ notice: localize("Voice channel is no longer available") });
+          void this.leave();
+          return;
+        }
+        if (reason === DisconnectReason.DUPLICATE_IDENTITY) {
+          this.set({ notice: localize("Disconnected because you joined from another session") });
+          void this.leave();
+          return;
+        }
+        if (this.activeJoin && !this.directCall) {
+          void this.beginLiveReconnect(room);
+        } else {
+          this.set({ notice: localize("Voice connection lost. Select the channel again to reconnect.") });
           void this.leave();
         }
       });

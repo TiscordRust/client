@@ -2850,5 +2850,13 @@
   "Music plays per voice channel. Join any voice room in this server to listen with the DJ or play a separate queue for your room.": "پخش موسیقی به ازای هر کانال صوتی مستقل است. برای هم‌گوش شدن با دی‌جی یا پخش موسیقی جداگانه در روم خود، وارد یکی از کانال‌های صوتی این سرور شوید.",
   "Join a voice channel in this server first": "ابتدا وارد یک کانال صوتی در این سرور شوید",
   "Active voice room for this music player": "کانال صوتی فعال برای این پخش‌کننده موسیقی",
-  "Join a voice channel in this server to play or control music": "برای پخش یا کنترل موسیقی باید داخل یک کانال صوتی در این سرور باشید"
+  "Join a voice channel in this server to play or control music": "برای پخش یا کنترل موسیقی باید داخل یک کانال صوتی در این سرور باشید",
+  "Voice Reconnect": "اتصال مجدد به صدا",
+  "Voice Disconnected": "اتصال صوتی قطع شد",
+  "Reconnect": "اتصال مجدد",
+  "Retry now": "تلاش مجدد",
+  "Reconnecting to voice…": "در حال اتصال مجدد به کانال صوتی…",
+  "Voice connection lost. Click Reconnect to rejoin.": "اتصال صوتی قطع شد. برای ورود دوباره روی اتصال مجدد بزنید.",
+  "Voice channel is no longer available": "کانال صوتی دیگر در دسترس نیست",
+  "Disconnected because you joined from another session": "به دلیل اتصال از یک نشست دیگر، ارتباط صوتی قطع شد"
 }

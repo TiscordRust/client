@@ -14,6 +14,7 @@ import {
   Music,
   PhoneOff,
   Radio,
+  RefreshCw,
   ShieldAlert,
   Star,
   UserPlus,
@@ -416,9 +417,11 @@ export function VoiceView({
           <h2>{v.channel.name}</h2>
           {v.region && <span className="region-badge">{v.region}{v.audioOnly && uiText(" · Audio only")}</span>}
           <span className="head-meta">
-            {v.status === "connecting"
-              ? <Spinner size={15} />
-              : uiText("{0}{1} connected · {2} kbps", { 0: v.peers.length, 1: v.channel.user_limit ? ` / ${v.channel.user_limit}` : "", 2: bitrateKbps })}
+            {v.status === "reconnecting"
+              ? <><Spinner size={14} /> {uiText("Reconnecting…")}</>
+              : v.status === "connecting"
+                ? <Spinner size={15} />
+                : uiText("{0}{1} connected · {2} kbps", { 0: v.peers.length, 1: v.channel.user_limit ? ` / ${v.channel.user_limit}` : "", 2: bitrateKbps })}
           </span>
           {editingStatus ? (
             <form
@@ -570,6 +573,20 @@ export function VoiceView({
 
       {preview ? <ExpandedPreview {...preview} onClose={onClosePreview} /> : (
       <div ref={bodyRef} className="voice-body">
+        {v.status === "reconnecting" && (
+          <div className="voice-live-banner reconnecting" role="status" aria-live="polite">
+            <Spinner size={15} />
+            <span>{uiText("Reconnecting to voice…")}</span>
+            <div className="voice-banner-actions">
+              <Button size="sm" variant="secondary" icon={<RefreshCw size={13} />} onClick={() => voice.reconnectNow()}>
+                {uiText("Retry now")}
+              </Button>
+              <Button size="sm" variant="danger" icon={<PhoneOff size={13} />} onClick={() => voice.leave()}>
+                {uiText("Disconnect")}
+              </Button>
+            </div>
+          </div>
+        )}
         {v.incomingWhisper && (
           <div className="voice-live-banner whisper">
             <Radio size={15} strokeWidth={2} />
