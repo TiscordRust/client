@@ -50,6 +50,7 @@ import {
   Video,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
@@ -1288,6 +1289,10 @@ export function Shell({
   }, [presence]);
 
   useEffect(() => {
+    voice.restoreSavedSession();
+  }, []);
+
+  useEffect(() => {
     if (v.status === "idle" && guildView === "voice") setGuildView("chat");
   }, [v.status, guildView]);
 
@@ -1459,7 +1464,7 @@ export function Shell({
     setSearchOpen(false);
     setMobileNav(false);
     setJoiningChannel(c.id);
-    void voice.join(c, password, nodeId, Boolean(guild?.is_encrypted), backendId).then(() => {
+    void voice.join(c, password, nodeId, Boolean(guild?.is_encrypted), backendId, guild?.name).then(() => {
       const current = voice.getSnapshot();
       if (watch && current.status === "connected" && current.channel?.id === c.id && current.nodeId === nodeId) voice.watch(watch, true);
     }).catch(e => toast((e as Error).message, "error")).finally(() => {
@@ -3579,7 +3584,7 @@ export function Shell({
         )}
 
         {v.status !== "idle" && v.channel && (
-          <div className="voice-dock">
+          <div className={"voice-dock" + (v.status === "reconnecting" ? " reconnecting" : "")}>
             <div className="dock-connection">
               <NetworkStatus nodeId={v.nodeId} room={voice.getRoom()} />
               <button type="button" className="dock-info" onClick={() => {
@@ -3588,13 +3593,15 @@ export function Shell({
               }}>
                 <div className="dock-text">
                   <b>
-                    {v.serverDeafened
-                      ? uiText("Server Deafened")
-                      : v.serverMuted
-                        ? uiText("Server Muted")
-                        : v.status === "connected"
-                          ? uiText("Voice Connected")
-                          : <><Spinner size={12} /> {uiText("Connecting")}</>}
+                    {v.status === "reconnecting"
+                      ? <><Spinner size={12} /> {uiText("Reconnecting…")}</>
+                      : v.serverDeafened
+                        ? uiText("Server Deafened")
+                        : v.serverMuted
+                          ? uiText("Server Muted")
+                          : v.status === "connected"
+                            ? uiText("Voice Connected")
+                            : <><Spinner size={12} /> {uiText("Connecting")}</>}
                   </b>
                   <small>
                     {v.channel.name}
@@ -3603,79 +3610,150 @@ export function Shell({
               </button>
             </div>
             <div className="dock-btns">
-              <Button
-                size="sm"
-                loading={v.cameraBusy}
-                variant={v.cameraOn ? "primary" : "ghost"}
-                icon={<Video size={15} strokeWidth={1.8} />}
-                data-tooltip={(v.cameraOn ? uiText("Camera settings") : uiText("Turn on camera")) + shortcutHint("camera")}
-                aria-label={v.cameraOn ? uiText("Camera settings") : uiText("Turn on camera")}
-                aria-expanded={v.cameraOn ? !!camMenuAnchor : undefined}
-                disabled={v.audioOnly || v.status !== "connected"}
-                onClick={(e) => {
-                  if (v.cameraOn) setCamMenuAnchor((cur) => (cur ? null : e.currentTarget));
-                  else void voice.toggleCamera();
-                }}
-              />
-              {v.cameraOn && camMenuAnchor && (
-                <CameraControlsPopover
-                  anchor={camMenuAnchor}
-                  onClose={() => setCamMenuAnchor(null)}
-                  onChange={(patch) => voice.applyCameraSettings(patch)}
-                  onStop={() => voice.toggleCamera()}
-                />
+              {v.status === "reconnecting" ? (
+                <>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon={<RefreshCw size={14} strokeWidth={1.8} />}
+                    onClick={() => voice.reconnectNow()}
+                  >
+                    {uiText("Retry now")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    icon={<PhoneOff size={15} strokeWidth={1.8} />}
+                    data-tooltip={uiText("Disconnect") + shortcutHint("leave")}
+                    aria-label={uiText("Disconnect from voice")}
+                    onClick={() => voice.leave()}
+                  />
+                </>
+              ) : (
+                <>
+                  <Button
+                    size="sm"
+                    loading={v.cameraBusy}
+                    variant={v.cameraOn ? "primary" : "ghost"}
+                    icon={<Video size={15} strokeWidth={1.8} />}
+                    data-tooltip={(v.cameraOn ? uiText("Camera settings") : uiText("Turn on camera")) + shortcutHint("camera")}
+                    aria-label={v.cameraOn ? uiText("Camera settings") : uiText("Turn on camera")}
+                    aria-expanded={v.cameraOn ? !!camMenuAnchor : undefined}
+                    disabled={v.audioOnly || v.status !== "connected"}
+                    onClick={(e) => {
+                      if (v.cameraOn) setCamMenuAnchor((cur) => (cur ? null : e.currentTarget));
+                      else void voice.toggleCamera();
+                    }}
+                  />
+                  {v.cameraOn && camMenuAnchor && (
+                    <CameraControlsPopover
+                      anchor={camMenuAnchor}
+                      onClose={() => setCamMenuAnchor(null)}
+                      onChange={(patch) => voice.applyCameraSettings(patch)}
+                      onStop={() => voice.toggleCamera()}
+                    />
+                  )}
+                  <Button
+                    size="sm"
+                    loading={v.shareBusy || streamPickerOpen}
+                    variant={v.sharing ? "primary" : "ghost"}
+                    icon={voice.sharePaused ? <Pause size={15} /> : <Monitor size={15} strokeWidth={1.8} />}
+                    data-tooltip={v.sharing ? uiText("Stream settings") : uiText("Share screen (choose quality & audio)")}
+                    aria-label={v.sharing ? uiText("Stream settings") : uiText("Share screen")}
+                    aria-expanded={v.sharing ? !!streamMenuAnchor : undefined}
+                    disabled={v.status !== "connected" || v.audioOnly || (!v.sharing && !v.canSpeak)}
+                    onClick={(e) => {
+                      if (v.sharing) setStreamMenuAnchor((cur) => (cur ? null : e.currentTarget));
+                      else setStreamPickerOpen(true);
+                    }}
+                  />
+                  {v.sharing && streamMenuAnchor && (
+                    <StreamControlsPopover
+                      anchor={streamMenuAnchor}
+                      options={voice.getShareOptions()}
+                      paused={voice.sharePaused} switching={voice.changingSource}
+                      onPause={paused => voice.setSharePaused(paused)}
+                      viewerCount={v.peers.find((p) => p.isLocal)?.viewers.length ?? 0}
+                      onClose={() => setStreamMenuAnchor(null)}
+                      onChange={(patch) => voice.updateShareOptions(patch)}
+                      onChangeSource={() => setStreamPickerOpen(true)}
+                      onStop={() => voice.toggleShare()}
+                    />
+                  )}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon={<AudioLines size={15} strokeWidth={1.8} />}
+                    data-tooltip={uiText("Soundboard")}
+                    aria-label={uiText("Open soundboard")}
+                    disabled={v.status !== "connected"}
+                    onClick={() => setSoundboardOpen(true)}
+                  />
+                  <Button
+                    size="sm"
+                    variant={v.whispering ? "danger" : "ghost"}
+                    icon={<Radio size={15} strokeWidth={1.8} />}
+                    data-tooltip={v.whispering ? uiText("Stop Whisper") : uiText("Whisper Lists")}
+                    aria-label={uiText("Whisper lists")}
+                    disabled={v.status !== "connected"}
+                    onClick={() => (v.whispering ? void voice.stopWhisper() : setWhisperOpen(true))}
+                  />
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    icon={<PhoneOff size={15} strokeWidth={1.8} />}
+                    data-tooltip={uiText("Disconnect") + shortcutHint("leave")}
+                    aria-label={uiText("Disconnect from voice")}
+                    onClick={() => voice.leave()}
+                  />
+                </>
               )}
+            </div>
+          </div>
+        )}
+
+        {v.status === "idle" && v.reconnectOffer && (
+          <div className="voice-dock reconnect-offer" role="region" aria-label={uiText("Voice Reconnect")}>
+            <div className="dock-reconnect-head">
+              <div className="dock-text">
+                <b>{uiText("Voice Disconnected")}</b>
+                <small title={v.reconnectOffer.guildName ? `${v.reconnectOffer.channel.name} · ${v.reconnectOffer.guildName}` : v.reconnectOffer.channel.name}>
+                  {v.reconnectOffer.channel.name}
+                  {v.reconnectOffer.guildName ? ` · ${v.reconnectOffer.guildName}` : ""}
+                </small>
+              </div>
+              <button
+                type="button"
+                className="ico-btn dock-dismiss-btn"
+                aria-label={uiText("Dismiss")}
+                data-tooltip={uiText("Dismiss")}
+                onClick={() => voice.dismissReconnect()}
+              >
+                <X size={14} strokeWidth={2} />
+              </button>
+            </div>
+            <div className="dock-btns">
               <Button
                 size="sm"
-                loading={v.shareBusy || streamPickerOpen}
-                variant={v.sharing ? "primary" : "ghost"}
-                icon={voice.sharePaused ? <Pause size={15} /> : <Monitor size={15} strokeWidth={1.8} />}
-                data-tooltip={v.sharing ? uiText("Stream settings") : uiText("Share screen (choose quality & audio)")}
-                aria-label={v.sharing ? uiText("Stream settings") : uiText("Share screen")}
-                aria-expanded={v.sharing ? !!streamMenuAnchor : undefined}
-                disabled={v.status !== "connected" || v.audioOnly || (!v.sharing && !v.canSpeak)}
-                onClick={(e) => {
-                  if (v.sharing) setStreamMenuAnchor((cur) => (cur ? null : e.currentTarget));
-                  else setStreamPickerOpen(true);
+                variant="primary"
+                icon={<RefreshCw size={14} strokeWidth={1.9} />}
+                onClick={() => {
+                  const offer = v.reconnectOffer;
+                  if (!offer) return;
+                  selectGuild(offer.channel.guild_id, offer.nodeId ?? undefined);
+                  if (offer.hasPassword) {
+                    voice.dismissReconnect();
+                    setPwChannel({ channel: offer.channel });
+                    return;
+                  }
+                  setSection("guild");
+                  setGuildView("voice");
+                  setMobileNav(false);
+                  voice.reconnectNow();
                 }}
-              />
-              {v.sharing && streamMenuAnchor && (
-                <StreamControlsPopover
-                  anchor={streamMenuAnchor}
-                  options={voice.getShareOptions()}
-                  paused={voice.sharePaused} switching={voice.changingSource}
-                  onPause={paused => voice.setSharePaused(paused)}
-                  viewerCount={v.peers.find((p) => p.isLocal)?.viewers.length ?? 0}
-                  onClose={() => setStreamMenuAnchor(null)}
-                  onChange={(patch) => voice.updateShareOptions(patch)}
-                  onChangeSource={() => setStreamPickerOpen(true)}
-                  onStop={() => voice.toggleShare()}
-                />
-              )}
-              <Button
-                size="sm"
-                variant="ghost"
-                icon={<AudioLines size={15} strokeWidth={1.8} />}
-                data-tooltip={uiText("Soundboard")}
-                aria-label={uiText("Open soundboard")}
-                onClick={() => setSoundboardOpen(true)}
-              />
-              <Button
-                size="sm"
-                variant={v.whispering ? "danger" : "ghost"}
-                icon={<Radio size={15} strokeWidth={1.8} />}
-                data-tooltip={v.whispering ? uiText("Stop Whisper") : uiText("Whisper Lists")}
-                aria-label={uiText("Whisper lists")}
-                onClick={() => (v.whispering ? void voice.stopWhisper() : setWhisperOpen(true))}
-              />
-              <Button
-                size="sm"
-                variant="danger"
-                icon={<PhoneOff size={15} strokeWidth={1.8} />}
-                data-tooltip={uiText("Disconnect") + shortcutHint("leave")}
-                aria-label={uiText("Disconnect from voice")}
-                onClick={() => voice.leave()}
-              />
+              >
+                {uiText("Reconnect")}
+              </Button>
             </div>
           </div>
         )}

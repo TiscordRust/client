@@ -995,6 +995,33 @@ button.live-badge:hover { background: #e04051; }
   flex-direction: column;
   gap: 8px;
 }
+.voice-dock.reconnecting {
+  background: rgba(240, 178, 50, 0.13);
+  border-color: rgba(240, 178, 50, 0.36);
+}
+.voice-dock.reconnecting .dock-text b {
+  color: var(--warn);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.voice-dock.reconnect-offer {
+  background: var(--acc-soft);
+  border-color: rgba(88, 101, 242, 0.34);
+}
+.voice-dock.reconnect-offer .dock-text b {
+  color: var(--txt);
+}
+.dock-reconnect-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+}
+.dock-dismiss-btn {
+  width: 24px;
+  height: 24px;
+}
 .dock-info {
   display: flex;
   align-items: center;
@@ -3439,6 +3466,8 @@ button.profile-status:hover { border-color: var(--acc); color: var(--txt); }
 }
 .voice-live-banner.whisper { background: var(--bad-soft); border-color: rgba(218, 55, 60, 0.45); color: var(--txt); }
 .voice-live-banner.sound { background: var(--acc-soft); border-color: rgba(88, 101, 242, 0.4); color: var(--txt); }
+.voice-live-banner.reconnecting { background: rgba(240, 178, 50, 0.14); border-color: rgba(240, 178, 50, 0.42); color: var(--txt); }
+.voice-banner-actions { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: auto; }
 
 .poke-toast-stack {
   max-width: calc(100vw - 36px);

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
-import { LocalAudioTrack, Room, RoomEvent, Track } from "livekit-client";
+import { DisconnectReason, LocalAudioTrack, Room, RoomEvent, Track } from "livekit-client";
 import { createServer } from "vite";
 
 const saved = new Map();
@@ -1460,4 +1460,188 @@ test("call cancellation produces a single missed alert and respects DND and call
   await callEngine.cancelOutgoing();
   assert.ok(tones.length);
   assert.notDeepEqual(tones, once);
+});
+
+test("voice reconnect offers manual reconnect after accidental close, ignores stale sessions, and clears on intentional leave", async () => {
+  const {
+    voice,
+    VOICE_SESSION_KEY,
+    RECONNECT_OFFER_MAX_AGE_MS,
+  } = await vite.ssrLoadModule("/src/lib/voice.ts");
+  localStorage.removeItem(VOICE_SESSION_KEY);
+
+  const channel = { id: "vc-1", guild_id: "g-1", name: "General", kind: "voice" };
+  const now = 1_700_000_000_000;
+
+  // 1) Accidental close 30s ago -> offers manual Reconnect, does NOT auto-reconnect.
+  localStorage.setItem(VOICE_SESSION_KEY, JSON.stringify({
+    channel,
+    nodeId: "node-1",
+    encrypted: false,
+    guildName: "HQ",
+    reason: "active",
+    savedAt: now - 30_000,
+  }));
+  const engine = new voice.constructor();
+  let joined = false;
+  engine.join = async () => { joined = true; };
+  engine.restoreSavedSession({ now, isNodeAvailable: () => true, isNodeOnline: () => true });
+  assert.equal(joined, false);
+  assert.equal(engine.getSnapshot().status, "idle");
+  assert.equal(engine.getSnapshot().reconnectOffer?.channel.id, "vc-1");
+  assert.equal(engine.getSnapshot().reconnectOffer?.reason, "closed");
+
+  // Dismissing clears both the offer and stored session.
+  engine.dismissReconnect();
+  assert.equal(engine.getSnapshot().reconnectOffer, null);
+  assert.equal(localStorage.getItem(VOICE_SESSION_KEY), null);
+
+  // 2) Stale session (> 10 min) -> silently discarded.
+  localStorage.setItem(VOICE_SESSION_KEY, JSON.stringify({
+    channel,
+    nodeId: "node-1",
+    encrypted: false,
+    reason: "active",
+    savedAt: now - RECONNECT_OFFER_MAX_AGE_MS - 10_000,
+  }));
+  const staleEngine = new voice.constructor();
+  staleEngine.restoreSavedSession({ now, isNodeAvailable: () => true, isNodeOnline: () => true });
+  assert.equal(staleEngine.getSnapshot().reconnectOffer, null);
+  assert.equal(localStorage.getItem(VOICE_SESSION_KEY), null);
+
+  // 3) Intentional leave clears persisted session and never leaves an offer behind.
+  const leaveEngine = new voice.constructor();
+  leaveEngine.activeJoin = { channel, nodeId: "node-1", encrypted: false };
+  leaveEngine.set({ status: "connected", channel, nodeId: "node-1" });
+  leaveEngine.persistSession("active", now);
+  assert.ok(localStorage.getItem(VOICE_SESSION_KEY));
+  await leaveEngine.leave();
+  assert.equal(leaveEngine.getSnapshot().status, "idle");
+  assert.equal(leaveEngine.getSnapshot().reconnectOffer, null);
+  assert.equal(localStorage.getItem(VOICE_SESSION_KEY), null);
+});
+
+test("voice update restart auto-reconnects when recent, falls back to offer when older, and respects intentional leave", async () => {
+  const {
+    voice,
+    VOICE_SESSION_KEY,
+    UPDATE_AUTO_RECONNECT_MAX_AGE_MS,
+  } = await vite.ssrLoadModule("/src/lib/voice.ts");
+  localStorage.removeItem(VOICE_SESSION_KEY);
+
+  const channel = { id: "vc-upd", guild_id: "g-1", name: "Squad", kind: "voice" };
+  const now = 1_700_000_500_000;
+
+  // Prepare for update saves reason = "update", and leaving cancels it.
+  const prepEngine = new voice.constructor();
+  prepEngine.activeJoin = { channel, nodeId: "node-1", encrypted: false, guildName: "HQ" };
+  prepEngine.set({ status: "connected", channel, nodeId: "node-1" });
+  prepEngine.prepareForUpdate();
+  const saved = JSON.parse(localStorage.getItem(VOICE_SESSION_KEY));
+  assert.equal(saved.reason, "update");
+  await prepEngine.leave();
+  assert.equal(localStorage.getItem(VOICE_SESSION_KEY), null);
+
+  // Recent update restart (45s ago) -> auto-reconnects immediately when node is online.
+  localStorage.setItem(VOICE_SESSION_KEY, JSON.stringify({
+    channel,
+    nodeId: "node-1",
+    encrypted: false,
+    guildName: "HQ",
+    reason: "update",
+    savedAt: now - 45_000,
+  }));
+  const fastEngine = new voice.constructor();
+  const joinedChannels = [];
+  fastEngine.join = async (ch) => { joinedChannels.push(ch.id); };
+  fastEngine.restoreSavedSession({ now, isNodeAvailable: () => true, isNodeOnline: () => true });
+  assert.deepEqual(joinedChannels, ["vc-upd"]);
+  assert.equal(fastEngine.getSnapshot().reconnectOffer, null);
+
+  // Older update restart (> 3 min, <= 10 min) -> does NOT auto-reconnect, shows Reconnect button instead.
+  localStorage.setItem(VOICE_SESSION_KEY, JSON.stringify({
+    channel,
+    nodeId: "node-1",
+    encrypted: false,
+    guildName: "HQ",
+    reason: "update",
+    savedAt: now - UPDATE_AUTO_RECONNECT_MAX_AGE_MS - 30_000,
+  }));
+  const slowEngine = new voice.constructor();
+  let autoJoined = false;
+  slowEngine.join = async () => { autoJoined = true; };
+  slowEngine.restoreSavedSession({ now, isNodeAvailable: () => true, isNodeOnline: () => true });
+  assert.equal(autoJoined, false);
+  assert.equal(slowEngine.getSnapshot().reconnectOffer?.channel.id, "vc-upd");
+  assert.equal(slowEngine.getSnapshot().reconnectOffer?.reason, "update");
+  slowEngine.dismissReconnect();
+});
+
+test("unexpected voice drop stays reconnecting in UI, falls back to Reconnect button after timeout, and never reconnects on mod kick", async () => {
+  const { voice, VOICE_SESSION_KEY } = await vite.ssrLoadModule("/src/lib/voice.ts");
+  localStorage.removeItem(VOICE_SESSION_KEY);
+
+  const channel = { id: "vc-net", guild_id: "g-1", name: "Lobby", kind: "voice" };
+
+  // 1) Network drop keeps status="reconnecting" & channel open, then transitions to reconnectOffer once window expires.
+  const engine = new voice.constructor();
+  engine.liveAutoReconnectWindowMs = 60;
+  engine.activeJoin = { channel, nodeId: "node-1", encrypted: false, guildName: "HQ" };
+  const fakeRoom = new EventEmitter();
+  fakeRoom.disconnect = async () => {};
+  fakeRoom.localParticipant = { isSpeaking: false };
+  fakeRoom.remoteParticipants = new Map();
+  engine.room = fakeRoom;
+  engine.set({ status: "connected", channel, nodeId: "node-1" });
+  engine.wire(fakeRoom);
+  engine.connectToChannel = async () => ({ kind: "error", message: "offline", permanent: false });
+
+  fakeRoom.emit(RoomEvent.Disconnected, DisconnectReason.SIGNAL_CLOSE);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(engine.getSnapshot().status, "reconnecting");
+  assert.equal(engine.getSnapshot().channel?.id, "vc-net");
+
+  await new Promise(resolve => setTimeout(resolve, 120));
+  assert.equal(engine.getSnapshot().status, "idle");
+  assert.equal(engine.getSnapshot().reconnectOffer?.channel.id, "vc-net");
+  assert.equal(engine.getSnapshot().reconnectOffer?.reason, "dropped");
+  engine.dismissReconnect();
+
+  // 2) Clicking Disconnect while reconnecting cancels immediately with NO reconnect offer.
+  const cancelEngine = new voice.constructor();
+  cancelEngine.liveAutoReconnectWindowMs = 60_000;
+  cancelEngine.activeJoin = { channel, nodeId: "node-1", encrypted: false };
+  const fakeRoom2 = new EventEmitter();
+  fakeRoom2.disconnect = async () => {};
+  fakeRoom2.localParticipant = { isSpeaking: false };
+  fakeRoom2.remoteParticipants = new Map();
+  cancelEngine.room = fakeRoom2;
+  cancelEngine.set({ status: "connected", channel, nodeId: "node-1" });
+  cancelEngine.wire(fakeRoom2);
+  cancelEngine.connectToChannel = async () => ({ kind: "error", message: "offline", permanent: false });
+
+  fakeRoom2.emit(RoomEvent.Disconnected, DisconnectReason.CONNECTION_TIMEOUT);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(cancelEngine.getSnapshot().status, "reconnecting");
+  await cancelEngine.leave();
+  assert.equal(cancelEngine.getSnapshot().status, "idle");
+  assert.equal(cancelEngine.getSnapshot().reconnectOffer, null);
+  assert.equal(localStorage.getItem(VOICE_SESSION_KEY), null);
+
+  // 3) Moderator kick (PARTICIPANT_REMOVED) leaves immediately with NO reconnect offer.
+  const kickEngine = new voice.constructor();
+  kickEngine.activeJoin = { channel, nodeId: "node-1", encrypted: false };
+  const fakeRoom3 = new EventEmitter();
+  fakeRoom3.disconnect = async () => {};
+  fakeRoom3.localParticipant = { isSpeaking: false };
+  fakeRoom3.remoteParticipants = new Map();
+  kickEngine.room = fakeRoom3;
+  kickEngine.set({ status: "connected", channel, nodeId: "node-1" });
+  kickEngine.wire(fakeRoom3);
+
+  fakeRoom3.emit(RoomEvent.Disconnected, DisconnectReason.PARTICIPANT_REMOVED);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(kickEngine.getSnapshot().status, "idle");
+  assert.equal(kickEngine.getSnapshot().reconnectOffer, null);
+  assert.equal(localStorage.getItem(VOICE_SESSION_KEY), null);
 });

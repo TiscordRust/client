@@ -4,6 +4,15 @@ All notable changes to Tiscord are documented in this file.
 
 ## [Unreleased]
 
+## [0.5.12] - 2026-12-29 (Stable)
+
+### Added
+- Discord-style voice reconnection and recovery: stays in the voice UI with a `Reconnecting…` banner and bounded 2-minute automatic retries (plus instant retry on network/gateway recovery) during internet or server drops, automatically rejoins voice after app updates within 3 minutes, and offers a manual `Reconnect` card for up to 10 minutes after an accidental close or timed-out drop while never showing reconnect options after intentional disconnects or moderator kicks.
+- Redesigned Windows NSIS and WiX installers with custom dark-indigo branded sidebar and header artwork, dedicated app icons, smooth progress bar, streamlined copy, and Windows 11 rounded corners and indigo border styling.
+
+### Fixed
+- Preserved window visibility across desktop auto-updates so an open window stays open after restarting instead of re-minimizing to the system tray when the app was originally launched with `--autostart`.
+
 ## [0.5.11] - 2026-12-29 (Stable)
 
 ### Added

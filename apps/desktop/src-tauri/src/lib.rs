@@ -841,8 +841,34 @@ fn system_idle_ms() -> Option<u32> {
 
 const STARTUP_ARG: &str = "--autostart";
 
+#[derive(Debug, PartialEq, Eq)]
+enum StartupDisplay {
+    Show,
+    ShowMinimized,
+    HideInTray,
+}
+
 fn startup_visibility(autostart: bool, tray: bool) -> bool {
     !(autostart && tray)
+}
+
+fn resolve_startup_display(
+    post_update: Option<window_state::PostUpdateVisibility>,
+    autostart: bool,
+    tray: bool,
+) -> StartupDisplay {
+    if let Some(state) = post_update {
+        return match (state.visible, state.minimized) {
+            (true, false) => StartupDisplay::Show,
+            (true, true) => StartupDisplay::ShowMinimized,
+            (false, _) => StartupDisplay::HideInTray,
+        };
+    }
+    if startup_visibility(autostart, tray) {
+        StartupDisplay::Show
+    } else {
+        StartupDisplay::HideInTray
+    }
 }
 
 #[tauri::command]
@@ -877,6 +903,45 @@ fn startup_tray_only_hides_automatic_launches() {
     assert!(startup_visibility(false, saved));
     assert!(!tray_preference(&dir, Some(false)).unwrap());
     std::fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn post_update_visibility_overrides_forwarded_autostart_flag() {
+    let open = Some(window_state::PostUpdateVisibility {
+        visible: true,
+        minimized: false,
+        saved_at_secs: 100,
+    });
+    assert_eq!(
+        resolve_startup_display(open, true, true),
+        StartupDisplay::Show
+    );
+    let minimized = Some(window_state::PostUpdateVisibility {
+        visible: true,
+        minimized: true,
+        saved_at_secs: 100,
+    });
+    assert_eq!(
+        resolve_startup_display(minimized, true, true),
+        StartupDisplay::ShowMinimized
+    );
+    let in_tray = Some(window_state::PostUpdateVisibility {
+        visible: false,
+        minimized: false,
+        saved_at_secs: 100,
+    });
+    assert_eq!(
+        resolve_startup_display(in_tray, false, false),
+        StartupDisplay::HideInTray
+    );
+    assert_eq!(
+        resolve_startup_display(None, true, true),
+        StartupDisplay::HideInTray
+    );
+    assert_eq!(
+        resolve_startup_display(None, false, true),
+        StartupDisplay::Show
+    );
 }
 
 #[derive(Default)]
@@ -1350,10 +1415,23 @@ pub fn run() {
             if let Some(w) = app.get_webview_window("main") {
                 window_state::restore_window(app.handle(), &w);
             }
+            let post_update = app.path().app_config_dir().ok().and_then(|dir| {
+                window_state::take_post_update_visibility(
+                    &dir,
+                    window_state::POST_UPDATE_MAX_AGE_SECS,
+                )
+            });
             let autostart = std::env::args_os().any(|arg| arg == STARTUP_ARG);
             let tray = startup_tray(app.handle().clone(), None).unwrap_or(false);
-            if startup_visibility(autostart, tray) {
-                show_main_window(app.handle());
+            match resolve_startup_display(post_update, autostart, tray) {
+                StartupDisplay::Show => show_main_window(app.handle()),
+                StartupDisplay::ShowMinimized => {
+                    if let Some(w) = app.get_webview_window("main") {
+                        let _ = w.show();
+                        let _ = w.minimize();
+                    }
+                }
+                StartupDisplay::HideInTray => {}
             }
             Ok(())
         })

@@ -1,13 +1,15 @@
 use std::{
     path::{Path, PathBuf},
     sync::Mutex,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 
 const STATE_FILE: &str = "window-state.json";
+const POST_UPDATE_STATE_FILE: &str = "post-update-visibility.json";
+pub const POST_UPDATE_MAX_AGE_SECS: u64 = 600;
 const MIN_WIDTH: u32 = 900;
 const MIN_HEIGHT: u32 = 560;
 const DEFAULT_WIDTH: u32 = 1180;
@@ -241,6 +243,81 @@ pub fn flush_cached(app: &AppHandle) {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PostUpdateVisibility {
+    pub visible: bool,
+    pub minimized: bool,
+    pub saved_at_secs: u64,
+}
+
+fn now_unix_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn post_update_path(dir: &Path) -> PathBuf {
+    dir.join(POST_UPDATE_STATE_FILE)
+}
+
+pub fn save_post_update_visibility(
+    dir: &Path,
+    visible: bool,
+    minimized: bool,
+) -> Result<(), String> {
+    save_post_update_visibility_at(dir, visible, minimized, now_unix_secs())
+}
+
+fn save_post_update_visibility_at(
+    dir: &Path,
+    visible: bool,
+    minimized: bool,
+    saved_at_secs: u64,
+) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let payload = PostUpdateVisibility {
+        visible,
+        minimized,
+        saved_at_secs,
+    };
+    let json = serde_json::to_string(&payload).map_err(|e| e.to_string())?;
+    let target = post_update_path(dir);
+    let tmp = dir.join(format!("{POST_UPDATE_STATE_FILE}.tmp"));
+    std::fs::write(&tmp, json).map_err(|e| e.to_string())?;
+    if std::fs::rename(&tmp, &target).is_err() {
+        std::fs::copy(&tmp, &target).map_err(|e| e.to_string())?;
+        let _ = std::fs::remove_file(&tmp);
+    }
+    Ok(())
+}
+
+pub fn clear_post_update_visibility(dir: &Path) {
+    let _ = std::fs::remove_file(post_update_path(dir));
+}
+
+pub fn take_post_update_visibility(dir: &Path, max_age_secs: u64) -> Option<PostUpdateVisibility> {
+    take_post_update_visibility_at(dir, max_age_secs, now_unix_secs())
+}
+
+fn take_post_update_visibility_at(
+    dir: &Path,
+    max_age_secs: u64,
+    now_secs: u64,
+) -> Option<PostUpdateVisibility> {
+    let path = post_update_path(dir);
+    let raw = std::fs::read_to_string(&path).ok()?;
+    let _ = std::fs::remove_file(&path);
+    let parsed: PostUpdateVisibility = serde_json::from_str(&raw).ok()?;
+    if parsed.saved_at_secs > now_secs.saturating_add(60) {
+        return None;
+    }
+    if now_secs.saturating_sub(parsed.saved_at_secs) > max_age_secs {
+        return None;
+    }
+    Some(parsed)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -306,5 +383,36 @@ mod tests {
             clamp_to_monitors(&on_second, &monitors),
             (2100, 150, 1280, 820)
         );
+    }
+
+    #[test]
+    fn post_update_visibility_is_one_shot_and_expires() {
+        let dir = std::env::temp_dir().join(format!("tiscord-postupd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        save_post_update_visibility_at(&dir, true, false, 1_000).unwrap();
+        let taken = take_post_update_visibility_at(&dir, 600, 1_020);
+        assert_eq!(
+            taken,
+            Some(PostUpdateVisibility {
+                visible: true,
+                minimized: false,
+                saved_at_secs: 1_000,
+            })
+        );
+        // Consumed on first read.
+        assert_eq!(take_post_update_visibility_at(&dir, 600, 1_025), None);
+
+        // Expired marker is discarded.
+        save_post_update_visibility_at(&dir, true, false, 1_000).unwrap();
+        assert_eq!(take_post_update_visibility_at(&dir, 600, 1_700), None);
+        assert!(!post_update_path(&dir).exists());
+
+        // Clear removes pending marker.
+        save_post_update_visibility_at(&dir, false, false, 1_000).unwrap();
+        clear_post_update_visibility(&dir);
+        assert_eq!(take_post_update_visibility_at(&dir, 600, 1_010), None);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

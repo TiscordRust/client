@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 import { isDesktop, tauri } from "./session";
 import { getSettings } from "./settings";
 import { toast } from "./toast";
+import { voice } from "./voice";
 
 export interface UpdateInfo {
   version: string;
@@ -115,9 +116,11 @@ class DesktopUpdater {
     const bridge = tauri();
     if (!bridge || this.snap.status !== "available" || !this.snap.available) return;
     this.set({ status: "downloading", downloaded: 0, total: null, error: null, dismissed: false });
+    voice.prepareForUpdate();
     try {
       await bridge.core.invoke("updater_install");
     } catch (e) {
+      voice.cancelUpdatePrep();
       const msg = e instanceof Error ? e.message : String(e);
       this.set({ status: "error", error: msg });
       toast(localize("Update install failed: {0}", { 0: msg }), "error");
