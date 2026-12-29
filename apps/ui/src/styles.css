@@ -5190,6 +5190,34 @@ body.sorting .chan-acts { display: none; }
 .m-engine-warn code { padding: 1px 5px; border-radius: 4px; background: var(--bg-input); font-size: 11.5px; }
 .m-autoplay-banner { align-items: center; border-color: color-mix(in srgb, var(--acc) 42%, transparent); background: var(--acc-soft); }
 .m-autoplay-banner span { flex: 1; }
+.m-voice-gate {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--acc) 36%, transparent);
+  background: color-mix(in srgb, var(--acc) 10%, var(--bg-main));
+  color: var(--txt);
+  font-size: 12.5px;
+}
+.m-voice-gate > svg { color: var(--acc); flex-shrink: 0; margin-top: 2px; }
+.m-voice-gate b { display: block; font-size: 13px; margin-bottom: 2px; }
+.m-voice-gate p { margin: 0; color: var(--txt-2); line-height: 1.45; }
+.m-room-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ok) 32%, transparent);
+  max-width: 180px;
+}
+.m-room-pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Now Playing Hero Deck */
 .m-hero {
