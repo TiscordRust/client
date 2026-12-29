@@ -2069,7 +2069,7 @@ export function Shell({
     });
   }
 
-  const renderMember = (m: Member) => {
+  const renderMember = (m: Member, hideRoleBadge = false) => {
     const canTarget = canActOn(m);
     const canPromote = editableGuild && myRole === "owner" && m.id !== user.id && m.role !== "owner";
     const inVoice = presence.find((p) => p.user_id === m.id);
@@ -2283,7 +2283,7 @@ export function Shell({
             {m.role !== "member" && (
               <span className={"role-pill " + m.role}>{m.role === "owner" ? uiText("Owner") : uiText("Admin")}</span>
             )}
-            {topRole && (
+            {topRole && !hideRoleBadge && (
               <span className="role-pill custom" data-tooltip={topRole.name} style={{ borderColor: topRole.color, color: topRole.color }}>
                 {topRole.icon ? `${topRole.icon} ` : ""}{topRole.name}
               </span>
@@ -4218,13 +4218,13 @@ export function Shell({
                             {grp.icon ? `${grp.icon} ` : ""}{grp.name} — {grp.members.length}
                           </span>
                         </div>
-                        {grp.members.map(renderMember)}
+                        {grp.members.map((m) => renderMember(m, true))}
                       </div>
                     ))}
                     {plainOnlineMembers.length > 0 && <div className="sec-head"><span>{uiText("Online —")} {plainOnlineMembers.length}</span></div>}
-                    {plainOnlineMembers.map(renderMember)}
+                    {plainOnlineMembers.map((m) => renderMember(m, false))}
                     {offlineMembers.length > 0 && <div className="sec-head"><span>{uiText("Offline —")} {offlineMembers.length}</span></div>}
-                    {offlineMembers.map(renderMember)}
+                    {offlineMembers.map((m) => renderMember(m, false))}
                   </aside>
                 )
               )}

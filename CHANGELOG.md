@@ -4,6 +4,12 @@ All notable changes to Tiscord are documented in this file.
 
 ## [Unreleased]
 
+## [0.5.10] - 2026-12-29 (Stable)
+
+### Changed
+- Redesigned the Music Bot & Bot Apps modal across all tabs (`Music Player`, `Artists`, `Playlists`, `DJ & Roles`, `Bots & Apps`) with icon-backed navigation, an atmospheric Now Playing hero deck, animated live equalizer bars, a circular Play/Pause control, a unified personal volume & auto-ducking capsule, a dedicated search card, 2-column verified artist cards, unified DJ setting tiles, live diagnostic dots, and a refreshed sidebar mini-dock.
+- Hid redundant custom role pills on members grouped under hoisted role categories in the server member list while keeping them in ungrouped `Online` and `Offline` sections.
+
 ## [0.5.9] - 2026-12-29 (Stable)
 
 ### Changed
