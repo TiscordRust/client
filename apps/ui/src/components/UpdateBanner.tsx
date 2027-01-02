@@ -66,6 +66,7 @@ export function UpdateBanner() {
         )}
       </div>
 
+      {u.source && <small style={{ overflowWrap: "anywhere" }}>{localize("Source: {0}", { 0: u.source })}</small>}
       {u.status === "downloading" ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <Progress aria-label={localize("Update download progress")} value={pct ?? 0} max={100} />

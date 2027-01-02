@@ -56,6 +56,7 @@ export interface Settings {
   gameDetectionEnabled: boolean;
   shareActivityDetails: boolean;
   manualGameId: string | null;
+  updateSource: "auto" | "server" | "github";
   autoCheckUpdates: boolean;
   updateIncludePrerelease: boolean;
 }
@@ -95,6 +96,7 @@ const DEFAULTS: Settings = {
   gameDetectionEnabled: true,
   shareActivityDetails: false,
   manualGameId: null,
+  updateSource: "auto",
   autoCheckUpdates: true,
   updateIncludePrerelease: false,
 };
@@ -125,6 +127,7 @@ function safeParse(s: string | null): Partial<Settings> {
       messageDensity: rest.messageDensity === "compact" ? "compact" : "cozy",
       highContrast: rest.highContrast === true,
       streamerModeAuto: rest.streamerModeAuto !== false,
+      updateSource: rest.updateSource === "server" || rest.updateSource === "github" ? rest.updateSource : "auto",
       // Older versions saved true by default, without an explicit opt-in.
       updateIncludePrerelease: devUpdatesConfirmed === true && rest.updateIncludePrerelease === true,
       autoGainControl: audioEffectMode(autoGainControl) ?? DEFAULTS.autoGainControl,

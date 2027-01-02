@@ -16,10 +16,11 @@ import {
   UserCheck,
   UserX,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { type Channel, type Guild, nodeApi } from "../lib/api";
 import { e2eeManager, type GuildDeviceEntry, useE2ee } from "../lib/crypto/e2eeManager";
+import { onAnyNode } from "../lib/events";
 import { nodeManager } from "../lib/nodes";
 import { isDesktop } from "../lib/session";
 import { toast } from "../lib/toast";
@@ -68,9 +69,24 @@ export function E2eeSecurityModal({
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rotating, setRotating] = useState(false);
+  const [automatic, setAutomatic] = useState<boolean | null>(null);
+  const [changingPolicy, setChangingPolicy] = useState(false);
+
+  useEffect(() => {
+    setAutomatic(null);
+    if (!open || !canManage || !guild?.is_encrypted) return;
+    let live = true;
+    void e2eeManager.admissionAuthority(nodeId, guild.id)
+      .then(data => { if (live) setAutomatic(data.enabled); })
+      .catch(err => { if (live) toast(String(err), "error"); });
+    return () => { live = false; };
+  }, [open, canManage, nodeId, guild?.id, guild?.is_encrypted]);
 
   // Recovery vault state
   const [showRecovery, setShowRecovery] = useState(false);
+  const recoveryReason = e2eeManager.recoveryReason(nodeId);
+  const backupInput = useRef<HTMLInputElement>(null);
+  const [backupFile, setBackupFile] = useState<File | null>(null);
   const [restoreInput, setRestoreInput] = useState("");
   const [ticket, setTicket] = useState("");
   const [vaultBusy, setVaultBusy] = useState(false);
@@ -114,8 +130,10 @@ export function E2eeSecurityModal({
     let cancelled = false;
     setConfirmRevokeId(null);
     void e2eeManager
-      .ensureIdentity(nodeId)
-      .catch(err => toast(String(err), "error"))
+      .ensureDeviceRegistered(nodeId)
+      .catch(err => {
+        if (!e2eeManager.recoveryReason(nodeId)) toast(String(err), "error");
+      })
       .finally(() => {
         if (cancelled) return;
         void loadDirectory();
@@ -123,6 +141,27 @@ export function E2eeSecurityModal({
       });
     return () => { cancelled = true; };
   }, [open, loadDirectory, loadMyDevices, nodeId]);
+
+  useEffect(() => {
+    if (!open) {
+      setRestoreInput("");
+      setBackupFile(null);
+      if (backupInput.current) backupInput.current.value = "";
+      setShowRecovery(false);
+    } else if (recoveryReason) setTab("vault");
+  }, [open, recoveryReason]);
+
+  useEffect(() => {
+    if (!open || !guild?.is_encrypted) return;
+    const refresh = (data: { guild_id: string; automatic?: boolean }, node: string) => {
+      if (node !== nodeId || data.guild_id !== guild.id) return;
+      if (typeof data.automatic === "boolean") setAutomatic(data.automatic);
+      void loadDirectory();
+    };
+    const requested = onAnyNode("e2ee.admission_requested", refresh);
+    const updated = onAnyNode("e2ee.admission_updated", refresh);
+    return () => { requested(); updated(); };
+  }, [open, guild, nodeId, loadDirectory]);
 
   async function revokeMyDevice(d: MyE2eeDevice) {
     setBusyId(d.id);
@@ -211,11 +250,19 @@ export function E2eeSecurityModal({
     if (!restoreInput.trim()) return;
     setVaultBusy(true);
     try {
-      await e2eeManager.restoreVaultFromNode(nodeId, restoreInput.trim());
-      await e2eeManager.ensureDeviceRegistered(nodeId).catch(() => {});
+      if (backupFile) {
+        if (backupFile.size > 65536) throw new Error(uiText("Select a Tiscord encrypted backup file."));
+        await e2eeManager.importVault(nodeId, JSON.parse(await backupFile.text()), restoreInput.trim());
+      } else {
+        await e2eeManager.restoreVaultFromNode(nodeId, restoreInput.trim());
+      }
       setRestoreInput("");
-      toast(uiText("Identity & device keys restored from Recovery Vault!"));
-      await loadMyDevices();
+      setBackupFile(null);
+      if (backupInput.current) backupInput.current.value = "";
+      void loadMyDevices();
+      void e2eeManager.prepareGuilds(nodeId, nodeManager.getNode(nodeId)?.cachedGuilds ?? [])
+        .then(loadDirectory).catch(err => toast(String(err), "error"));
+      toast(uiText("Identity restored. This device has its own new keys."));
     } catch (e) {
       toast(e instanceof Error ? e.message : uiText("Restore failed — check your Recovery Key"), "error");
     } finally {
@@ -347,14 +394,35 @@ export function E2eeSecurityModal({
             {guild?.is_encrypted && (
               <div className="node-card">
                 <div className="node-card-top">
-                  <strong>{uiText("Zero-Trust Device Admission Queue (")}{pendingDevices.length})</strong>
+                  <strong>{uiText("Pending devices (")}{pendingDevices.length})</strong>
                   <Button size="sm" variant="ghost" loading={loading} icon={<RefreshCw size={13} />} onClick={() => void loadDirectory()}>
                     {uiText("Refresh")}
                   </Button>
                 </div>
-                <p className="set-hint">
-                  {uiText("Verify the device fingerprint with its owner before signing an admission.")}
-                </p>
+                {canManage && <>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={!!automatic}
+                      disabled={changingPolicy || automatic === null || !!recoveryReason}
+                      onChange={event => {
+                        const enabled = event.target.checked;
+                        setChangingPolicy(true);
+                        void e2eeManager.setAutoAdmission(nodeId, guild.id, enabled)
+                          .then(() => { setAutomatic(enabled); void loadDirectory(); })
+                          .catch(err => toast(String(err), "error"))
+                          .finally(() => setChangingPolicy(false));
+                      }}
+                    />{" "}
+                    {uiText("Automatically admit member devices even when I’m offline")}
+                  </label>
+                  <p className="set-hint">
+                    {uiText("This authorizes the server to approve new and pending devices for its members. Turning it off keeps existing approvals.")}
+                  </p>
+                </>}
+                {!automatic && canManage && <p className="set-hint">
+                  {uiText("Verify the device fingerprint with its owner before approving it.")}
+                </p>}
                 {guild.e2ee_admission_mode === "signed_ticket" && !canManage && (
                   <div className="srv-upload-row">
                     <Input placeholder={uiText("Single-use ticket from the server owner")} value={ticket} onValueChange={setTicket} />
@@ -472,6 +540,24 @@ export function E2eeSecurityModal({
         {tab === "vault" && (
           <div className="modal-stack">
             <div className="node-card">
+              <strong>{uiText("Optional backup restore")}</strong>
+              {recoveryReason && <p role="alert">{recoveryReason}</p>}
+              <p className="set-hint">
+                {uiText("Password accounts sync their identity at sign-in. Use this only for an older or key-only account. Leave the file empty to use a saved recovery vault.")}
+              </p>
+              <label>
+                {uiText("Encrypted backup (optional)")}{" "}
+                <input ref={backupInput} type="file" accept=".json" onChange={e => setBackupFile(e.target.files?.[0] ?? null)} />
+              </label>
+              <div className="srv-upload-row">
+                <Input type="password" autoComplete="off" placeholder={uiText("Recovery key")} value={restoreInput} onValueChange={setRestoreInput} />
+                <Button size="sm" variant="primary" loading={vaultBusy} disabled={!restoreInput.trim()} onClick={() => void restoreVault()}>
+                  {backupFile ? uiText("Restore from file") : uiText("Restore from server")}
+                </Button>
+              </div>
+            </div>
+            {!recoveryReason && <>
+            <div className="node-card">
               <div className="node-card-title">
                 <KeyRound size={15} />
                 <strong>{uiText("Unified Cryptographic Identity")}</strong>
@@ -552,7 +638,7 @@ export function E2eeSecurityModal({
             <div className="node-card">
               <strong>{uiText("Master Recovery Key (Keep Offline!)")}</strong>
               <p className="set-hint">
-                {uiText("This key encrypts your Zero-Knowledge Vault locally with Argon2id + AES-256-GCM before uploading. The server never sees your Recovery Key and cannot decrypt your backup even with root SSH.")}
+                {uiText("This key protects optional recovery exports. Password sign-in syncs your identity separately and requires a trusted authentication server.")}
               </p>
               <div className="srv-upload-row">
                 <Input
@@ -591,20 +677,7 @@ export function E2eeSecurityModal({
               </div>
             </div>
 
-            <div className="node-card">
-              <strong>{uiText("Restore Identity on a New Device")}</strong>
-              <div className="srv-upload-row">
-                <Input
-                  placeholder={uiText("Paste your Recovery Key")}
-                  value={restoreInput}
-                  onValueChange={setRestoreInput}
-                />
-                <Button size="sm" variant="secondary" loading={vaultBusy} disabled={!restoreInput.trim()} onClick={() => void restoreVault()}>
-                  {uiText("Restore")}
-                </Button>
-              </div>
-            </div>
-
+            </>}
             <div className="node-card">
               <strong>{uiText("Reset Identity on This Device")}</strong>
               <p className="set-hint">

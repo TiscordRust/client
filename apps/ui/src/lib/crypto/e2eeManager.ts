@@ -179,11 +179,13 @@ class E2eeManager {
   private pinnedEncryptedGuilds: Record<string, { suite: string; pinnedAt: number }> = {};
   private peerTrust: Record<string, PeerTrustRecord> = {};
   private sendCounters = new Map<string, number>();
+  private recoveryNeeded = new Map<string, string>();
   private registeredNodes = new Set<string>();
   private decryptedCache = new Map<string, {digest: string; payload: InnerMessagePayload}>(); // `${nodeId}:${msgId}` -> plaintext payload
   private listeners = new Set<() => void>();
   private epochListeners = new Set<(nodeId: string, groupId: string, state: GroupKeyState) => void>();
   private profiles = new Map<string, Promise<LocalIdentityBundle>>();
+  private admissionRequests = new Map<string, Promise<string>>();
   private registrations = new Map<string, Promise<void>>();
   private syncs = new Map<string, Promise<GroupKeyState>>();
 
@@ -207,6 +209,12 @@ class E2eeManager {
     onAnyNode("e2ee.commit", (d: { group_id: string; scope?: "text" | "voice" | "dm"; guild_id?: string | null }, nodeId: string) => {
       if (!d?.group_id) return;
       void this.syncGroup(nodeId, d.group_id, d.scope ?? "text", d.guild_id ?? undefined).catch(() => {});
+    });
+
+    onAnyNode("e2ee.device_revoked", (d: { user_id: string; device_id: string }, nodeId: string) => {
+      if (d?.user_id !== nodeManager.getNode(nodeId)?.user?.id) return;
+      this.registeredNodes.delete(this.account(nodeId));
+      void this.ensureDeviceRegistered(nodeId).catch(() => {});
     });
 
     const refresh = (d: {guild_id?: string; id?: string}, nodeId: string) => {
@@ -299,7 +307,6 @@ class E2eeManager {
       profile = sha256Hex(this.account(nodeId));
       localStorage.setItem(key, profile);
     }
-    localStorage.setItem(prefix, profile);
     return profile;
   }
 
@@ -330,19 +337,25 @@ class E2eeManager {
       cacheKey: saved.cacheKey || b64uEncode(randomBytes(32)), deviceLabel: detectDeviceLabel() };
   }
 
-  private async readProfile(profile: string): Promise<LocalIdentityBundle | null> {
+  private async savedProfile(profile: string): Promise<string | null> {
     const suffix = profile === "default" ? "" : "." + profile;
     const t = tauri();
-    let saved: string | null = null;
     try {
-      saved = (await t?.core.invoke<string | null>("crypto_keychain_get", { key: KEYCHAIN_ENTRY_ID + suffix }))
+      return (await t?.core.invoke<string | null>("crypto_keychain_get", { key: KEYCHAIN_ENTRY_ID + suffix }))
         ?? localStorage.getItem(IDENTITY_LS_KEY + suffix);
     } catch {
-      saved = localStorage.getItem(IDENTITY_LS_KEY + suffix);
+      return localStorage.getItem(IDENTITY_LS_KEY + suffix);
     }
+  }
+
+  private async readProfile(profile: string): Promise<LocalIdentityBundle | null> {
+    const saved = await this.savedProfile(profile);
     if (!saved) return null;
     try {
-      return this.expand(JSON.parse(saved));
+      const bundle = JSON.parse(saved) as LocalIdentityBundle;
+      if (!bundle.deviceId || b64uDecode(bundle.deviceSignSecretB64).length !== 32 ||
+          b64uDecode(bundle.deviceXWingSeedB64).length !== 32) return null;
+      return this.expand(bundle);
     } catch {
       return null;
     }
@@ -444,17 +457,27 @@ class E2eeManager {
     return { nonce: ch.nonce, signature: await this.signEd25519(id.identitySecretB64, msg) };
   }
 
-  async authenticateNodeWithKey(nodeId: string, preferredUsername?: string): Promise<AuthResult> {
+  async authenticateNodeWithKey(nodeId: string, preferredUsername?: string, loginOnly = false): Promise<AuthResult> {
+    const profile = this.profile(nodeId, true);
+    if (loginOnly && !await this.savedProfile(profile)) {
+      throw new Error("No saved identity on this device. Sign in with your password or restore an encrypted backup.");
+    }
     const id = await this.ensureIdentity(nodeId, true);
     const { nonce, signature } = await this.challenge(nodeId, id);
     const res = await nodeApi<AuthResult>(nodeId, "/auth/key/verify", "POST", {
       identity_pubkey: id.identityPublicB64,
       nonce, signature,
       preferred_username: preferredUsername?.trim() || undefined,
+      login_only: loginOnly,
     });
-    localStorage.setItem("tiscord.e2ee.profile." + nodeId + "." + res.user.id, this.profile(nodeId, true));
+    localStorage.setItem("tiscord.e2ee.profile." + nodeId + "." + res.user.id, profile);
     nodeManager.setNodeAuth(nodeId, res.token, res.user);
-    await this.ensureDeviceRegistered(nodeId, res.user.id);
+    try {
+      await this.ensureDeviceRegistered(nodeId, res.user.id);
+    } catch (err) {
+      // Keep the authenticated session available for recovery.
+      if (!this.recoveryReason(nodeId)) throw err;
+    }
     return res;
   }
 
@@ -498,104 +521,86 @@ class E2eeManager {
     const node = nodeManager.getNode(nodeId);
     const userId = node?.user?.id;
     if (!node?.token || !userId) throw new Error("Sign in first");
+    this.recoveryNeeded.delete(this.account(nodeId));
     await this.linkIdentityToNode(nodeId, true);
     this.clearNodeGroups(nodeId);
     await this.ensureDeviceRegistered(nodeId, userId);
   }
 
-  /**
-   * Automatically restore or back up the user's Zero-Knowledge password-encrypted identity vault
-   * on password login/registration. If the previous identity was lost and no vault can be decrypted,
-   * automatically re-links this device's identity so the user can chat and join voice immediately.
-   */
-  async syncPasswordVaultOnLogin(nodeId: string, password: string): Promise<void> {
-    const node = nodeManager.getNode(nodeId);
-    const userId = node?.user?.id;
-    if (!node?.token || !userId || !password) return;
+  // Password enrollment is separate from the optional offline recovery vault.
+  // JSON preserves leading/trailing whitespace when the vault KDF trims its input.
+  private passwordInput(uid: string, password: string) {
+    return JSON.stringify(["tiscord-password-v1", uid, password]);
+  }
 
-    let id = await this.ensureIdentity(nodeId);
-    const own = await nodeApi<{ identity_pubkey: string | null }>(nodeId, "/e2ee/users/" + userId + "/devices");
-    const vaultRes = await nodeApi<{ exists: boolean; kdf_params?: string; encrypted_vault?: string }>(
-      nodeId,
-      "/me/vault",
-    ).catch(() => ({ exists: false as const }));
+  async sealPasswordIdentity(nodeId: string, password: string) {
+    const uid = nodeManager.getNode(nodeId)?.user?.id;
+    if (!uid) throw new Error("Missing authenticated session");
+    await this.ensureDeviceRegistered(nodeId, uid);
+    const id = await this.ensureIdentity(nodeId);
+    const ciphertext = JSON.stringify(await encryptRecoveryVault(this.passwordInput(uid, password),
+      JSON.stringify({ v: 2, identitySecretB64: id.identitySecretB64 })));
+    const signature = await this.signEd25519(id.identitySecretB64,
+      ["tiscord-password-identity-v1", uid, ciphertext].join("\n"));
+    if (nodeManager.getNode(nodeId)?.user?.id !== uid) throw new Error("Account changed");
+    return { ciphertext, signature };
+  }
 
-    let parsedKdf: { auto_password?: boolean } | null = null;
-    if (vaultRes.exists && vaultRes.kdf_params) {
-      try {
-        parsedKdf = JSON.parse(vaultRes.kdf_params);
-      } catch {
-        parsedKdf = null;
+  async startPasswordSession(nodeId: string, result: AuthResult, password: string) {
+    const { user, token, password_identity } = result;
+    this.clearSession(nodeId);
+    nodeManager.setNodeAuth(nodeId, token, user);
+    this.recoveryNeeded.delete(this.account(nodeId));
+    try {
+      await this.ensureDeviceRegistered(nodeId, user.id);
+    } catch (error) {
+      if (!this.recoveryReason(nodeId)) throw error;
+      if (password_identity) {
+        if (nodeManager.getNode(nodeId)?.token !== token) throw new Error("Session changed");
+        await this.importVault(nodeId, JSON.parse(password_identity),
+          this.passwordInput(user.id, password), true);
+        return;
       }
-    }
-
-    let replaced = false;
-    if (own.identity_pubkey && own.identity_pubkey !== id.identityPublicB64) {
-      const matched = await this.findMatchingLocalProfile(own.identity_pubkey);
-      if (matched) {
-        localStorage.setItem("tiscord.e2ee.profile." + nodeId + "." + userId, matched);
-        localStorage.setItem("tiscord.e2ee.profile." + nodeId, matched);
-        id = await this.ensureIdentity(nodeId);
-      } else if (vaultRes.exists && vaultRes.kdf_params && vaultRes.encrypted_vault) {
+      // Seamless migration for existing v0.5.x accounts that had an automatic password vault in /me/vault.
+      const vaultRes = await nodeApi<{ exists: boolean; kdf_params?: string; encrypted_vault?: string }>(
+        nodeId,
+        "/me/vault",
+      ).catch(() => ({ exists: false as const }));
+      let isLegacyAuto = false;
+      if (vaultRes.exists && vaultRes.kdf_params && vaultRes.encrypted_vault) {
         try {
-          const vault: EncryptedVault = {
+          isLegacyAuto = JSON.parse(vaultRes.kdf_params)?.auto_password === true;
+        } catch {
+          isLegacyAuto = false;
+        }
+      }
+      if (isLegacyAuto && vaultRes.exists && vaultRes.kdf_params && vaultRes.encrypted_vault) {
+        if (nodeManager.getNode(nodeId)?.token !== token) throw new Error("Session changed");
+        try {
+          const legacyVault: EncryptedVault = {
             kdf: JSON.parse(vaultRes.kdf_params),
             ciphertext_b64: vaultRes.encrypted_vault,
           };
-          await this.importVault(nodeId, vault, password);
-          id = await this.ensureIdentity(nodeId);
+          await this.importVault(nodeId, legacyVault, password, true);
+          const sealed = await this.sealPasswordIdentity(nodeId, password);
+          if (nodeManager.getNode(nodeId)?.token === token) {
+            await nodeApi(nodeId, "/me/password-identity", "PUT", {
+              current_password: password, password_identity: sealed,
+            }).catch(() => {});
+          }
+          return;
         } catch {
-          await this.linkIdentityToNode(nodeId, true);
-          this.clearNodeGroups(nodeId);
-          replaced = true;
-        }
-      } else {
-        await this.linkIdentityToNode(nodeId, true);
-        this.clearNodeGroups(nodeId);
-        replaced = true;
-      }
-    }
-
-    await this.ensureDeviceRegistered(nodeId, userId);
-
-    // Automatically save a Zero-Knowledge password-encrypted vault unless the user already saved a custom Recovery Key vault.
-    if (!vaultRes.exists || replaced || parsedKdf?.auto_password === true) {
-      try {
-        const vault = await this.exportVault(nodeId, password);
-        vault.kdf.auto_password = true;
-        await nodeApi(nodeId, "/me/vault", "PUT", {
-          kdf_params: JSON.stringify(vault.kdf),
-          encrypted_vault: vault.ciphertext_b64,
-        });
-      } catch {
-        /* non-fatal: device is already registered and usable */
-      }
-    }
-  }
-
-  /** Re-encrypt the automatic password vault when the user changes their account password. */
-  async updateAutoPasswordVault(nodeId: string, newPassword: string): Promise<void> {
-    const node = nodeManager.getNode(nodeId);
-    if (!node?.token || !node.user || !newPassword) return;
-    try {
-      const vaultRes = await nodeApi<{ exists: boolean; kdf_params?: string }>(nodeId, "/me/vault");
-      let isAuto = !vaultRes.exists;
-      if (vaultRes.exists && vaultRes.kdf_params) {
-        try {
-          isAuto = JSON.parse(vaultRes.kdf_params)?.auto_password === true;
-        } catch {
-          isAuto = false;
+          /* fall through to standard recovery prompt */
         }
       }
-      if (!isAuto) return;
-      const vault = await this.exportVault(nodeId, newPassword);
-      vault.kdf.auto_password = true;
-      await nodeApi(nodeId, "/me/vault", "PUT", {
-        kdf_params: JSON.stringify(vault.kdf),
-        encrypted_vault: vault.ciphertext_b64,
+      this.requireRecovery(nodeId, "Sign in once with your password on a device that already has this identity. Then sign in here again.");
+    }
+    if (!password_identity) {
+      const sealed = await this.sealPasswordIdentity(nodeId, password);
+      if (nodeManager.getNode(nodeId)?.token !== token) throw new Error("Session changed");
+      await nodeApi(nodeId, "/me/password-identity", "PUT", {
+        current_password: password, password_identity: sealed,
       });
-    } catch {
-      /* non-fatal */
     }
   }
 
@@ -605,7 +610,12 @@ class E2eeManager {
     const userId = explicitUserId ?? node?.user?.id;
     if (!node?.token || !userId || userId !== node.user?.id) throw new Error("Missing authenticated session");
     const regKey = `${nodeId}:${userId}`;
-    if (this.registeredNodes.has(regKey)) return;
+    const recovery = this.recoveryNeeded.get(regKey);
+    if (recovery) throw new Error(recovery);
+    if (this.registeredNodes.has(regKey)) {
+      if (nodeId === nodeManager.getActiveNodeId()) await this.ensureIdentity(nodeId);
+      return;
+    }
 
     const pending = this.registrations.get(regKey);
     if (pending) return pending;
@@ -614,42 +624,80 @@ class E2eeManager {
     try { await task; } finally { this.registrations.delete(regKey); }
   }
 
+  recoveryReason(nodeId: string) {
+    return this.recoveryNeeded.get(this.account(nodeId));
+  }
+
+  private requireRecovery(nodeId: string, reason: string): never {
+    const account = this.account(nodeId);
+    this.registeredNodes.delete(account);
+    if (this.recoveryNeeded.get(account) !== reason) {
+      this.recoveryNeeded.set(account, reason);
+      if (nodeId === nodeManager.getActiveNodeId()) {
+        this.bundle = null;
+        this.emit({ ready: false, keychainBacked: false, identityPublicB64: null, deviceId: null, fingerprint: null, recoveryKeySaved: false });
+      } else this.emit();
+    }
+    throw new Error(reason);
+  }
+
+  private masterProfileKey(nodeId: string, userId: string, master: string) {
+    const server = nodeManager.getNode(nodeId)?.serverNodeId || nodeId;
+    return "tiscord.e2ee.master." + server + "." + userId + "." + master;
+  }
+
   private async register(nodeId: string, userId: string, regKey: string) {
-    let id = await this.ensureIdentity(nodeId);
     const own = await nodeApi<{identity_pubkey: string | null}>(nodeId, "/e2ee/users/" + userId + "/devices");
-    if (!own.identity_pubkey) await this.linkIdentityToNode(nodeId);
-    else if (own.identity_pubkey !== id.identityPublicB64) {
-      // Search existing local profiles (read-only) before recovering or replacing.
-      const matched = await this.findMatchingLocalProfile(own.identity_pubkey);
-      if (matched) {
-        localStorage.setItem("tiscord.e2ee.profile." + nodeId + "." + userId, matched);
-        localStorage.setItem("tiscord.e2ee.profile." + nodeId, matched);
-        id = await this.ensureIdentity(nodeId);
-      } else {
-        // If no Recovery Vault exists on the server, automatically re-link this device's identity
-        // so upgraded or reinstalled clients are never permanently locked out of chat & voice.
-        const vault = await nodeApi<{ exists: boolean }>(nodeId, "/me/vault").catch(() => ({ exists: false }));
-        if (!vault.exists) {
-          await this.linkIdentityToNode(nodeId, true);
-        } else {
-          throw new Error("Identity mismatch — sign out and log in with your password, or restore/reset your identity in Security settings");
+    if (regKey !== this.account(nodeId)) throw new Error("Account changed");
+    const profile = this.profile(nodeId);
+    if (own.identity_pubkey) {
+      // Only select an existing profile whose master matches this account. Never
+      // generate a replacement master or overwrite its backup on a new browser.
+      const byMaster = localStorage.getItem(this.masterProfileKey(nodeId, userId, own.identity_pubkey));
+      let match: string | undefined;
+      for (const candidate of new Set([profile, byMaster, "default"])) {
+        if (!candidate) continue;
+        const bundle = await this.readProfile(candidate);
+        if (bundle?.identityPublicB64 === own.identity_pubkey) {
+          match = candidate;
+          break;
         }
       }
+      if (!match) {
+        match = (await this.findMatchingLocalProfile(own.identity_pubkey)) ?? undefined;
+      }
+      if (regKey !== this.account(nodeId)) throw new Error("Account changed");
+      if (!match) this.requireRecovery(nodeId, "Restore your existing identity to use encrypted chat and voice on this device.");
+      localStorage.setItem("tiscord.e2ee.profile." + nodeId + "." + userId, match);
     }
+    const id = await this.ensureIdentity(nodeId);
+    if (!own.identity_pubkey) await this.linkIdentityToNode(nodeId);
     if (regKey !== this.account(nodeId)) throw new Error("Account changed");
     const bindMsg = deviceBindingMessage(userId, id.deviceId, id.deviceSignPublicB64, id.deviceXWingPublicB64);
     const identitySig = await this.signEd25519(id.identitySecretB64, bindMsg);
 
-    await nodeApi(nodeId, "/e2ee/devices", "POST", {
-      device_id: id.deviceId,
-      label: id.deviceLabel,
-      sign_pubkey: id.deviceSignPublicB64,
-      xwing_pubkey: id.deviceXWingPublicB64,
-      identity_sig: identitySig,
-    });
+    try {
+      await nodeApi(nodeId, "/e2ee/devices", "POST", {
+        device_id: id.deviceId,
+        label: id.deviceLabel,
+        sign_pubkey: id.deviceSignPublicB64,
+        xwing_pubkey: id.deviceXWingPublicB64,
+        identity_sig: identitySig,
+      });
+    } catch (err) {
+      if (regKey === this.account(nodeId) && err instanceof Error && err.message.includes("device was revoked")) {
+        this.requireRecovery(nodeId, "This device was revoked. Restore your encrypted backup to register a new device.");
+      }
+      throw err;
+    }
 
     await this.replenish(nodeId, id, 8);
+    if (regKey !== this.account(nodeId)) throw new Error("Account changed");
+    const selected = this.profile(nodeId);
+    localStorage.setItem("tiscord.e2ee.profile." + nodeId, selected);
+    localStorage.setItem(this.masterProfileKey(nodeId, userId, id.identityPublicB64), selected);
     this.registeredNodes.add(regKey);
+    if (this.recoveryNeeded.delete(regKey)) this.emit();
   }
 
   private async replenish(nodeId: string, id: LocalIdentityBundle, count: number) {
@@ -664,9 +712,10 @@ class E2eeManager {
     await nodeApi(nodeId, "/e2ee/key-packages", "POST", { device_id: id.deviceId, packages });
   }
 
-  // ---------- Zero-Knowledge Encrypted Recovery Vault ----------
+  // ---------- Optional recovery vault ----------
 
   async exportVault(nodeId: string, customRecoveryKey?: string): Promise<EncryptedVault> {
+    await this.ensureDeviceRegistered(nodeId);
     const id = await this.ensureIdentity(nodeId);
     const rk = (customRecoveryKey ?? id.recoveryKey).trim();
     const payload = JSON.stringify({
@@ -677,7 +726,9 @@ class E2eeManager {
   }
 
   async backupVaultToNode(nodeId: string, customRecoveryKey?: string): Promise<void> {
+    const account = this.account(nodeId);
     const vault = await this.exportVault(nodeId, customRecoveryKey);
+    if (account !== this.account(nodeId)) throw new Error("Account changed");
     await nodeApi(nodeId, "/me/vault", "PUT", {
       kdf_params: JSON.stringify(vault.kdf),
       encrypted_vault: vault.ciphertext_b64,
@@ -700,8 +751,14 @@ class E2eeManager {
     await this.importVault(nodeId, vault, recoveryKey);
   }
 
-  async importVault(nodeId: string, vault: EncryptedVault, recoveryKey: string) {
-    const json = await decryptRecoveryVault(recoveryKey, vault);
+  async importVault(nodeId: string, vault: EncryptedVault, recoveryKey: string, passwordLogin = false) {
+    const account = this.account(nodeId);
+    const json = await decryptRecoveryVault(recoveryKey, vault).catch(() => {
+      throw new Error(passwordLogin
+        ? "Unable to unlock your synced identity. Sign in on a device with your current keys."
+        : "Could not unlock this backup. Check the recovery key and backup file.");
+    });
+    if (account !== this.account(nodeId)) throw new Error("Account changed");
     const parsed = JSON.parse(json) as { identitySecretB64: string };
     const master = identityFromSeed(b64uDecode(parsed.identitySecretB64));
     // A restore is a new device. Never reuse the old device's one-time package queue.
@@ -711,7 +768,7 @@ class E2eeManager {
       identitySecretB64: master.secretB64,
       identityPublicB64: master.publicB64,
       fingerprint: master.fingerprint,
-      recoveryKey: recoveryKey.trim(),
+      recoveryKey: passwordLogin ? generateRecoveryKey() : recoveryKey.trim(),
       cacheKey: b64uEncode(randomBytes(32)),
       deviceId: makeId(),
       deviceLabel: detectDeviceLabel(),
@@ -722,23 +779,26 @@ class E2eeManager {
     };
     const profile = sha256Hex("restored:" + restored.deviceId);
     const node = nodeManager.getNode(nodeId);
-    if (node?.user) {
-      const own = await nodeApi<{identity_pubkey: string}>(nodeId, "/e2ee/users/" + node.user.id + "/devices");
+    const user = node?.token ? node.user : null;
+    if (user) {
+      const own = await nodeApi<{identity_pubkey: string}>(nodeId, "/e2ee/users/" + user.id + "/devices");
       if (own.identity_pubkey !== restored.identityPublicB64) throw new Error("Vault belongs to a different account");
     }
     await this.persistBundle(restored, profile);
-    this.profiles.set(profile, Promise.resolve(restored));
+    if (account !== this.account(nodeId)) throw new Error("Account changed");
     localStorage.setItem("tiscord.e2ee.profile." + nodeId, profile);
-    if (node?.user) localStorage.setItem("tiscord.e2ee.profile." + nodeId + "." + node.user.id, profile);
+    if (user) localStorage.setItem("tiscord.e2ee.profile." + nodeId + "." + user.id, profile);
     this.clearSession(nodeId);
-    this.activate(restored);
-    this.registeredNodes.clear();
-    this.emit({
+    this.profiles.set(profile, Promise.resolve(restored));
+    const active = nodeId === nodeManager.getActiveNodeId();
+    if (active) this.activate(restored);
+    if (user) await this.ensureDeviceRegistered(nodeId);
+    if (active) this.emit({
       ready: true,
       identityPublicB64: restored.identityPublicB64,
       fingerprint: restored.fingerprint,
       deviceId: restored.deviceId,
-      recoveryKeySaved: true,
+      recoveryKeySaved: !passwordLogin,
     });
   }
 
@@ -845,10 +905,48 @@ class E2eeManager {
     return !!guildId && !!this.pinnedEncryptedGuilds[nodeId + ":" + guildId];
   }
 
+  async admissionAuthority(nodeId: string, guildId: string) {
+    return nodeApi<{ public_key: string; enabled: boolean }>(nodeId, "/guilds/" + guildId + "/e2ee/authority", "POST", {});
+  }
+
+  private authorityMessage(guildId: string, owner: string, publicKey: string) {
+    return ["tiscord-admission-authority-v1", guildId, owner, publicKey].join("\n");
+  }
+
+  async setAutoAdmission(nodeId: string, guildId: string, enabled: boolean) {
+    const uid = nodeManager.getNode(nodeId)?.user?.id;
+    if (!uid) throw new Error("Missing authenticated session");
+    await this.ensureDeviceRegistered(nodeId);
+    const authority = await this.admissionAuthority(nodeId, guildId);
+    if (authority.enabled === enabled) return;
+    if (b64uDecode(authority.public_key).length !== 32) throw new Error("Invalid admission authority");
+    const id = await this.ensureIdentity(nodeId);
+    const signature = enabled ? await this.signEd25519(id.identitySecretB64,
+      this.authorityMessage(guildId, uid, authority.public_key)) : undefined;
+    if (nodeManager.getNode(nodeId)?.user?.id !== uid) throw new Error("Account changed");
+    await nodeApi(nodeId, "/guilds/" + guildId + "/e2ee/authority", "PUT", { enabled, signature });
+  }
+
+  async prepareGuilds(nodeId: string, guilds: Guild[]) {
+    await this.ensureDeviceRegistered(nodeId);
+    const uid = nodeManager.getNode(nodeId)?.user?.id;
+    await Promise.all(guilds.filter(g => g.is_encrypted && g.owner_id !== uid)
+      .map(g => this.requestGuildAdmission(nodeId, g.id)));
+  }
+
   async requestGuildAdmission(nodeId: string, guildId: string): Promise<string> {
     await this.ensureDeviceRegistered(nodeId);
     const id = await this.ensureIdentity(nodeId);
-    const res = await nodeApi<{status: string}>(nodeId, "/guilds/" + guildId + "/e2ee/admission", "POST", {device_id: id.deviceId});
+    const key = this.account(nodeId) + ":" + guildId + ":" + id.deviceId;
+    const pending = this.admissionRequests.get(key);
+    if (pending) return pending;
+    const task = this.submitAdmission(nodeId, guildId, id.deviceId);
+    this.admissionRequests.set(key, task);
+    try { return await task; } finally { this.admissionRequests.delete(key); }
+  }
+
+  private async submitAdmission(nodeId: string, guildId: string, deviceId: string) {
+    const res = await nodeApi<{status: string}>(nodeId, "/guilds/" + guildId + "/e2ee/admission", "POST", {device_id: deviceId});
     const key = "tiscord.e2ee_ticket." + guildId;
     const ticket = sessionStorage.getItem(key);
     if (res.status === "pending" && ticket) {
@@ -860,6 +958,7 @@ class E2eeManager {
   }
 
   async redeemTicket(nodeId: string, guildId: string, proof: string) {
+    await this.ensureDeviceRegistered(nodeId);
     const id = await this.ensureIdentity(nodeId);
     await nodeApi(nodeId, "/guilds/" + guildId + "/e2ee/admissions/" + id.deviceId, "POST", { approve: true, proof });
   }
@@ -898,6 +997,20 @@ class E2eeManager {
     return { uid, master };
   }
 
+  validAdmission(guildId: string, owner: {uid: string; master: string}, d: RosterDevice) {
+    if (d.user_id === owner.uid) return owner.master === d.identity_pubkey;
+    if (!d.ticket_id || !d.ticket_proof) return false;
+    const message = this.admissionMessage(guildId, d);
+    if (!d.ticket_proof.startsWith("auto1.")) return ed25519Verify(owner.master, message, d.ticket_proof);
+    // The certificate travels with each ticket so old epochs remain verifiable
+    // after automatic enrollment is turned off or the signing key is retired.
+    const parts = d.ticket_proof.split(".");
+    const [, authority, certificate, signature] = parts;
+    return parts.length === 4 &&
+      ed25519Verify(owner.master, this.authorityMessage(guildId, owner.uid, authority), certificate) &&
+      ed25519Verify(authority, message, signature);
+  }
+
   private verifyRoster(
     nodeId: string,
     roster: RosterDevice[],
@@ -910,9 +1023,21 @@ class E2eeManager {
     const autoAdmit = guild?.e2ee_admission_mode === "auto";
     for (const d of roster) {
       this.verifyDevice(nodeId, d);
-      if (guildId && (!owner || (d.user_id === owner.uid ? (!autoAdmit || !historical) && owner.master !== d.identity_pubkey :
-          (!autoAdmit && (!d.ticket_id || !d.ticket_proof || !ed25519Verify(owner.master, this.admissionMessage(guildId, d), d.ticket_proof)))))) {
-        throw new Error("Missing or invalid guild owner admission");
+      if (guildId) {
+        if (!owner) {
+          throw new Error("Cannot verify a device approval. Ask the server owner to check pending devices in Security.");
+        }
+        if (d.user_id === owner.uid) {
+          if ((!autoAdmit || !historical) && owner.master !== d.identity_pubkey) {
+            throw new Error("Cannot verify a device approval. Ask the server owner to check pending devices in Security.");
+          }
+        } else if (d.ticket_proof) {
+          if (!this.validAdmission(guildId, owner, d)) {
+            throw new Error("Cannot verify a device approval. Ask the server owner to check pending devices in Security.");
+          }
+        } else if (!autoAdmit) {
+          throw new Error("Cannot verify a device approval. Ask the server owner to check pending devices in Security.");
+        }
       }
     }
   }
@@ -925,6 +1050,7 @@ class E2eeManager {
   }
 
   async signAdmission(nodeId: string, guildId: string, deviceId: string) {
+    await this.ensureDeviceRegistered(nodeId);
     const target = (await this.listGuildDevices(nodeId, guildId)).find(d => d.device_id === deviceId && d.admission_status === "pending");
     if (!target?.ticket_id) throw new Error("No pending admission");
     this.verifyDevice(nodeId, target);
@@ -952,7 +1078,7 @@ class E2eeManager {
     }
     await this.cache(id, "tiscord.epochs." + id.deviceId + "." + key, st);
     this.groups.set(key, st);
-    if (old?.currentEpoch !== st.currentEpoch || old.pendingAdmission !== st.pendingAdmission || old.verificationCode !== st.verificationCode) {
+    if (old?.currentEpoch !== st.currentEpoch || old.pendingAdmission !== st.pendingAdmission || old.lastError !== st.lastError || old.verificationCode !== st.verificationCode) {
       this.emit();
       if (!st.pendingAdmission) {
         for (const fn of [...this.epochListeners]) {
@@ -975,8 +1101,10 @@ class E2eeManager {
       verificationCode: "", epochs: {}, messagesSinceRotate: 0, lastError: null, pendingAdmission: false,
     };
     if (scope !== "dm" && (!guildId || this.getDowngradeAlert(nodeId, guildId))) throw new Error("Cannot verify guild encryption");
-    if (scope !== "dm" && guildId && await this.requestGuildAdmission(nodeId, guildId) !== "admitted") {
-      st = { ...st, pendingAdmission: true, lastError: "Waiting for owner approval." };
+    const admission = guildId && scope !== "dm" ? await this.requestGuildAdmission(nodeId, guildId) : "admitted";
+    if (admission !== "admitted") {
+      st = { ...st, pendingAdmission: true, lastError: admission === "rejected"
+        ? "The owner rejected this device." : "Waiting for the server owner to approve this device." };
       await this.publishState(id, mapKey, st);
       return st;
     }
@@ -991,12 +1119,29 @@ class E2eeManager {
     if (res.epoch < st.currentEpoch || (!res.exists && st.currentEpoch)) throw new Error("Epoch rollback detected");
     const owner = guildId && res.commits.length ? await this.owner(nodeId, guildId) : null;
     const consumed: string[] = [];
+    let directory: GuildDeviceEntry[] | undefined;
     for (const c of res.commits) {
       if (c.epoch !== st.currentEpoch + 1 || c.prev_epoch_hash !== st.commitHash ||
           sha256Hex(c.roster_json) !== c.roster_hash || sha256Hex(c.wrap_proofs) !== c.wraps_hash) {
         throw new Error("Invalid epoch chain or key manifest");
       }
       const roster = JSON.parse(c.roster_json) as RosterDevice[];
+      // Some old signed commits omitted the admission fields. Use an existing
+      // owner signature only for the exact same master-signed binding. Keep the
+      // original roster JSON intact for the chain and signature checks.
+      if (guildId && owner) {
+        for (const d of roster) {
+          if (d.user_id === owner.uid || d.ticket_id || d.ticket_proof) continue;
+          directory ??= await this.listGuildDevices(nodeId, guildId);
+          const proof = directory.find(r => r.admission_status === "admitted" &&
+            r.user_id === d.user_id && r.device_id === d.device_id &&
+            r.identity_pubkey === d.identity_pubkey && r.identity_sig === d.identity_sig);
+          if (proof) {
+            d.ticket_id = proof.ticket_id;
+            d.ticket_proof = proof.ticket_proof;
+          }
+        }
+      }
       this.verifyRoster(nodeId, roster, guildId, owner, c.epoch < res.epoch);
       const signer = roster.find(r => r.device_id === c.committer_device_id && r.user_id === c.committer_user_id);
       const prior = st.roster.find(r => r.device_id === c.committer_device_id);
@@ -1031,6 +1176,7 @@ class E2eeManager {
         messagesSinceRotate: 0, pendingAdmission: !secret, lastError: null };
     }
     if (st.currentEpoch !== res.epoch || (res.exists && res.epoch < 1) || (!res.exists && res.commits.length > 0)) throw new Error("Incomplete epoch history");
+    if (st.pendingAdmission && st.epochs[st.currentEpoch]) st = { ...st, pendingAdmission: false, lastError: null };
     if (previous !== st || !this.groups.has(mapKey)) await this.publishState(id, mapKey, st);
     for (const kp of consumed) localStorage.removeItem("tiscord.prekey." + kp);
     if (consumed.length) await this.replenish(nodeId, id, Math.min(8, consumed.length));
@@ -1153,6 +1299,7 @@ class E2eeManager {
     if (guildId && this.getDowngradeAlert(nodeId, guildId)) {
       throw new Error("Sending blocked due to E2EE downgrade security alert!");
     }
+    await this.ensureDeviceRegistered(nodeId);
     const id = await this.ensureIdentity(nodeId);
     const account = this.account(nodeId);
     let st: GroupKeyState = await this.syncGroup(nodeId, groupId, scope, guildId);
@@ -1269,9 +1416,12 @@ class E2eeManager {
     for (const key of this.groups.keys()) if (key.startsWith(nodeId + ":")) this.groups.delete(key);
     for (const key of this.decryptedCache.keys()) if (key.startsWith(nodeId + ":")) this.decryptedCache.delete(key);
     for (const key of this.registeredNodes) if (key.startsWith(nodeId + ":")) this.registeredNodes.delete(key);
-    this.bundle = null;
-    this.profiles.clear();
-    this.emit({ ready: false, keychainBacked: false, recoveryKeySaved: false, identityPublicB64: null, deviceId: null, fingerprint: null });
+    this.recoveryNeeded.delete(this.account(nodeId));
+    if (nodeId === nodeManager.getActiveNodeId()) {
+      this.bundle = null;
+      this.profiles.clear();
+      this.emit({ ready: false, keychainBacked: false, recoveryKeySaved: false, identityPublicB64: null, deviceId: null, fingerprint: null });
+    }
   }
 
   async encryptFileForUpload(

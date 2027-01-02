@@ -309,17 +309,15 @@ export function Shell({
   }, []);
   const activeNode = nodes.find((n) => n.id === activeNodeId) ?? nodes[0] ?? null;
 
-  // Ensure local PQ-E2EE identity exists and device X-Wing keys are registered on every authenticated node.
   useEffect(() => {
-    void e2eeManager.ensureIdentity().then(() => {
-      for (const n of nodeManager.getSnapshot().nodes) {
-        if (n.token && n.user && n.status !== "offline" && n.status !== "idle")
-          void e2eeManager.ensureDeviceRegistered(n.id, n.user.id).catch(err => {
-            if (n.id === activeNodeId) toast(String(err), "error");
-          });
-      }
-    }).catch((err) => toast(String(err), "error"));
-  }, [nodes.length, activeNodeId]);
+    if (!activeNodeId || nodeManager.getNode(activeNodeId)?.user?.id !== user.id) return;
+    let live = true;
+    void e2eeManager.ensureDeviceRegistered(activeNodeId, user.id).catch(err => {
+      if (!live) return;
+      if (!e2eeManager.recoveryReason(activeNodeId)) toast(String(err), "error");
+    });
+    return () => { live = false; };
+  }, [activeNodeId, user.id]);
   useEffect(() => {
     const url = new URL(location.href);
     if (!url.searchParams.get("invite")) return;
@@ -560,6 +558,10 @@ export function Shell({
           const gs = await nodeApi<Guild[]>(n.id, "/guilds");
           nodeManager.setCachedGuilds(n.id, gs);
           e2eeManager.observeGuilds(n.id, gs);
+          void e2eeManager.prepareGuilds(n.id, gs).catch(err => {
+            if (n.id !== nodeManager.getActiveNodeId() || nodeManager.getNode(n.id)?.user?.id !== n.user?.id) return;
+            if (!e2eeManager.recoveryReason(n.id)) toast(String(err), "error");
+          });
           return gs.map((g) => ({ ...g, _nodeId: n.id }));
         } catch {
           // Keep cached guilds visible (dimmed) when this node is offline during a blackout!
@@ -1999,6 +2001,7 @@ export function Shell({
         activity: isSelf ? act.current : (mem ? mem.online && mem.activity || null : fr?.online ? fr.activity : null),
         isSelf,
         isFriend: Boolean(fr),
+        canContact: Boolean(mem && !friends.blocked.some(b => b.id === mem.id)),
         hasCloseRequest: Boolean(fr?.close_back && !fr.close),
       isClose: Boolean(fr?.close),
         isMutualClose: Boolean(fr && fr.close && fr.close_back),
@@ -2006,7 +2009,7 @@ export function Shell({
       });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [act.current, canPokeGuild, canVoiceDeafen, canVoiceMute, conn, friends.friends, members, myRank, user.avatar_updated_at, user.banner_updated_at, user.bio, user.id, user.presence_status, user.status_text, user.username],
+    [act.current, canPokeGuild, canVoiceDeafen, canVoiceMute, conn, friends.blocked, friends.friends, members, myRank, user.avatar_updated_at, user.banner_updated_at, user.bio, user.id, user.presence_status, user.status_text, user.username],
   );
 
   const resolvedMiniProfile = useMemo<MiniProfileData | null>(() => {
@@ -2056,12 +2059,13 @@ export function Shell({
       bannerUpdatedAt: isSelf ? user.banner_updated_at : (mem?.banner_updated_at ?? fr?.banner_updated_at),
       activity: isSelf ? act.current : (mem ? mem.online && mem.activity || null : fr?.online ? fr.activity : null),
       isFriend: Boolean(fr),
+      canContact: Boolean(mem && !friends.blocked.some(b => b.id === mem.id)),
       hasCloseRequest: Boolean(fr?.close_back && !fr.close),
       isClose: Boolean(fr?.close),
       isMutualClose: Boolean(fr && fr.close && fr.close_back),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [act.current, canPokeGuild, canVoiceDeafen, canVoiceMute, conn, friends.friends, members, miniProfile, myRank, section, user.avatar_updated_at, user.banner_updated_at, user.bio, user.id, user.presence_status, user.status_text]);
+  }, [act.current, canPokeGuild, canVoiceDeafen, canVoiceMute, conn, friends.blocked, friends.friends, members, miniProfile, myRank, section, user.avatar_updated_at, user.banner_updated_at, user.bio, user.id, user.presence_status, user.status_text]);
 
   function editNickname(m: Member) {
     if (!guild || !canNickname || !canActOn(m)) return;
@@ -2237,7 +2241,7 @@ export function Shell({
                   },
                 ]
               : []),
-            ...(fr
+            ...(m.id !== user.id && !friends.blocked.some(b => b.id === m.id)
               ? [
                   {
                     label: uiText("Send Message"),
@@ -4020,7 +4024,7 @@ export function Shell({
                 <div className="head-actions">
                   {activeNodeId && dmPeer.id !== user.id && activeDmFriend && <NotificationMenu nodeId={activeNodeId} scope="dm" target={dmPeer.id} />}
                   {securityButton}
-                  {dmPeer.id !== user.id && activeDmFriend && (
+                  {dmPeer.id !== user.id && !friends.blocked.some(b => b.id === dmPeer.id) && (
                     <>
                       <Button
                         size="sm"
@@ -4028,7 +4032,7 @@ export function Shell({
                         icon={<Phone size={15} strokeWidth={1.8} />}
                         data-tooltip={uiText("Voice call {0}", { 0: dmPeer.username })}
                         aria-label={uiText("Voice call {0}", { 0: dmPeer.username })}
-                        onClick={() => callEngine.start(dmPeer.id, dmPeer.username, activeDmFriend.avatar_updated_at, false)}
+                        onClick={() => void callEngine.start(dmPeer.id, dmPeer.username, activeDmFriend?.avatar_updated_at ?? dmPeer.avatar_updated_at, false)}
                       />
                       <Button
                         size="sm"
@@ -4036,7 +4040,7 @@ export function Shell({
                         icon={<Video size={15} strokeWidth={1.8} />}
                         data-tooltip={uiText("Video call {0}", { 0: dmPeer.username })}
                         aria-label={uiText("Video call {0}", { 0: dmPeer.username })}
-                        onClick={() => callEngine.start(dmPeer.id, dmPeer.username, activeDmFriend.avatar_updated_at, true)}
+                        onClick={() => void callEngine.start(dmPeer.id, dmPeer.username, activeDmFriend?.avatar_updated_at ?? dmPeer.avatar_updated_at, true)}
                       />
                     </>
                   )}
@@ -4367,8 +4371,8 @@ export function Shell({
             open
             onClose={() => setDialog(inviteInput ? "guild" : null)}
             hasKeyIdentity
-            onKeyAuthNode={async (nid, preferredUsername) => {
-              await e2eeManager.authenticateNodeWithKey(nid, preferredUsername);
+            onKeyAuthNode={async (nid, preferredUsername, loginOnly) => {
+              await e2eeManager.authenticateNodeWithKey(nid, preferredUsername, loginOnly);
             }}
             onNodesChanged={() => {
               void loadGuilds();
@@ -4379,7 +4383,7 @@ export function Shell({
         )}
         {dialog === "security" && (
           <E2eeSecurityModal
-            key={privateChat?.id ?? guild?.id}
+            key={`${activeNodeId}:${user.id}:${privateChat?.id ?? guild?.id ?? ""}`}
             open={dialog === "security"}
             onClose={() => setDialog(null)}
             nodeId={(privateChat ? activeNodeId : guild?._nodeId ?? activeNodeId) ?? ""}
@@ -4424,7 +4428,7 @@ export function Shell({
         {(dialog === "settings" || dialog === "editProfile") && (
           <SettingsModal editProfile={dialog === "editProfile"} open
             onClose={() => setDialog(null)} user={user} onUserUpdate={onUserUpdate} onLogout={onLogout}
-            onChangeServer={onChangeServer} nodeId={activeNodeId} />
+            onChangeServer={onChangeServer} onOpenSecurity={() => setDialog("security")} nodeId={activeNodeId} />
         )}
         {editableGuild && !!serverSettingsTab && (
           <ServerSettingsModal

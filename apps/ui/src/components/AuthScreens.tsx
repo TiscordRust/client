@@ -6,6 +6,7 @@ import { e2eeManager } from "../lib/crypto/e2eeManager";
 import { type Locale, setLocale, t, useLocale } from "../lib/i18n";
 import { nodeManager } from "../lib/nodes";
 import { getServer, normalizeServer, setServer } from "../lib/session";
+import { toast } from "../lib/toast";
 import { TiscordLogo } from "./TiscordLogo";
 import { Button, Input, Segmented, Spinner } from "./ui";
 
@@ -125,7 +126,7 @@ export function AuthScreen({
   const [error, setError] = useState("");
 
   async function submit() {
-    if (!username.trim() || !password) return;
+    if (busy || keyBusy || !username.trim() || !password) return;
     setBusy(true);
     setError("");
     try {
@@ -136,11 +137,11 @@ export function AuthScreen({
         setResetDone(true);
         return;
       }
-      const r = await api<AuthResult>(`/auth/${mode}`, "POST", { username: username.trim(), password });
       const activeId = nodeManager.getActiveNodeId();
+      const r = await api<AuthResult>(`/auth/${mode}`, "POST", { username: username.trim(), password });
       if (activeId) {
-        nodeManager.setNodeAuth(activeId, r.token, r.user);
-        await e2eeManager.syncPasswordVaultOnLogin(activeId, password).catch(() => {});
+        await e2eeManager.startPasswordSession(activeId, r, password).catch(err => toast(String(err), "error"));
+        if (nodeManager.getActiveNodeId() !== activeId || nodeManager.getNode(activeId)?.token !== r.token) return;
       }
       onAuthed(r);
     } catch (e) {
@@ -152,7 +153,7 @@ export function AuthScreen({
 
   async function submitKeyAuth() {
     const activeId = nodeManager.getActiveNodeId();
-    if (!activeId || keyBusy) return;
+    if (!activeId || keyBusy || busy) return;
     setKeyBusy(true);
     setError("");
     try {
@@ -160,7 +161,7 @@ export function AuthScreen({
         if (!recovery.trim() || backup.size > 65536) throw new Error(t("Select an encrypted backup and enter the recovery key"));
         await e2eeManager.importVault(activeId, JSON.parse(await backup.text()), recovery.trim());
       }
-      const r = await e2eeManager.authenticateNodeWithKey(activeId, username.trim() || undefined);
+      const r = await e2eeManager.authenticateNodeWithKey(activeId, username.trim() || undefined, mode === "login" || !!backup);
       onAuthed(r);
     } catch (e) {
       setError(e instanceof Error ? e.message : t("Cryptographic key login failed"));
@@ -216,9 +217,10 @@ export function AuthScreen({
             />
           </div>
           {mode === "reset" && <Input type="password" required autoComplete="new-password" placeholder={t("auth.confirmPassword", undefined, locale)} aria-label={t("auth.confirmPassword", undefined, locale)} value={confirmation} onValueChange={setConfirmation} />}
-          {resetDone && <p role="status">{t("Password reset. Log in with your new password and create a fresh recovery code.")}</p>}
+          {mode !== "reset" && <p className="set-hint">{t("Your password also unlocks your identity on new devices. Sign in only on a server you trust.")}</p>}
+          {resetDone && <p role="status">{t("Password reset. Sign in on a device with your existing identity first, then create a fresh recovery code.")}</p>}
           {error && <p className="err-msg" role="alert">{t(error)}</p>}
-          <Button type="submit" variant="primary" size="lg" loading={busy} block>
+          <Button type="submit" variant="primary" size="lg" loading={busy} disabled={keyBusy} block>
             {mode === "reset" ? t("auth.resetPassword", undefined, locale) : mode === "login" ? t("auth.loginTab", undefined, locale) : t("auth.register", undefined, locale)}
           </Button>
           {mode !== "register" && <button className="link-btn" type="button" disabled={busy} onClick={() => switchMode(mode === "login" ? "reset" : "login")}>
@@ -230,11 +232,12 @@ export function AuthScreen({
               variant="secondary"
               size="lg"
               loading={keyBusy}
+              disabled={busy}
               icon={<KeyRound size={15} strokeWidth={1.9} />}
               onClick={() => void submitKeyAuth()}
               block
             >
-              {backup ? t("auth.restoreAndSignIn", undefined, locale) : t("auth.continueWithKey", undefined, locale)}
+              {backup ? t("auth.restoreAndSignIn", undefined, locale) : mode === "login" ? t("Sign in with saved key") : t("auth.continueWithKey", undefined, locale)}
             </Button>
             <Button variant="ghost" aria-expanded={recoverOpen} onClick={() => setRecoverOpen(!recoverOpen)}>
               {t("auth.recoverKeyAccount", undefined, locale)}

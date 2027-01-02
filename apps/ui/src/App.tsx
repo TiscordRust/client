@@ -118,7 +118,7 @@ export default function App() {
     const nid = targetNodeId ?? nodeManager.getActiveNodeId();
     if (nid) {
       nodeManager.setActiveNode(nid);
-      nodeManager.setNodeAuth(nid, r.token, r.user);
+      if (nodeManager.getNode(nid)?.token !== r.token) nodeManager.setNodeAuth(nid, r.token, r.user);
       nodeManager.startHealthLoop();
     } else {
       events.connect(r.token);

@@ -35,6 +35,7 @@ self.addEventListener("fetch", event => {
   const request = event.request;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin || request.method !== "GET") return;
+  if (url.pathname.startsWith("/client-updates")) return;
   if (bundle.test(url.pathname) && !url.search && !request.headers.has("authorization")) {
     event.respondWith((async () => {
       const cache = await caches.open(SHELL);

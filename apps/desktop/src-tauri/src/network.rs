@@ -125,6 +125,14 @@ pub fn scope_report(cfg: &CustomNetworkConfig) -> NetworkScopeReport {
 }
 
 pub fn build_http_client(cfg: &CustomNetworkConfig) -> Result<reqwest::Client, String> {
+    http_client_builder(cfg)?
+        .build()
+        .map_err(|e| format!("failed to build HTTP client: {e}"))
+}
+
+pub(crate) fn http_client_builder(
+    cfg: &CustomNetworkConfig,
+) -> Result<reqwest::ClientBuilder, String> {
     let normalized = normalize_config(cfg.clone())?;
     let mut builder = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
@@ -158,9 +166,7 @@ pub fn build_http_client(cfg: &CustomNetworkConfig) -> Result<reqwest::Client, S
         }
     }
 
-    builder
-        .build()
-        .map_err(|e| format!("failed to build HTTP client: {e}"))
+    Ok(builder)
 }
 
 pub fn load_config(dir: &Path) -> CustomNetworkConfig {

@@ -3,7 +3,7 @@ import { Bell, Bot, Camera, Copy, Download, ExternalLink, Gamepad2, Heart, HelpC
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { activityLabel, activityTracker, formatElapsed, gameStates, useActivity } from "../lib/activity";
-import { api, type BotAccount, gameIconUrl, type Guild, uploadAvatar, uploadUserBanner, type User, userBannerUrl } from "../lib/api";
+import { api, type BotAccount, gameIconUrl, type Guild, nodeApi, uploadAvatar, uploadUserBanner, type User, userBannerUrl } from "../lib/api";
 import { type MessageDensity, readTheme, type ThemeFont, themePresets } from "../lib/appearance";
 import { e2eeManager } from "../lib/crypto/e2eeManager";
 import { type Locale, localeNames, setLocale, t, useLocale } from "../lib/i18n";
@@ -119,6 +119,33 @@ function ToggleRow({ title, hint, checked, onChange, disabled }: { title: string
   );
 }
 
+function DirectContactSetting({ nodeId }: { nodeId: string }) {
+  const [allowed, setAllowed] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void nodeApi<{ allow_guild_non_friend_dms: boolean }>(nodeId, "/me/privacy")
+      .then(data => { if (live) setAllowed(data.allow_guild_non_friend_dms); })
+      .catch(err => { if (live) toast(String(err), "error"); });
+    return () => { live = false; };
+  }, [nodeId]);
+  return (
+    <ToggleRow
+      title={t("Messages and calls from server members")}
+      hint={t("Allow people who share a server with you to contact you without a friend request.")}
+      checked={!!allowed}
+      disabled={allowed === null || busy}
+      onChange={value => {
+        setBusy(true);
+        void nodeApi(nodeId, "/me/privacy", "PUT", { allow_guild_non_friend_dms: value })
+          .then(() => setAllowed(value))
+          .catch(err => toast(String(err), "error"))
+          .finally(() => setBusy(false));
+      }}
+    />
+  );
+}
+
 export function SettingsModal({
   editProfile,
   open,
@@ -127,6 +154,7 @@ export function SettingsModal({
   onUserUpdate,
   onLogout,
   onChangeServer,
+  onOpenSecurity,
   nodeId,
 }: {
   editProfile: boolean;
@@ -136,6 +164,7 @@ export function SettingsModal({
   onUserUpdate: (patch: Partial<User>) => void;
   onLogout: () => void;
   onChangeServer: () => void;
+  onOpenSecurity: () => void;
   nodeId: string | null;
 }) {
   const s = useSettings();
@@ -151,6 +180,7 @@ export function SettingsModal({
     updateSettings({ updateIncludePrerelease: enabled });
     desktopUpdater.resetChannel();
     setDevWarning(false);
+    void desktopUpdater.check(true);
   }
   const [settingsTab, setTab] = useState<"account" | "devices" | "server" | "password" | "startup" | "appearance" | "notifications" | "activity" | "voice" | "keybinds" | "remote" | "bots" | "updates" | "help">("account");
 
@@ -526,7 +556,9 @@ export function SettingsModal({
                   </div>
                 </form>
               </SettingRow>
+              {open && !editProfile && nodeId && <DirectContactSetting nodeId={nodeId} key={nodeId + user.id} />}
               {!editProfile && <div className="settings-inline">
+                <Button variant="secondary" onClick={onOpenSecurity}>{t("Encryption keys & identity backup")}</Button>
                 <Button variant="secondary" onClick={() => setTab("password")}>{t("Password & recovery")}</Button>
                 <Button variant="secondary" onClick={() => setTab("devices")}>{t("Devices")}</Button>
               </div>}
@@ -551,7 +583,7 @@ export function SettingsModal({
             </div>
           )}
 
-          {open && tab === "password" && <PasswordSettings key={user.id} onLogout={onLogout} />}
+          {open && tab === "password" && <PasswordSettings key={user.id} nodeId={nodeId} onLogout={onLogout} />}
           {isDesktop && tab === "server" && <div className="set-section">
             <SettingRow title={t("Connected server")} hint={t("Changing servers signs you out and opens the server address screen.")}>
               <strong style={{overflowWrap: "anywhere"}}>{getServer()}</strong>
@@ -897,17 +929,37 @@ export function SettingsModal({
           {tab === "updates" && isDesktop && (
             <div className="set-section">
               <SettingRow
+                title={t("Update source")}
+                hint={t("Server first checks the active server and falls back to GitHub if the server can't provide a release.")}
+              >
+                <fieldset disabled={upd.status === "checking" || upd.status === "downloading"} style={{ margin: 0, border: 0, padding: 0 }}>
+                  <Segmented
+                    aria-label={t("Update source")}
+                    items={[
+                      { value: "auto", label: t("Server first") },
+                      { value: "server", label: t("Server only") },
+                      { value: "github", label: t("GitHub") },
+                    ]}
+                    value={s.updateSource}
+                    onValueChange={(v) => {
+                      updateSettings({ updateSource: v as typeof s.updateSource });
+                      void desktopUpdater.check(true);
+                    }}
+                  />
+                </fieldset>
+              </SettingRow>
+              <SettingRow
                 title={t("Tiscord Desktop")}
                 hint={
                   upd.status === "available" && upd.available
-                    ? t("Version v{0} is ready to install.", { 0: upd.available.version })
+                    ? t("Version v{0} is available from {1}.", { 0: upd.available.version, 1: upd.source ?? "GitHub Releases" })
                     : upd.status === "up-to-date"
-                      ? t("You are running the latest version.")
+                      ? t("No newer version on {0}.", { 0: upd.source ?? "GitHub Releases" })
                       : upd.status === "checking"
-                        ? t("Checking GitHub Releases…")
+                        ? t("Checking for signed updates…")
                         : upd.status === "downloading"
                           ? t("Downloading and verifying signature…")
-                          : t("Signed updates are downloaded directly from GitHub Releases.")
+                          : t("The signature is verified before installation.")
                 }
                 value={upd.currentVersion ? `v${upd.currentVersion}` : undefined}
               >
@@ -1548,7 +1600,7 @@ function SystemPermissionsPanel() {
   );
 }
 
-function PasswordSettings({ onLogout }: { onLogout: () => void }) {
+function PasswordSettings({ onLogout, nodeId }: { onLogout: () => void; nodeId: string | null }) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -1603,13 +1655,17 @@ function PasswordSettings({ onLogout }: { onLogout: () => void }) {
         setVerify("");
         setCode(r.code);
       } else {
-        const res = await api<{ ok: boolean; token?: string }>("/me/password", "POST", { current_password: current, new_password: next });
+        if (!nodeId) throw new Error(t("Sign in first"));
+        const password_identity = await e2eeManager.sealPasswordIdentity(nodeId, next);
+        const res = await nodeApi<{ ok: boolean; token?: string }>(nodeId, "/me/password", "POST", {
+          current_password: current,
+          new_password: next,
+          password_identity,
+        });
         if (res.token) {
-          const active = nodeManager.getActiveNode();
+          const active = nodeManager.getNode(nodeId);
           if (active) nodeManager.setNodeAuth(active.id, res.token, active.user);
         }
-        const activeId = nodeManager.getActiveNodeId();
-        if (activeId) void e2eeManager.updateAutoPasswordVault(activeId, next);
         setCurrent("");
         setNext("");
         setConfirm("");

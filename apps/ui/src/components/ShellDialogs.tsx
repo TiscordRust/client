@@ -15,6 +15,7 @@ import {
   type ServerTemplate,
   type UserServerQuota,
 } from "../lib/api";
+import { e2eeManager } from "../lib/crypto/e2eeManager";
 import { nodeManager, parseInviteInput, useNodes } from "../lib/nodes";
 import { toast } from "../lib/toast";
 import { Avatar } from "./Avatar";
@@ -364,7 +365,12 @@ export function GuildDialog({
     setBusy(true);
     try {
       const g = await p;
-      onDone(g, nid ?? (effectiveNodeId || undefined));
+      const targetNode = nid ?? (effectiveNodeId || undefined);
+      if (targetNode && tab === "create" && g.is_encrypted && admissionMode === "auto") {
+        await e2eeManager.setAutoAdmission(targetNode, g.id, true).catch(err =>
+          toast(uiText("Server created. Enable automatic admission in Verify & Keys. {0}", { 0: String(err) }), "error"));
+      }
+      onDone(g, targetNode);
       setName("");
       setCode("");
       setTplCode("");

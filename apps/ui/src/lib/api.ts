@@ -353,7 +353,7 @@ export interface User {
   banner_updated_at?: number | null;
   presence_status?: PresenceStatus;
 }
-export interface AuthResult { token: string; user: User }
+export interface AuthResult { token: string; user: User; password_identity?: string | null }
 export interface Guild {
   id: string;
   name: string;

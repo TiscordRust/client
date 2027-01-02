@@ -2,7 +2,7 @@ import { t as localize } from "./i18n";
 // Desktop signed auto-updater bridge (Tauri 2 `tauri-plugin-updater`).
 import { useSyncExternalStore } from "react";
 
-import { isDesktop, tauri } from "./session";
+import { getServer, isDesktop, tauri } from "./session";
 import { getSettings } from "./settings";
 import { toast } from "./toast";
 import { voice } from "./voice";
@@ -18,6 +18,7 @@ export type UpdaterStatus = "idle" | "checking" | "available" | "up-to-date" | "
 
 export interface UpdaterSnapshot {
   currentVersion: string | null;
+  source: string | null;
   status: UpdaterStatus;
   available: UpdateInfo | null;
   downloaded: number;
@@ -29,6 +30,7 @@ export interface UpdaterSnapshot {
 class DesktopUpdater {
   private snap: UpdaterSnapshot = {
     currentVersion: null,
+    source: null,
     status: "idle",
     available: null,
     downloaded: 0,
@@ -38,6 +40,7 @@ class DesktopUpdater {
   };
   private listeners = new Set<() => void>();
   private started = false;
+  private checkedServer: string | null = null;
 
   subscribe = (l: () => void) => (this.listeners.add(l), () => this.listeners.delete(l));
   getSnapshot = () => this.snap;
@@ -80,7 +83,8 @@ class DesktopUpdater {
 
   resetChannel() {
     if (this.snap.status !== "checking" && this.snap.status !== "downloading") {
-      this.set({ status: "idle", available: null, error: null });
+      this.checkedServer = null;
+      this.set({ status: "idle", available: null, source: null, error: null });
     }
   }
 
@@ -88,22 +92,40 @@ class DesktopUpdater {
     const bridge = tauri();
     if (!bridge) return;
     if (this.snap.status === "checking" || this.snap.status === "downloading") return;
-    this.set({ status: "checking", error: null });
+    this.set({ status: "checking", available: null, source: null, error: null });
+    this.checkedServer = null;
     try {
-      const includePrerelease = getSettings().updateIncludePrerelease;
-      const info = await bridge.core.invoke<UpdateInfo | null>("updater_check", {
-        includePrerelease,
-      });
-      if (includePrerelease !== getSettings().updateIncludePrerelease) {
-        this.set({ status: "idle", available: null });
+      const { updateSource, updateIncludePrerelease: includePrerelease } = getSettings();
+      const server = getServer();
+      const check = (url: string | null) =>
+        bridge.core.invoke<UpdateInfo | null>("updater_check", { includePrerelease, server: url });
+      let info: UpdateInfo | null;
+      let source = "GitHub Releases";
+      if (updateSource === "github") {
+        info = await check(null);
+      } else {
+        try {
+          if (!server) throw new Error(localize("Connect to a server to check for updates."));
+          info = await check(server);
+          source = new URL(server).host;
+          this.checkedServer = server;
+        } catch (error) {
+          if (updateSource === "server") throw error;
+          info = await check(null);
+        }
+      }
+      if (includePrerelease !== getSettings().updateIncludePrerelease || updateSource !== getSettings().updateSource) {
+        this.checkedServer = null;
+        this.set({ status: "idle", available: null, source: null });
         return;
       }
+      this.set({ source });
       if (info) {
         this.set({ status: "available", available: info, dismissed: false, error: null });
         if (interactive) toast(localize("Update available: v{0}", { 0: info.version }), "info");
       } else {
         this.set({ status: "up-to-date", available: null, error: null });
-        if (interactive) toast(localize("Tiscord is up to date"), "info");
+        if (interactive) toast(localize("No newer version on {0}", { 0: source }), "info");
       }
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -115,6 +137,10 @@ class DesktopUpdater {
   async install() {
     const bridge = tauri();
     if (!bridge || this.snap.status !== "available" || !this.snap.available) return;
+    if (this.checkedServer && this.checkedServer !== getServer()) {
+      await this.check(true);
+      return;
+    }
     this.set({ status: "downloading", downloaded: 0, total: null, error: null, dismissed: false });
     voice.prepareForUpdate();
     try {

@@ -2287,35 +2287,61 @@ export function ChatView({
   onSetSearchOpen: (open: boolean) => void;
   onOpenProfile: (userId: string, username: string, anchor: { x: number; y: number }) => void;
 }) {
-  useE2ee();
+  const deviceId = useE2ee()?.deviceId ?? null;
   const effectiveNodeId = nodeId ?? nodeManager.getActiveNodeId() ?? "";
   const enc = true;
   const downgradeAlert = enc || guildId ? e2eeManager.getDowngradeAlert(effectiveNodeId, guildId ?? channel.guild_id) : null;
   const groupState = enc && effectiveNodeId ? e2eeManager.getGroupState(effectiveNodeId, channel.id) : null;
+  const [syncError, setSyncError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const recovery = e2eeManager.recoveryReason?.(effectiveNodeId);
+
   useEffect(() => {
-    if (effectiveNodeId) void e2eeManager.syncGroup(effectiveNodeId, channel.id, "text", guildId ?? channel.guild_id).catch(() => {});
-  }, [effectiveNodeId, channel.id, channel.guild_id, guildId]);
+    setSyncError("");
+    if (!effectiveNodeId || recovery) return;
+    let live = true;
+    void e2eeManager
+      .syncGroup(effectiveNodeId, channel.id, "text", guildId ?? channel.guild_id)
+      .catch(err => {
+        if (live) setSyncError(err instanceof Error ? err.message : uiText("Could not verify channel keys."));
+      });
+    return () => { live = false; };
+  }, [effectiveNodeId, channel.id, channel.guild_id, guildId, deviceId, retry, recovery]);
 
-  const sendBlockedReason = downgradeAlert
-    ? downgradeAlert
-    : enc && groupState?.pendingAdmission
-      ? uiText("Your device is waiting for admin key approval before sending messages in this encrypted server.")
-      : null;
+  // A socket event may arrive before the first pending state is published.
+  useEffect(() => {
+    if (!groupState?.pendingAdmission || recovery || groupState.lastError?.includes("rejected")) return;
+    const timer = window.setInterval(() => setRetry(n => n + 1), 5000);
+    return () => window.clearInterval(timer);
+  }, [groupState?.pendingAdmission, groupState?.lastError, recovery]);
 
-  const topBanner = downgradeAlert ? (
+  const error = downgradeAlert || (enc && (recovery || syncError));
+  const sendBlockedReason = error || (enc && groupState?.pendingAdmission
+    ? groupState.lastError || uiText("Waiting for device approval.")
+    : null);
+
+  const topBanner = error ? (
     <div className="e2ee-banner danger">
       <ShieldAlert size={15} strokeWidth={2} />
-      <span>{downgradeAlert}</span>
-      {onOpenSecurity && (
-        <div className="e2ee-banner-actions">
-          <Button size="sm" variant="danger" onClick={onOpenSecurity}>{uiText("Inspect Security")}</Button>
-        </div>
-      )}
+      <span>{error}</span>
+      <div className="e2ee-banner-actions">
+        {syncError && !recovery && <Button size="sm" variant="ghost" onClick={() => setRetry(n => n + 1)}>{uiText("Retry")}</Button>}
+        {onOpenSecurity && (
+          <Button size="sm" variant="danger" onClick={onOpenSecurity}>
+            {recovery ? uiText("Restore identity") : uiText("Inspect Security")}
+          </Button>
+        )}
+      </div>
     </div>
   ) : groupState?.pendingAdmission ? (
     <div className="e2ee-banner warn">
       <AlertTriangle size={15} strokeWidth={2} />
-      <span>{uiText("Waiting for an admin to approve this device.")}</span>
+      <span>{groupState.lastError || uiText("Waiting for an admin to approve this device.")}</span>
+      {onOpenSecurity && (
+        <div className="e2ee-banner-actions">
+          <Button size="sm" variant="ghost" onClick={onOpenSecurity}>{uiText("Verify & Keys")}</Button>
+        </div>
+      )}
     </div>
   ) : null;
 

@@ -27,7 +27,7 @@ export function NodeManagerModal({
   onClose: () => void;
   onNodesChanged: () => void;
   /** Optional hook wired in Step 3 for 1-click Cryptographic Identity authentication on a node. */
-  onKeyAuthNode?: (nodeId: string, preferredUsername?: string) => Promise<void>;
+  onKeyAuthNode?: (nodeId: string, preferredUsername: string | undefined, loginOnly: boolean) => Promise<void>;
   hasKeyIdentity?: boolean;
 }) {
   const { nodes, activeNodeId } = useNodes();
@@ -65,8 +65,8 @@ export function NodeManagerModal({
         username: username.trim(),
         password,
       });
-      nodeManager.setNodeAuth(authNode.id, res.token, res.user);
-      await e2eeManager.syncPasswordVaultOnLogin(authNode.id, password).catch(() => {});
+      await e2eeManager.startPasswordSession(authNode.id, res, password).catch(err => toast(String(err), "error"));
+      if (nodeManager.getNode(authNode.id)?.token !== res.token) return;
       setUsername("");
       setPassword("");
       setAuthNodeId(null);
@@ -84,7 +84,7 @@ export function NodeManagerModal({
     setAuthBusy(true);
     setAuthErr("");
     try {
-      await onKeyAuthNode(node.id, username.trim() || node.user?.username || undefined);
+      await onKeyAuthNode(node.id, username.trim() || node.user?.username || undefined, authMode === "login");
       setAuthNodeId(null);
       toast(uiText("Signed into {0} with your Cryptographic Identity", { 0: nodeManager.nodeDisplayName(node) }));
       onNodesChanged();
@@ -252,6 +252,19 @@ export function NodeManagerModal({
 
                 {isAuthing && (
                   <div className="node-subform">
+                    <Segmented
+                      block
+                      aria-label={uiText("Log in or register")}
+                      items={[
+                        { value: "login", label: uiText("Log in") },
+                        { value: "register", label: uiText("Create Account") },
+                      ]}
+                      value={authMode}
+                      onValueChange={(v) => {
+                        setAuthMode(v as "login" | "register");
+                        setAuthErr("");
+                      }}
+                    />
                     {hasKeyIdentity && supportsKeyAuth && onKeyAuthNode && (
                       <div className="node-keyauth-box">
                         <div className="node-keyauth-info">
@@ -262,36 +275,23 @@ export function NodeManagerModal({
                           </div>
                         </div>
                         <div className="srv-upload-row">
-                          <Input
-                            placeholder={uiText("Preferred username (for first-time signup)")}
+                          {authMode === "register" && <Input
+                            placeholder={uiText("Preferred username")}
                             value={username}
                             onValueChange={setUsername}
-                          />
+                          />}
                           <Button
                             size="sm"
                             variant="primary"
                             loading={authBusy}
                             onClick={() => void submitKeyAuth(n)}
                           >
-                            {uiText("Sign in with Key")}
+                            {authMode === "register" ? uiText("Register with key") : uiText("Sign in with saved key")}
                           </Button>
                         </div>
                       </div>
                     )}
 
-                    <Segmented
-                      block
-                      aria-label={uiText("Password login or register")}
-                      items={[
-                        { value: "login", label: uiText("Password Login") },
-                        { value: "register", label: uiText("Create Account") },
-                      ]}
-                      value={authMode}
-                      onValueChange={(v) => {
-                        setAuthMode(v as "login" | "register");
-                        setAuthErr("");
-                      }}
-                    />
                     <form
                       className="modal-stack"
                       onSubmit={(e) => {

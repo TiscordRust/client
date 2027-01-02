@@ -785,7 +785,14 @@ class VoiceEngine {
     try {
       let deviceId: string | undefined;
       if (encrypted && targetNodeId) {
-        if (await e2eeManager.requestGuildAdmission(targetNodeId, channel.guild_id) !== "admitted") throw new Error("Device awaiting admission");
+        const admission = await e2eeManager.requestGuildAdmission(targetNodeId, channel.guild_id);
+        if (admission !== "admitted") {
+          throw new Error(
+            admission === "rejected"
+              ? "The owner rejected this device."
+              : "Waiting for the server owner to approve this device. Try again after approval.",
+          );
+        }
         deviceId = (await e2eeManager.ensureIdentity(targetNodeId)).deviceId;
       }
       if (request !== this.connectionId) return { kind: "cancelled" };

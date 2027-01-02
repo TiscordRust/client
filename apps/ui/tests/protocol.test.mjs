@@ -120,7 +120,11 @@ test("startup returns the refreshed node while a saved endpoint stalls", async (
   }
 });
 
-test("signed device admission, epoch binding, encrypted edits and offline recovery", async t => {
+async function startTestServer(t) {
+  keys.clearSession(nid);
+  nodes.setNodeAuth(nid, null, null);
+  nodes.getNode(nid).serverNodeId = null;
+  nodes.getNode(nid).communityId = undefined;
   const dir = await mkdtemp(join(tmpdir(), "tiscord-protocol-"));
   const exe = process.env.TISCORD_BIN || resolve("../../../server/target/debug/tiscord-server" + (process.platform === "win32" ? ".exe" : ""));
   const child = spawn(exe, [], {cwd: dir, windowsHide:true, stdio: ["ignore","ignore","inherit"], env: {
@@ -136,11 +140,17 @@ test("signed device admission, epoch binding, encrypted edits and offline recove
     await rm(dir, {recursive:true, force:true});
   });
   await once(child, "spawn");
-  for (let i=0; i<100 && !nodes.getNode(nid).serverNodeId; i++) {
-    await sleep(50);
+  const startupDeadline = Date.now() + 20000;
+  while (!nodes.getNode(nid).serverNodeId && Date.now() < startupDeadline) {
+    assert.equal(child.exitCode, null, "test server exited before startup");
+    await sleep(100);
     await nodes.refreshNodeInfo(nid);
   }
-  assert.ok(nodes.getNode(nid).serverNodeId);
+  assert.ok(nodes.getNode(nid).serverNodeId, "test server did not start within 20 seconds");
+}
+
+test("signed device admission, epoch binding, encrypted edits and offline recovery", async t => {
+  await startTestServer(t);
   const realRequest = nodes.request.bind(nodes);
   nodes.request = async (id, path, ...args) => {
     const result = await realRequest(id, path, ...args);
@@ -149,6 +159,7 @@ test("signed device admission, epoch binding, encrypted edits and offline recove
   };
   await assert.rejects(keys.authenticateNodeWithKey(nid, "alice_crypto"), /challenge does not match/);
   nodes.request = realRequest;
+  await assert.rejects(keys.authenticateNodeWithKey(nid, "alice_crypto", true), /not linked/);
   const alice = await keys.authenticateNodeWithKey(nid, "alice_crypto");
   const a = await keys.ensureIdentity(nid);
   const stored = localStorage.getItem("tiscord.e2ee.identity.v1");
@@ -219,7 +230,31 @@ test("signed device admission, epoch binding, encrypted edits and offline recove
     await assert.rejects(sync(),reason);
   }
   nodes.request = realRequest;
+  // Simulate a pre-fix signed roster that omitted Bob's proof. Only the exact
+  // owner-signed admission from the directory can complete that record.
+  const engine = await vite.ssrLoadModule("/src/lib/crypto/pqEngine.ts");
+  let badProof = true;
+  nodes.request = async (id,path,...args) => {
+    const result = await realRequest(id,path,...args);
+    if (path.includes("/state?")) {
+      const c = result.commits.at(-1);
+      const roster = JSON.parse(c.roster_json);
+      const member = roster.find(r => r.device_id === b.deviceId);
+      delete member.ticket_id;
+      delete member.ticket_proof;
+      c.roster_json = JSON.stringify(roster);
+      c.roster_hash = engine.sha256Hex(c.roster_json);
+      c.signature = engine.ed25519Sign(a.deviceSignSecretB64, engine.commitHeaderMessage(
+        cid,c.epoch,c.prev_epoch_hash,c.roster_hash,c.wraps_hash,c.committer_user_id,c.committer_device_id));
+    } else if (badProof && path.endsWith("/e2ee/devices")) {
+      result.find(r => r.device_id === b.deviceId).ticket_proof = "invalid";
+    }
+    return result;
+  };
+  await assert.rejects(sync(), /Cannot verify a device approval/);
+  badProof = false;
   assert.equal((await decrypt(next)).payload.text,"hello");
+  nodes.request = realRequest;
   const receiver = await keys.deriveVoiceKeysForChannel(nid,voice,gid,[bob.user.id]);
   assert.deepEqual(receiver.keys.get(alice.user.id),voiceKeys.keys.get(alice.user.id));
   assert.equal((await decrypt(edited)).ok,false);
@@ -230,6 +265,8 @@ test("signed device admission, epoch binding, encrypted edits and offline recove
   assert.ok(state.commits.at(-1).package_id);
   assert.equal(localStorage.getItem("tiscord.prekey."+state.commits.at(-1).package_id),null);
   await request("/e2ee/devices/"+b.deviceId,"DELETE");
+  await assert.rejects(login(bob), /revoked/);
+  assert.match(keys.recoveryReason(nid), /revoked/);
   await login(alice);
   await assert.rejects(request(url,"POST",stale));
   assert.equal((await encrypt("after revocation")).e2ee_epoch,3);
@@ -246,59 +283,195 @@ test("signed device admission, epoch binding, encrypted edits and offline recove
   const recovered = await keys.authenticateNodeWithKey(nid);
   assert.equal(recovered.user.id,alice.user.id);
   assert.notEqual((await keys.ensureIdentity(nid)).deviceId,a.deviceId);
+  nodes.setCachedGuilds(nid,[guild]);
+  await request(url,"POST",await encrypt("new owner device"));
+  await keys.backupVaultToNode(nid);
 
-  // Auto-password vault restores the exact same identity on a new device,
-  // and legacy users with no vault automatically recover if local keys are lost.
-  const autoGuild = await request("/guilds","POST",{name:"Auto recover",is_encrypted:true,e2ee_admission_mode:"auto"});
-  const autoChans = await request("/guilds/"+autoGuild.id+"/channels");
-  const autoText = autoChans.find(ch => ch.kind === "text").id;
-  const autoVoice = autoChans.find(ch => ch.kind === "voice").id;
-  const carolPw = "CarolPass!2026";
-  const carol = await request("/auth/register","POST",{username:"carol_auto",password:carolPw});
+  // A fresh profile with an authenticated session must restore, never relink
+  // a random identity or overwrite the owner's existing backup.
   keys.clearSession(nid);
-  nodes.setNodeAuth(nid,carol.token,carol.user);
-  nodes.setCachedGuilds(nid,[autoGuild]);
-  await keys.syncPasswordVaultOnLogin(nid, carolPw);
-  const carolId1 = await keys.ensureIdentity(nid);
-  await request("/guilds/join","POST",{code:autoGuild.invite_code});
-  const sent1 = await request("/channels/"+autoText+"/messages","POST",
-    await keys.encryptPayloadForGroup(nid,autoText,"text",{v:1,text:"from device 1"},autoGuild.id));
-  assert.equal(sent1.encryption_version, 1);
-
-  // Simulate logging in on a brand new device (wiped localStorage): password vault restores same identity.
-  const freshStorage = storage();
-  Object.defineProperty(globalThis, "localStorage", { value: freshStorage, configurable: true });
-  keys.clearSession(nid);
-  nodes.setNodeAuth(nid,carol.token,carol.user);
-  nodes.setCachedGuilds(nid,[autoGuild]);
-  await keys.syncPasswordVaultOnLogin(nid, carolPw);
-  const carolId2 = await keys.ensureIdentity(nid);
-  assert.equal(carolId2.identityPublicB64, carolId1.identityPublicB64);
-  assert.notEqual(carolId2.deviceId, carolId1.deviceId);
-
-  // Simulate a legacy user whose local keys were lost and who has NO vault on the server.
-  const davePw = "DaveLegacy!2026";
-  const dave = await request("/auth/register","POST",{username:"dave_legacy",password:davePw});
-  keys.clearSession(nid);
-  nodes.setNodeAuth(nid,dave.token,dave.user);
-  nodes.setCachedGuilds(nid,[autoGuild]);
-  await keys.ensureDeviceRegistered(nid, dave.user.id); // links identity without creating a vault
-  const daveId1 = await keys.ensureIdentity(nid);
-  await request("/guilds/join","POST",{code:autoGuild.invite_code});
-
-  // Wipe localStorage (simulating update/reinstall) -> ensureDeviceRegistered auto-resets orphaned identity!
+  nodes.setNodeAuth(nid,null,null);
   Object.defineProperty(globalThis, "localStorage", { value: storage(), configurable: true });
+  await assert.rejects(keys.authenticateNodeWithKey(nid, undefined, true), /No saved identity/);
+  await assert.rejects(login(recovered), /Restore your existing identity/);
+  await assert.rejects(keys.backupVaultToNode(nid), /Restore/);
+  assert.equal(localStorage.getItem("tiscord.e2ee.identity.v1"),null);
+  await keys.restoreVaultFromNode(nid,a.recoveryKey);
+  const restored = await keys.ensureIdentity(nid);
+  assert.equal(restored.identityPublicB64,a.identityPublicB64);
+  assert.notEqual(restored.deviceId,a.deviceId);
+  assert.equal(keys.recoveryReason(nid),undefined);
+  await request(url,"POST",await encrypt("owner restored"));
+  assert.equal((await keys.deriveVoiceKeysForChannel(nid,voice,gid,[alice.user.id])).keys.has(alice.user.id),true);
+
+  const credentials = {username:"carol_crypto",password:crypto.randomUUID()};
+  const carol = await request("/auth/register","POST",credentials);
+  await keys.startPasswordSession(nid,carol,credentials.password);
+  nodes.setCachedGuilds(nid,[guild]);
+  await request("/guilds/join","POST",{code:guild.invite_code});
+  await keys.prepareGuilds(nid,[guild]);
+  const carolDevice = (await keys.ensureIdentity(nid)).deviceId;
+  const voiceToken = () => request("/channels/"+voice+"/voice-token","POST",{device_id:carolDevice});
+  await assert.rejects(voiceToken(), /admission/);
+  await login(recovered);
+  await keys.prepareGuilds(nid,[guild]);
+  assert.equal((await keys.listGuildDevices(nid,gid)).find(d => d.device_id === carolDevice).admission_status,"pending");
+  assert.equal((await keys.admissionAuthority(nid,gid)).enabled,false);
+  await assert.rejects(request("/guilds/"+gid+"/e2ee/authority","PUT",{enabled:true,signature:"fake"}),/authorization/);
+  await keys.setAutoAdmission(nid,gid,true);
+  await login(carol);
+  await assert.rejects(keys.setAutoAdmission(nid,gid,false),/owner/);
+  await keys.prepareGuilds(nid,[guild]);
+  assert.equal((await voiceToken()).can_speak,true);
+  const newcomerVoice = await keys.deriveVoiceKeysForChannel(nid,voice,gid,[alice.user.id, carol.user.id]);
+  // An otherwise valid signed commit without the admission must not get
+  // persisted, or every fresh installation would fail to replay this group.
+  const carolIdentity = await keys.ensureIdentity(nid);
+  nodes.request = async (id,path,method,body,...rest) => {
+    if (path.endsWith("/commit")) {
+      const roster = JSON.parse(body.roster_json);
+      delete roster.find(d => d.device_id === carolDevice).ticket_proof;
+      const roster_json = JSON.stringify(roster);
+      const roster_hash = engine.sha256Hex(roster_json);
+      const signature = engine.ed25519Sign(carolIdentity.deviceSignSecretB64, engine.commitHeaderMessage(
+        cid,body.epoch,body.prev_epoch_hash,roster_hash,body.wraps_hash,carol.user.id,carolDevice));
+      await assert.rejects(realRequest(id,path,method,{...body,roster_json,roster_hash,signature}), /signed device admission/);
+    }
+    return realRequest(id,path,method,body,...rest);
+  };
+  const hello = await request(url,"POST",await encrypt("new member"));
+  nodes.request = realRequest;
+  assert.equal((await request("/me/vault")).exists,false);
+  await login(recovered);
+  assert.equal((await decrypt(hello,carol.user.id)).payload.text,"new member");
+  const ownerVoice = await keys.deriveVoiceKeysForChannel(nid,voice,gid,[carol.user.id]);
+  assert.deepEqual(ownerVoice.keys.get(carol.user.id),newcomerVoice.keys.get(carol.user.id));
+
+  // No owner client, recovery file or recovery key is available here.
   keys.clearSession(nid);
-  nodes.setNodeAuth(nid,dave.token,dave.user);
-  nodes.setCachedGuilds(nid,[autoGuild]);
-  await keys.ensureDeviceRegistered(nid, dave.user.id);
-  const daveId2 = await keys.ensureIdentity(nid);
-  assert.notEqual(daveId2.identityPublicB64, daveId1.identityPublicB64);
-  const daveMsg = await request("/channels/"+autoText+"/messages","POST",
-    await keys.encryptPayloadForGroup(nid,autoText,"text",{v:1,text:"back after update"},autoGuild.id));
-  assert.equal(daveMsg.encryption_version, 1);
-  const daveVoice = await keys.deriveVoiceKeysForChannel(nid,autoVoice,autoGuild.id,[dave.user.id]);
-  assert.ok(daveVoice && daveVoice.keys.has(dave.user.id));
+  nodes.setNodeAuth(nid,null,null);
+  Object.defineProperty(globalThis, "localStorage", { value: storage(), configurable: true });
+  const signedIn = await request("/auth/login","POST",credentials);
+  await keys.startPasswordSession(nid,signedIn,credentials.password);
+  nodes.setCachedGuilds(nid,[guild]);
+  await assert.rejects(keys.importVault(nid,vault,a.recoveryKey), /different account/);
+  const other = await keys.ensureIdentity(nid);
+  assert.notEqual(other.deviceId,carolDevice);
+  assert.equal(other.identityPublicB64,carolIdentity.identityPublicB64);
+  assert.equal(await keys.requestGuildAdmission(nid,gid),"admitted");
+  await request(url,"POST",await encrypt("second device"));
+});
+
+test("password-only owner, offline admission, password changes and policy retirement", async t => {
+  await startTestServer(t);
+  const fresh = () => {
+    keys.clearSession(nid);
+    nodes.setNodeAuth(nid,null,null);
+    Object.defineProperty(globalThis,"localStorage",{value:storage(),configurable:true});
+  };
+  const signIn = async (credentials, mode = "login") => {
+    const result = await request("/auth/"+mode,"POST",credentials);
+    await keys.startPasswordSession(nid,result,credentials.password);
+    return result;
+  };
+  fresh();
+  const credentials = {username:"offline_owner", password:" "+crypto.randomUUID()+" "};
+  const owner = await signIn(credentials,"register");
+  const original = await keys.ensureIdentity(nid);
+  const guild = await request("/guilds","POST",{name:"Offline",is_encrypted:true,e2ee_admission_mode:"admin_approve"});
+  const gid = guild.id;
+  const channels = await request("/guilds/"+gid+"/channels");
+  const text = channels.find(ch => ch.kind === "text").id;
+  const voice = channels.find(ch => ch.kind === "voice").id;
+  const send = async value => request("/channels/"+text+"/messages","POST",
+    await keys.encryptPayloadForGroup(nid,text,"text",{v:1,text:value},gid));
+  await keys.setAutoAdmission(nid,gid,true);
+  nodes.setCachedGuilds(nid,[guild]);
+  await send("before");
+  await request("/auth/logout","POST");
+  fresh();
+
+  const member = await signIn({username:"offline_member",password:crypto.randomUUID()},"register");
+  await request("/guilds/join","POST",{code:guild.invite_code});
+  nodes.setCachedGuilds(nid,[guild]);
+  await keys.prepareGuilds(nid,[guild]);
+  const device = (await keys.ensureIdentity(nid)).deviceId;
+  assert.equal((await request("/channels/"+voice+"/voice-token","POST",{device_id:device})).can_speak,true);
+  const memberVoice = await keys.deriveVoiceKeysForChannel(nid,voice,gid,[member.user.id]);
+  const first = await send("owner offline");
+  const proof = (await keys.listGuildDevices(nid,gid)).find(d => d.device_id === device);
+  assert.match(proof.ticket_proof,/^auto1[.]/);
+  const authority = {uid:owner.user.id,master:original.identityPublicB64};
+  assert.equal(keys.validAdmission(gid,authority,proof),true);
+  assert.equal(keys.validAdmission("different",authority,proof),false);
+  assert.equal(keys.validAdmission(gid,authority,{...proof,ticket_id:"other"}),false);
+  fresh();
+
+  const restored = await signIn(credentials);
+  assert.equal(restored.user.id,owner.user.id);
+  const second = await keys.ensureIdentity(nid);
+  assert.equal(second.identityPublicB64,original.identityPublicB64);
+  assert.notEqual(second.deviceId,original.deviceId);
+  assert.notEqual(second.recoveryKey,credentials.password);
+  nodes.setCachedGuilds(nid,[guild]);
+  await keys.setAutoAdmission(nid,gid,false);
+  await send("owner returned");
+  const ownerVoice = await keys.deriveVoiceKeysForChannel(nid,voice,gid,[member.user.id]);
+  assert.ok(ownerVoice.keys.has(owner.user.id) && memberVoice.keys.has(owner.user.id));
+  assert.ok(first.e2ee_epoch);
+  const next = crypto.randomUUID();
+  const pwRes = await request("/me/password","POST",{current_password:credentials.password,new_password:next,
+    password_identity:await keys.sealPasswordIdentity(nid,next)});
+  if (pwRes.token) nodes.setNodeAuth(nid,pwRes.token,restored.user);
+  fresh();
+  await assert.rejects(request("/auth/login","POST",credentials));
+  await signIn({...credentials,password:next});
+  nodes.setCachedGuilds(nid,[guild]);
+  assert.equal((await keys.ensureIdentity(nid)).identityPublicB64,original.identityPublicB64);
+  await send("new password");
+  const retired = (await keys.ensureIdentity(nid)).deviceId;
+  await request("/e2ee/devices/"+retired,"DELETE");
+  const updated = {...credentials,password:next};
+  await signIn(updated);
+  const replacement = await keys.ensureIdentity(nid);
+  assert.notEqual(replacement.deviceId,retired);
+  assert.equal(replacement.identityPublicB64,original.identityPublicB64);
+  assert.ok((await request("/e2ee/devices")).find(d => d.id === retired).revoked_at);
+  await signIn(updated);
+  assert.equal((await keys.ensureIdentity(nid)).deviceId,replacement.deviceId);
+  fresh();
+  await signIn({username:"requires_review",password:crypto.randomUUID()},"register");
+  await request("/guilds/join","POST",{code:guild.invite_code});
+  assert.equal(await keys.requestGuildAdmission(nid,gid),"pending");
+});
+
+test("existing password accounts enroll once on the original device without a recovery key", async t => {
+  await startTestServer(t);
+  const credentials = {username:"legacy_password",password:crypto.randomUUID()};
+  const old = await request("/auth/register","POST",credentials);
+  nodes.setNodeAuth(nid,old.token,old.user);
+  await keys.ensureDeviceRegistered(nid);
+  const initial = await keys.ensureIdentity(nid);
+  const originalStorage = localStorage;
+  const switchDevice = value => {
+    keys.clearSession(nid);
+    nodes.setNodeAuth(nid,null,null);
+    Object.defineProperty(globalThis,"localStorage",{value,configurable:true});
+  };
+  const login = async () => keys.startPasswordSession(nid,await request("/auth/login","POST",credentials),credentials.password);
+  const secondStorage = storage();
+  switchDevice(secondStorage);
+  await assert.rejects(login(),/Sign in once/);
+  assert.equal((await request("/e2ee/devices")).length,1);
+  switchDevice(originalStorage);
+  await login();
+  assert.equal((await keys.ensureIdentity(nid)).deviceId,initial.deviceId);
+  switchDevice(secondStorage);
+  await login();
+  const second = await keys.ensureIdentity(nid);
+  assert.equal(second.identityPublicB64,initial.identityPublicB64);
+  assert.notEqual(second.deviceId,initial.deviceId);
+  assert.equal((await request("/me/vault")).exists,false);
 });
 
 test("mirrors come only from the primary and must match both pinned identities", async () => {

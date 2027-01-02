@@ -62,6 +62,7 @@ export interface MiniProfileData {
   activity?: GameActivity | null;
   isSelf?: boolean;
   isFriend?: boolean;
+  canContact?: boolean;
   isClose?: boolean;
   hasCloseRequest?: boolean;
   isMutualClose?: boolean;
@@ -655,6 +656,11 @@ export function MiniProfile({
             </>
           ) : (
             <>
+              {profile.canContact && <>
+                <Button size="sm" variant="secondary" icon={<MessageSquare size={14} strokeWidth={1.8} />} data-tooltip={uiText("Message")} aria-label={uiText("Message")} onClick={() => { onClose(); onMessage(); }} />
+                <Button size="sm" variant="secondary" icon={<Phone size={14} strokeWidth={1.8} />} data-tooltip={uiText("Voice call")} aria-label={uiText("Voice call")} onClick={() => { onClose(); onVoiceCall(); }} />
+                <Button size="sm" variant="secondary" icon={<Video size={14} strokeWidth={1.8} />} data-tooltip={uiText("Video call")} aria-label={uiText("Video call")} onClick={() => { onClose(); onVideoCall(); }} />
+              </>}
               <Button size="sm" variant="primary" icon={<UserPlus size={14} strokeWidth={1.8} />} onClick={() => { onAddFriend(); onClose(); }}>
                 {uiText("Add Friend")}
               </Button>
